@@ -659,14 +659,14 @@ fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent
             return vec![format!("{prec}{token}")];
         }
     }
-    if properties(node)
+    let has_text_prop = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-        .is_some()
+        .is_some();
+    if let Some((token, _)) =
+        render_text_token(node, event_props, contexts).filter(|_| has_text_prop)
     {
-        if let Some((token, _)) = render_text_token(node, event_props, contexts) {
-            return vec![format!("{prec}{token}")];
-        }
+        return vec![format!("{prec}{token}")];
     }
     if name == "Slot" {
         return render_slot(node, event_props, contexts, indent);
@@ -708,22 +708,25 @@ fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent
     }
     // Single plain text/expression child may stay inline.
     let non_text = children.iter().filter(|c| !text_like(c) && !is_props_children(c)).count();
-    if children.len() == 1 && non_text == 0 && !is_props_children(&children[0]) {
-        if let Some((token, _)) = render_text_token(&children[0], event_props, contexts) {
-            let attr_join = if attrs.is_empty() {
-                String::new()
-            } else {
-                format!(" {}", attrs.join(" "))
-            };
-            let one = format!("{prec}<{name}{attr_join}>{token}</{name}>");
-            if one.len() <= 80 {
-                return vec![one];
-            }
-            let mut lines = render_open_tag(name, &attrs, indent, false);
-            lines.push(format!("{prec}  {token}"));
-            lines.push(format!("{prec}</{name}>"));
-            return lines;
+    let single_token = (children.len() == 1
+        && non_text == 0
+        && !is_props_children(&children[0]))
+    .then(|| render_text_token(&children[0], event_props, contexts))
+    .flatten();
+    if let Some((token, _)) = single_token {
+        let attr_join = if attrs.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", attrs.join(" "))
+        };
+        let one = format!("{prec}<{name}{attr_join}>{token}</{name}>");
+        if one.len() <= 80 {
+            return vec![one];
         }
+        let mut lines = render_open_tag(name, &attrs, indent, false);
+        lines.push(format!("{prec}  {token}"));
+        lines.push(format!("{prec}</{name}>"));
+        return lines;
     }
     let mut lines = render_open_tag(name, &attrs, indent, false);
     let mut current = String::new();
@@ -763,7 +766,7 @@ fn is_props_children(node: &Value) -> bool {
     binding_code(node, "_text").is_some_and(|c| c.trim() == "props.children")
 }
 
-fn find_css_node<'a>(node: &'a Value) -> Option<&'a Value> {
+fn find_css_node(node: &Value) -> Option<&Value> {
     if binding_code(node, "css").is_some() {
         return Some(node);
     }
@@ -818,7 +821,7 @@ fn parse_css_object(code: &str) -> Vec<(String, String)> {
         parts.push(current);
     }
     for part in parts {
-        let part = part.trim().trim_end_matches(|c| c == ';' || c == ',');
+        let part = part.trim().trim_end_matches(';').trim_end_matches(',');
         if part.is_empty() {
             continue;
         }
@@ -984,18 +987,18 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
     }
     out.push_str("\n@Component({\n");
     out.push_str(&format!("  tag: \"{}\",\n", dash_case(name)));
-    if let Some(css_node) = root_node.and_then(find_css_node) {
-        if let Some(code) = binding_code(css_node, "css") {
-            let entries = parse_css_object(code);
-            if !entries.is_empty() {
-                let selector = node_name(css_node);
-                out.push_str("\n  styles: `\n");
-                out.push_str(&format!("          .{selector} {{\n"));
-                for (key, value) in entries {
-                    out.push_str(&format!("          {key}: {value};\n"));
-                }
-                out.push_str("        }\n`,\n");
+    if let Some((css_node, code)) = root_node.and_then(find_css_node).and_then(|node| {
+        binding_code(node, "css").map(|code| (node, code))
+    }) {
+        let entries = parse_css_object(code);
+        if !entries.is_empty() {
+            let selector = node_name(css_node);
+            out.push_str("\n  styles: `\n");
+            out.push_str(&format!("          .{selector} {{\n"));
+            for (key, value) in entries {
+                out.push_str(&format!("          {key}: {value};\n"));
             }
+            out.push_str("        }\n`,\n");
         }
     }
     out.push_str("})\n");
