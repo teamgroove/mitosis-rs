@@ -49,12 +49,12 @@ fn help_exits_zero_and_shows_usage() {
 }
 
 #[test]
-fn missing_target_value_exits_2() {
+fn missing_target_value_exits_1() {
     for flag in ["-t", "--to"] {
         let output = Command::new(bin()).arg(flag).output().expect("starten");
         assert_eq!(
             output.status.code(),
-            Some(2),
+            Some(1),
             "flag {flag}: status {:?}",
             output.status
         );
@@ -63,7 +63,7 @@ fn missing_target_value_exits_2() {
 }
 
 #[test]
-fn unknown_option_exits_2() {
+fn unknown_option_exits_1() {
     let output = Command::new(bin())
         .arg("--gibt-es-nicht")
         .output()
@@ -74,7 +74,7 @@ fn unknown_option_exits_2() {
 }
 
 #[test]
-fn unknown_target_exits_2() {
+fn unknown_target_exits_1() {
     let output = Command::new(bin())
         .args(["-t", "angular"])
         .output()

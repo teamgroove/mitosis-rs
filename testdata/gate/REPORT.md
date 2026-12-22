@@ -2,7 +2,7 @@
 
 Build: `scripts/mine.sh`
 
-Passed: 1/75
+Passed: 9/75
 
 Fallback rate: not reported by this build
 
@@ -10,11 +10,9 @@ Fallback rate: not reported by this build
 
 | Cases | Id | Where | Kind |
 | ---: | --- | --- | --- |
-| 50 | `924268b2` | `status` | 1→2 |
-| 50 | `a5209fc3` | `stderr` | text |
+| 50 | `83aa5637` | `stderr` | text, error message; exit code 1 matches |
 | 14 | `f035da76` | `stdout` | text, whitespace |
-| 9 | `49c088c6` | `stdout` | lines missing |
-| 1 | `6df3d290` | `stdout` | lines added |
+| 2 | `6df3d290` | `stdout` | lines added |
 
 ## Failing cases
 
@@ -138,39 +136,7 @@ stdout:
 + }
 + })();
   </script>
-- 
-```
-
-### button-react
-
-Arguments: `button react`
-
-at stdout (lines missing), line 13, length 221 expected, 220 got
-
-stdout:
-
-```diff
-  ⋮
-  }
   
-  export default Button;
-- 
-```
-
-### button-solid
-
-Arguments: `button solid`
-
-at stdout (lines missing), line 10, length 174 expected, 173 got
-
-stdout:
-
-```diff
-  ⋮
-  }
-  
-  export default Button;
-- 
 ```
 
 ### button-svelte
@@ -197,6 +163,7 @@ stdout:
 +   onClick && onClick(event);
 + }}>{label}</button
   >
++ 
 ```
 
 ### button-vue
@@ -229,6 +196,7 @@ stdout:
 + props: ["onClick", "label"],
   });
   </script>
++ 
 ```
 
 ### counter-html
@@ -554,30 +522,14 @@ stdout:
 + }
 + })();
   </script>
-- 
-```
-
-### counter-react
-
-Arguments: `counter react`
-
-at stdout (lines missing), line 24, length 482 expected, 481 got
-
-stdout:
-
-```diff
-  ⋮
-  }
   
-  export default Counter;
-- 
 ```
 
 ### counter-solid
 
 Arguments: `counter solid`
 
-at stdout (lines added), line 6, length 548 expected, 548 got
+at stdout (lines added), line 6, length 548 expected, 549 got
 
 stdout:
 
@@ -591,10 +543,6 @@ stdout:
   
     return (
   ⋮
-  }
-  
-  export default Counter;
-- 
 ```
 
 ### counter-svelte
@@ -651,6 +599,7 @@ stdout:
 +   padding: 8px;
 + }
   </style>
++ 
 ```
 
 ### counter-vue
@@ -702,6 +651,10 @@ stdout:
   </script>
   
   ⋮
+    padding: 8px;
+  }
+  </style>
++ 
 ```
 
 ### form-html
@@ -793,7 +746,7 @@ stdout:
 + update();
 + })();
   </script>
-- 
+  
 ```
 
 ### form-react
@@ -814,25 +767,7 @@ stdout:
       </form>
     );
   }
-  
-  export default Form;
-- 
-```
-
-### form-solid
-
-Arguments: `form solid`
-
-at stdout (lines missing), line 17, length 292 expected, 291 got
-
-stdout:
-
-```diff
   ⋮
-  }
-  
-  export default Form;
-- 
 ```
 
 ### form-svelte
@@ -853,6 +788,7 @@ stdout:
   </script>
   
   <form><input bind:value={state.value} /></form>
++ 
 ```
 
 ### form-vue
@@ -894,6 +830,7 @@ stdout:
 + },
   });
   </script>
++ 
 ```
 
 ### list-html
@@ -1138,39 +1075,7 @@ stdout:
 + }
 + })();
   </script>
-- 
-```
-
-### list-react
-
-Arguments: `list react`
-
-at stdout (lines missing), line 17, length 270 expected, 269 got
-
-stdout:
-
-```diff
-  ⋮
-  }
   
-  export default List;
-- 
-```
-
-### list-solid
-
-Arguments: `list solid`
-
-at stdout (lines missing), line 22, length 390 expected, 389 got
-
-stdout:
-
-```diff
-  ⋮
-  }
-  
-  export default List;
-- 
 ```
 
 ### list-svelte
@@ -1195,6 +1100,7 @@ stdout:
 + <li><strong>{item.name}</strong><span>{item.description}</span></li>
 + {/each}
   </ul>
++ 
 ```
 
 ### list-vue
@@ -1235,51 +1141,20 @@ stdout:
 + props: ["items"],
   });
   </script>
++ 
 ```
 
-### slots-html
+### slots-svelte
 
-Arguments: `slots html`
+Arguments: `slots svelte`
 
-at stdout (lines missing), line 2, length 42 expected, 41 got
+at stdout (lines added), line 2, length 36 expected, 37 got
 
 stdout:
 
 ```diff
-  <div class="wrapper"><slot></slot></div>
-- 
-```
-
-### slots-react
-
-Arguments: `slots react`
-
-at stdout (lines missing), line 8, length 141 expected, 140 got
-
-stdout:
-
-```diff
-  ⋮
-  }
-  
-  export default Slots;
-- 
-```
-
-### slots-solid
-
-Arguments: `slots solid`
-
-at stdout (lines missing), line 6, length 104 expected, 103 got
-
-stdout:
-
-```diff
-  ⋮
-  }
-  
-  export default Slots;
-- 
+  <div class="wrapper"><slot /></div>
++ 
 ```
 
 ### slots-vue
@@ -1306,19 +1181,14 @@ stdout:
 + props: [],
   });
   </script>
++ 
 ```
 
 ### trap-001-button
 
 Arguments: `button 'héllo wörld'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1333,13 +1203,7 @@ stderr:
 
 Arguments: `button '👍🏽 thumbs'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1354,13 +1218,7 @@ stderr:
 
 Arguments: `button 日本語`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1375,13 +1233,7 @@ stderr:
 
 Arguments: `button ''`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨f⟩ehlendes Ziel fü…"
 
@@ -1396,13 +1248,7 @@ stderr:
 
 Arguments: `button 'é'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1417,13 +1263,7 @@ stderr:
 
 Arguments: `counter 'héllo wörld'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1438,13 +1278,7 @@ stderr:
 
 Arguments: `counter '👍🏽 thumbs'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1459,13 +1293,7 @@ stderr:
 
 Arguments: `counter 日本語`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1480,13 +1308,7 @@ stderr:
 
 Arguments: `counter ''`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨f⟩ehlendes Ziel fü…"
 
@@ -1501,13 +1323,7 @@ stderr:
 
 Arguments: `counter 'é'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1522,13 +1338,7 @@ stderr:
 
 Arguments: `form 'héllo wörld'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1543,13 +1353,7 @@ stderr:
 
 Arguments: `form '👍🏽 thumbs'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1564,13 +1368,7 @@ stderr:
 
 Arguments: `form 日本語`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1585,13 +1383,7 @@ stderr:
 
 Arguments: `form ''`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨f⟩ehlendes Ziel fü…"
 
@@ -1606,13 +1398,7 @@ stderr:
 
 Arguments: `form 'é'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1627,13 +1413,7 @@ stderr:
 
 Arguments: `list 'héllo wörld'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1648,13 +1428,7 @@ stderr:
 
 Arguments: `list '👍🏽 thumbs'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1669,13 +1443,7 @@ stderr:
 
 Arguments: `list 日本語`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1690,13 +1458,7 @@ stderr:
 
 Arguments: `list ''`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨f⟩ehlendes Ziel fü…"
 
@@ -1711,13 +1473,7 @@ stderr:
 
 Arguments: `list 'é'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1732,13 +1488,7 @@ stderr:
 
 Arguments: `slots 'héllo wörld'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1753,13 +1503,7 @@ stderr:
 
 Arguments: `slots '👍🏽 thumbs'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1774,13 +1518,7 @@ stderr:
 
 Arguments: `slots 日本語`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1795,13 +1533,7 @@ stderr:
 
 Arguments: `slots ''`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨f⟩ehlendes Ziel fü…"
 
@@ -1816,13 +1548,7 @@ stderr:
 
 Arguments: `slots 'é'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1837,13 +1563,7 @@ stderr:
 
 Arguments: `button İstanbul`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1858,13 +1578,7 @@ stderr:
 
 Arguments: `button straße`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1879,13 +1593,7 @@ stderr:
 
 Arguments: `button 'ılık ırmak'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1900,13 +1608,7 @@ stderr:
 
 Arguments: `button '👨‍👩‍👧 family'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1921,13 +1623,7 @@ stderr:
 
 Arguments: `button 'a b'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1942,13 +1638,7 @@ stderr:
 
 Arguments: `counter İstanbul`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1963,13 +1653,7 @@ stderr:
 
 Arguments: `counter straße`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -1984,13 +1668,7 @@ stderr:
 
 Arguments: `counter 'ılık ırmak'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2005,13 +1683,7 @@ stderr:
 
 Arguments: `counter '👨‍👩‍👧 family'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2026,13 +1698,7 @@ stderr:
 
 Arguments: `counter 'a b'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2047,13 +1713,7 @@ stderr:
 
 Arguments: `form İstanbul`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2068,13 +1728,7 @@ stderr:
 
 Arguments: `form straße`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2089,13 +1743,7 @@ stderr:
 
 Arguments: `form 'ılık ırmak'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2110,13 +1758,7 @@ stderr:
 
 Arguments: `form '👨‍👩‍👧 family'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2131,13 +1773,7 @@ stderr:
 
 Arguments: `form 'a b'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2152,13 +1788,7 @@ stderr:
 
 Arguments: `list İstanbul`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2173,13 +1803,7 @@ stderr:
 
 Arguments: `list straße`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2194,13 +1818,7 @@ stderr:
 
 Arguments: `list 'ılık ırmak'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2215,13 +1833,7 @@ stderr:
 
 Arguments: `list '👨‍👩‍👧 family'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2236,13 +1848,7 @@ stderr:
 
 Arguments: `list 'a b'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2257,13 +1863,7 @@ stderr:
 
 Arguments: `slots İstanbul`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2278,13 +1878,7 @@ stderr:
 
 Arguments: `slots straße`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2299,13 +1893,7 @@ stderr:
 
 Arguments: `slots 'ılık ırmak'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2320,13 +1908,7 @@ stderr:
 
 Arguments: `slots '👨‍👩‍👧 family'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 
@@ -2341,13 +1923,7 @@ stderr:
 
 Arguments: `slots 'a b'`
 
-at status (1→2)
-
-status:
-
-```diff
-expected exit code 1, got exit code 2
-```
+The exit code (1) and standard output match; only standard error differs.
 
 at stderr, line 1, column 1, char 0: expected "⟨n⟩o matching outpu…", got "⟨u⟩nbekanntes Ziel:…"
 

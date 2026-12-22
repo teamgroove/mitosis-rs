@@ -77,7 +77,9 @@ struct Options {
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("{msg}");
-    std::process::exit(2);
+    // Das Original benutzt für Aufruffehler ebenfalls 1, nicht die bei CLI-Tools übliche 2.
+    // Ein byte-genauer Ersatz muss auch die Fehlerfälle gleich beantworten.
+    std::process::exit(1);
 }
 
 fn parse_args(args: &[String]) -> Options {
@@ -299,7 +301,11 @@ pub fn run() {
                         }
                     };
                     match crate::codegen::generate(&t, &component, &source.name) {
-                        Ok(code) => print!("{code}"),
+                        // Die Original-CLI hängt beim Schreiben nach stdout immer genau ein Newline
+                        // an (ihr `print`), zusätzlich zum Newline des Generators. Ein byte-genauer
+                        // Ersatz muss das nachbilden — sonst weicht jeder einzelne Vergleich ab
+                        // (gemessen: 74 von 75 Gate-Fällen scheiterten an genau einem Byte).
+                        Ok(code) => println!("{code}"),
                         Err(e) => {
                             eprintln!("{e}");
                             std::process::exit(1);

@@ -1,7 +1,7 @@
 {
   "cases": 75,
   "exitCode": 1,
-  "failed": 74,
+  "failed": 66,
   "failures": [
     {
       "args": [
@@ -15,34 +15,6 @@
           "channel": "stdout",
           "field": "stdout",
           "kind": "text"
-        }
-      ]
-    },
-    {
-      "args": [
-        "button",
-        "react"
-      ],
-      "case": "button-react",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
-        }
-      ]
-    },
-    {
-      "args": [
-        "button",
-        "solid"
-      ],
-      "case": "button-solid",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
         }
       ]
     },
@@ -88,20 +60,6 @@
           "channel": "stdout",
           "field": "stdout",
           "kind": "text"
-        }
-      ]
-    },
-    {
-      "args": [
-        "counter",
-        "react"
-      ],
-      "case": "counter-react",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
         }
       ]
     },
@@ -182,20 +140,6 @@
     {
       "args": [
         "form",
-        "solid"
-      ],
-      "case": "form-solid",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
-        }
-      ]
-    },
-    {
-      "args": [
-        "form",
         "svelte"
       ],
       "case": "form-svelte",
@@ -241,34 +185,6 @@
     {
       "args": [
         "list",
-        "react"
-      ],
-      "case": "list-react",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
-        }
-      ]
-    },
-    {
-      "args": [
-        "list",
-        "solid"
-      ],
-      "case": "list-solid",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
-        }
-      ]
-    },
-    {
-      "args": [
-        "list",
         "svelte"
       ],
       "case": "list-svelte",
@@ -299,42 +215,14 @@
     {
       "args": [
         "slots",
-        "html"
+        "svelte"
       ],
-      "case": "slots-html",
+      "case": "slots-svelte",
       "problems": [
         {
           "channel": "stdout",
           "field": "stdout",
-          "kind": "lines missing"
-        }
-      ]
-    },
-    {
-      "args": [
-        "slots",
-        "react"
-      ],
-      "case": "slots-react",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
-        }
-      ]
-    },
-    {
-      "args": [
-        "slots",
-        "solid"
-      ],
-      "case": "slots-solid",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "lines missing"
+          "kind": "lines added"
         }
       ]
     },
@@ -361,11 +249,7 @@
       "case": "trap-001-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -380,11 +264,7 @@
       "case": "trap-002-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -399,11 +279,7 @@
       "case": "trap-003-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -418,11 +294,7 @@
       "case": "trap-004-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -437,11 +309,7 @@
       "case": "trap-005-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -456,11 +324,7 @@
       "case": "trap-006-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -475,11 +339,7 @@
       "case": "trap-007-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -494,11 +354,7 @@
       "case": "trap-008-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -513,11 +369,7 @@
       "case": "trap-009-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -532,11 +384,7 @@
       "case": "trap-010-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -551,11 +399,7 @@
       "case": "trap-011-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -570,11 +414,7 @@
       "case": "trap-012-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -589,11 +429,7 @@
       "case": "trap-013-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -608,11 +444,7 @@
       "case": "trap-014-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -627,11 +459,7 @@
       "case": "trap-015-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -646,11 +474,7 @@
       "case": "trap-016-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -665,11 +489,7 @@
       "case": "trap-017-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -684,11 +504,7 @@
       "case": "trap-018-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -703,11 +519,7 @@
       "case": "trap-019-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -722,11 +534,7 @@
       "case": "trap-020-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -741,11 +549,7 @@
       "case": "trap-021-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -760,11 +564,7 @@
       "case": "trap-022-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -779,11 +579,7 @@
       "case": "trap-023-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -798,11 +594,7 @@
       "case": "trap-024-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -817,11 +609,7 @@
       "case": "trap-025-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -836,11 +624,7 @@
       "case": "trap-026-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -855,11 +639,7 @@
       "case": "trap-027-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -874,11 +654,7 @@
       "case": "trap-028-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -893,11 +669,7 @@
       "case": "trap-029-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -912,11 +684,7 @@
       "case": "trap-030-button",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -931,11 +699,7 @@
       "case": "trap-031-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -950,11 +714,7 @@
       "case": "trap-032-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -969,11 +729,7 @@
       "case": "trap-033-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -988,11 +744,7 @@
       "case": "trap-034-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1007,11 +759,7 @@
       "case": "trap-035-counter",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1026,11 +774,7 @@
       "case": "trap-036-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1045,11 +789,7 @@
       "case": "trap-037-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1064,11 +804,7 @@
       "case": "trap-038-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1083,11 +819,7 @@
       "case": "trap-039-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1102,11 +834,7 @@
       "case": "trap-040-form",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1121,11 +849,7 @@
       "case": "trap-041-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1140,11 +864,7 @@
       "case": "trap-042-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1159,11 +879,7 @@
       "case": "trap-043-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1178,11 +894,7 @@
       "case": "trap-044-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1197,11 +909,7 @@
       "case": "trap-045-list",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1216,11 +924,7 @@
       "case": "trap-046-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1235,11 +939,7 @@
       "case": "trap-047-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1254,11 +954,7 @@
       "case": "trap-048-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1273,11 +969,7 @@
       "case": "trap-049-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1292,11 +984,7 @@
       "case": "trap-050-slots",
       "problems": [
         {
-          "channel": "status",
-          "field": "status",
-          "kind": "1→2"
-        },
-        {
+          "cause": "error message; exit code 1 matches",
           "channel": "stderr",
           "field": "stderr",
           "kind": "text"
@@ -1309,12 +997,7 @@
   "groups": [
     {
       "cases": 50,
-      "channel": "status",
-      "example": "trap-001-button",
-      "kind": "1→2"
-    },
-    {
-      "cases": 50,
+      "cause": "error message; exit code 1 matches",
       "channel": "stderr",
       "example": "trap-001-button",
       "kind": "text"
@@ -1327,13 +1010,7 @@
       "kind": "text"
     },
     {
-      "cases": 9,
-      "channel": "stdout",
-      "example": "button-react",
-      "kind": "lines missing"
-    },
-    {
-      "cases": 1,
+      "cases": 2,
       "channel": "stdout",
       "example": "counter-solid",
       "kind": "lines added"
@@ -1341,42 +1018,22 @@
   ],
   "inputs": 25,
   "original": "scripts/orig.sh",
-  "passed": 1,
+  "passed": 9,
   "passedCases": [
-    "slots-svelte"
+    "button-react",
+    "button-solid",
+    "counter-react",
+    "form-solid",
+    "list-react",
+    "list-solid",
+    "slots-html",
+    "slots-react",
+    "slots-solid"
   ],
   "port": "scripts/mine.sh",
   "react": {
-    "failed": 5,
+    "failed": 1,
     "failures": [
-      {
-        "args": [
-          "button",
-          "react"
-        ],
-        "case": "button-react",
-        "problems": [
-          {
-            "channel": "stdout",
-            "field": "stdout",
-            "kind": "lines missing"
-          }
-        ]
-      },
-      {
-        "args": [
-          "counter",
-          "react"
-        ],
-        "case": "counter-react",
-        "problems": [
-          {
-            "channel": "stdout",
-            "field": "stdout",
-            "kind": "lines missing"
-          }
-        ]
-      },
       {
         "args": [
           "form",
@@ -1391,37 +1048,9 @@
             "kind": "text"
           }
         ]
-      },
-      {
-        "args": [
-          "list",
-          "react"
-        ],
-        "case": "list-react",
-        "problems": [
-          {
-            "channel": "stdout",
-            "field": "stdout",
-            "kind": "lines missing"
-          }
-        ]
-      },
-      {
-        "args": [
-          "slots",
-          "react"
-        ],
-        "case": "slots-react",
-        "problems": [
-          {
-            "channel": "stdout",
-            "field": "stdout",
-            "kind": "lines missing"
-          }
-        ]
       }
     ],
-    "passed": 0,
+    "passed": 4,
     "total": 5
   },
   "recording": "wiederverwendet",
