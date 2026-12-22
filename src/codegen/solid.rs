@@ -1,7 +1,494 @@
-//! IR → Solid. Gehört Lane C.
-//! Referenz: testdata/golden/<name>.solid.txt
-use serde_json::Value;
+//! IR → Solid. Referenz: testdata/golden/<name>.solid.txt
+use serde_json::{Map, Value};
 
-pub fn generate(_component: &Value, _path: &str) -> String {
-    unimplemented!("solid-Generator (Lane C)")
+fn node_name(node: &Value) -> &str {
+    node.get("name").and_then(Value::as_str).unwrap_or("div")
+}
+
+fn node_children(node: &Value) -> &[Value] {
+    node.get("children")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn bindings(node: &Value) -> Option<&Map<String, Value>> {
+    node.get("bindings").and_then(Value::as_object)
+}
+
+fn properties(node: &Value) -> Option<&Map<String, Value>> {
+    node.get("properties").and_then(Value::as_object)
+}
+
+fn binding_code<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    bindings(node)?
+        .get(key)?
+        .get("code")?
+        .as_str()
+}
+
+fn normalize_quotes(code: &str) -> String {
+    let mut out = String::new();
+    let mut chars = code.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            out.push('"');
+            let mut buf = String::new();
+            while let Some(n) = chars.next() {
+                if n == '\\' {
+                    if let Some(esc) = chars.next() {
+                        match esc {
+                            '\'' => buf.push('\''),
+                            '"' => buf.push_str("\\\""),
+                            other => {
+                                buf.push('\\');
+                                buf.push(other);
+                            }
+                        }
+                    }
+                } else if n == '\'' {
+                    break;
+                } else if n == '"' {
+                    buf.push_str("\\\"");
+                } else {
+                    buf.push(n);
+                }
+            }
+            out.push_str(&buf);
+            out.push('"');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn is_event_key(key: &str) -> bool {
+    key.starts_with("on") && key.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase())
+}
+
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn is_ident_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+fn is_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || c == '$'
+}
+
+fn replace_state_getters(code: &str, keys: &[String]) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if is_ident_start(chars[i])
+            && (i == 0 || !is_ident_char(chars[i - 1]))
+            && chars[i..].starts_with(&['s', 't', 'a', 't', 'e'])
+            && (i + 5 >= chars.len() || !is_ident_char(chars[i + 5]))
+        {
+            let mut j = i + 5;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '.' {
+                j += 1;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                let start = j;
+                while j < chars.len() && is_ident_char(chars[j]) {
+                    j += 1;
+                }
+                let prop: String = chars[start..j].iter().collect();
+                if keys.contains(&prop) {
+                    out.push_str(&prop);
+                    out.push_str("()");
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn transform_code(code: &str, keys: &[String]) -> String {
+    let trimmed = code.trim();
+    // Simple top-level state setter assignment: state.key = rhs
+    for key in keys {
+        let prefix = format!("state.{key}");
+        if let Some(rest) = trimmed.strip_prefix(&prefix) {
+            let rest_trim = rest.trim_start();
+            if let Some(after_eq) = rest_trim.strip_prefix('=') {
+                if !after_eq.starts_with('=') && !after_eq.starts_with('>') {
+                    let rhs = after_eq.trim();
+                    let rhs = replace_state_getters(rhs, keys);
+                    return format!("set{}({})", capitalize(key), rhs);
+                }
+            }
+        }
+    }
+    replace_state_getters(trimmed, keys)
+}
+
+fn has_node_name(node: &Value, name: &str) -> bool {
+    if node_name(node) == name {
+        return true;
+    }
+    node_children(node).iter().any(|c| has_node_name(c, name))
+}
+
+fn state_keys(component: &Value) -> Vec<String> {
+    component
+        .get("state")
+        .and_then(Value::as_object)
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+struct Ctx<'a> {
+    keys: &'a [String],
+}
+
+fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
+    let mut normal: Vec<(String, String)> = Vec::new();
+    let mut events: Vec<(String, String)> = Vec::new();
+    if let Some(props) = properties(node) {
+        for (key, value) in props {
+            if key == "_text" || key == "className" || key.starts_with('$') {
+                continue;
+            }
+            let s = match value {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            normal.push((key.clone(), format!("\"{s}\"")));
+        }
+    }
+    if let Some(b) = bindings(node) {
+        for (key, val) in b {
+            if key == "_text"
+                || key == "css"
+                || key == "when"
+                || key == "each"
+                || key == "is"
+                || key == "key"
+            {
+                continue;
+            }
+            if val.get("type").and_then(Value::as_str) == Some("spread") {
+                continue;
+            }
+            let code = val.get("code").and_then(Value::as_str).unwrap_or("");
+            if code.is_empty() {
+                continue;
+            }
+            let transformed = transform_code(code, ctx.keys);
+            if is_event_key(key) {
+                let args: Vec<String> = val
+                    .get("arguments")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .filter(|v: &Vec<String>| !v.is_empty())
+                    .unwrap_or_else(|| vec!["event".to_string()]);
+                let use_key = if key == "onChange" && node_name(node) == "input" {
+                    "onInput".to_string()
+                } else {
+                    key.clone()
+                };
+                let async_kw = if val.get("async").and_then(Value::as_bool).unwrap_or(false) {
+                    "async "
+                } else {
+                    ""
+                };
+                events.push((
+                    use_key,
+                    format!("{{{async_kw}({}) => {transformed}}}", args.join(", ")),
+                ));
+            } else if key == "innerHTML" {
+                events.push(("innerHTML".to_string(), format!("{{{transformed}}}")));
+            } else {
+                normal.push((key.clone(), format!("{{{transformed}}}")));
+            }
+        }
+    }
+    normal.extend(events);
+    normal
+}
+
+fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let each = transform_code(binding_code(node, "each").unwrap_or(""), ctx.keys);
+    let index_name = node
+        .get("scope")
+        .and_then(|s| s.get("indexName"))
+        .and_then(Value::as_str)
+        .unwrap_or("index");
+    let for_name = node
+        .get("scope")
+        .and_then(|s| s.get("forName"))
+        .and_then(Value::as_str)
+        .unwrap_or("item");
+    let mut lines = Vec::new();
+    lines.push(format!("{prec}<For each={{{each}}}>"));
+    lines.push(format!("{prec}  {{({for_name}, _index) => {{"));
+    lines.push(format!("{prec}    const {index_name} = _index();"));
+    let children = node_children(node);
+    if children.len() == 1 {
+        let child_lines = render_node(&children[0], ctx, indent + 6);
+        let stripped: Vec<String> = child_lines.iter().map(|l| l.trim().to_string()).collect();
+        if stripped.len() == 1 && stripped[0].len() + indent + 6 + 7 + 1 <= 80 {
+            lines.push(format!("{prec}    return {};", stripped[0]));
+        } else {
+            lines.push(format!("{prec}    return ("));
+            for l in child_lines {
+                lines.push(l);
+            }
+            lines.push(format!("{prec}    );"));
+        }
+    } else {
+        let needs_wrapper = children.len() != 1;
+        if needs_wrapper {
+            lines.push(format!("{prec}    return ("));
+            lines.push(format!("{prec}      <>"));
+            for c in children {
+                lines.extend(render_node(c, ctx, indent + 8));
+            }
+            lines.push(format!("{prec}      </>"));
+            lines.push(format!("{prec}    );"));
+        }
+    }
+    lines.push(format!("{prec}  }}}}"));
+    lines.push(format!("{prec}</For>"));
+    lines
+}
+
+fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let name = node_name(node);
+    if let Some(text) = properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+    {
+        if !text.is_empty() {
+            return vec![format!("{prec}{text}")];
+        }
+    }
+    if let Some(code) = binding_code(node, "_text") {
+        if !code.is_empty() {
+            let transformed = transform_code(code, ctx.keys);
+            return vec![format!("{prec}{{{transformed}}}")];
+        }
+    }
+    if name == "Fragment" {
+        let mut lines = Vec::new();
+        for child in node_children(node) {
+            lines.extend(render_node(child, ctx, indent));
+        }
+        return lines;
+    }
+    if name == "For" {
+        return render_for(node, ctx, indent);
+    }
+    if name == "Show" {
+        let when = transform_code(binding_code(node, "when").unwrap_or(""), ctx.keys);
+        let mut lines = vec![format!("{prec}<Show when={{{when}}}>")];
+        for child in node_children(node) {
+            lines.extend(render_node(child, ctx, indent + 2));
+        }
+        lines.push(format!("{prec}</Show>"));
+        return lines;
+    }
+
+    let attrs = attr_value(node, ctx);
+    let attr_join = if attrs.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", attrs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" "))
+    };
+
+    if matches!(
+        name,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
+            | "param" | "source" | "track" | "wbr"
+    ) {
+        let one = format!("{prec}<{name}{attr_join} />");
+        if attrs.len() > 1 && one.len() > 80 {
+            let mut lines = vec![format!("{prec}<{name}")];
+            for (k, v) in &attrs {
+                lines.push(format!("{prec}  {k}={v}"));
+            }
+            lines.push(format!("{prec}/>"));
+            return lines;
+        }
+        return vec![one];
+    }
+
+    let children = node_children(node);
+    if children.is_empty() {
+        return vec![format!("{prec}<{name}{attr_join}></{name}>")];
+    }
+    let mut child_blocks: Vec<Vec<String>> = Vec::new();
+    for child in children {
+        child_blocks.push(render_node(child, ctx, indent + 2));
+    }
+    if children.len() == 1 && child_blocks[0].len() == 1 {
+        let child_text = child_blocks[0][0].trim();
+        let one = format!("{prec}<{name}{attr_join}>{child_text}</{name}>");
+        if one.len() <= 80 {
+            return vec![one];
+        }
+    }
+    let mut lines = vec![format!("{prec}<{name}{attr_join}>")];
+    for b in child_blocks {
+        lines.extend(b);
+    }
+    lines.push(format!("{prec}</{name}>"));
+    lines
+}
+
+pub fn generate(component: &Value, _path: &str) -> String {
+    let keys = state_keys(component);
+    let ctx = Ctx { keys: &keys };
+    let name = component.get("name").and_then(Value::as_str).unwrap_or("Component");
+
+    let has_show = component
+        .get("children")
+        .and_then(Value::as_array)
+        .is_some_and(|ch| ch.iter().any(|c| has_node_name(c, "Show")));
+    let has_for = component
+        .get("children")
+        .and_then(Value::as_array)
+        .is_some_and(|ch| ch.iter().any(|c| has_node_name(c, "For")));
+
+    let mut imports: Vec<&str> = Vec::new();
+    if has_show {
+        imports.push("Show");
+    }
+    if has_for {
+        imports.push("For");
+    }
+    if !keys.is_empty() {
+        imports.push("createSignal");
+        imports.push("createMemo");
+    }
+
+    let mut out = String::new();
+    if !imports.is_empty() {
+        out.push_str(&format!("import {{ {} }} from \"solid-js\";\n\n", imports.join(", ")));
+    }
+    out.push_str(&format!("function {name}(props) {{\n"));
+    if let Some(state) = component.get("state").and_then(Value::as_object) {
+        let mut first = true;
+        for (key, val) in state {
+            if !first {
+                out.push('\n');
+            }
+            first = false;
+            let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
+            let code = normalize_quotes(&transform_code(code, &keys));
+            out.push_str(&format!(
+                "  const [{key}, set{}] = createSignal({code});\n\n",
+                capitalize(key)
+            ));
+        }
+    }
+    if state_only(component) {
+        // blank line already added after declarations
+    }
+
+    let children: Vec<&Value> = component
+        .get("children")
+        .and_then(Value::as_array)
+        .map(|v| v.iter().collect())
+        .unwrap_or_default();
+    let mut root_lines: Vec<String> = Vec::new();
+    if children.len() == 1 {
+        root_lines = render_node(children[0], &ctx, 4);
+    } else {
+        for child in &children {
+            root_lines.extend(render_node(child, &ctx, 4));
+        }
+    }
+    let all_one = root_lines.len() == 1;
+    if all_one {
+        let line = root_lines[0].trim();
+        if line.len() + 11 <= 80 {
+            out.push_str(&format!("  return {line};\n"));
+        } else {
+            out.push_str("  return (\n");
+            out.push_str(&root_lines[0]);
+            out.push('\n');
+            out.push_str("  );\n");
+        }
+    } else {
+        out.push_str("  return (\n");
+        if children.len() != 1 {
+            out.push_str("    <>\n");
+            for l in &root_lines {
+                out.push_str("  ");
+                out.push_str(l.trim_start());
+                out.push('\n');
+            }
+            out.push_str("    </>\n");
+        } else {
+            for l in &root_lines {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+        out.push_str("  );\n");
+    }
+    out.push_str("}\n\nexport default ");
+    out.push_str(name);
+    out.push_str(";\n");
+    out
+}
+
+fn state_only(component: &Value) -> bool {
+    component
+        .get("state")
+        .and_then(Value::as_object)
+        .is_some_and(|m| !m.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn normalize(s: &str) -> String {
+        s.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn goldens() {
+        for name in ["button", "counter", "form", "list", "slots"] {
+            let ir_path = format!("{}/testdata/golden/{}.ir.json", env!("CARGO_MANIFEST_DIR"), name);
+            let golden_path = format!("{}/testdata/golden/{}.solid.txt", env!("CARGO_MANIFEST_DIR"), name);
+            let ir: Value = serde_json::from_str(&std::fs::read_to_string(&ir_path).unwrap()).unwrap();
+            let golden = std::fs::read_to_string(&golden_path).unwrap();
+            let path = format!("testdata/components/{}.lite.tsx", name);
+            let got = generate(&ir, &path);
+            assert_eq!(normalize(&got), normalize(&golden), "solid golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
+        }
+    }
 }
