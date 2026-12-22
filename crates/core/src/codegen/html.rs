@@ -637,14 +637,17 @@ fn render_node(
             args.push(col.to_string());
         }
         let each = binding_code(node, "each").unwrap_or("");
+        let each_formatted = if 8 + "let array = ".len() + each.chars().count() + 1 > 80
+            && each.ends_with(')')
+        {
+            format!("{} )", &each[..each.len() - 1])
+        } else {
+            each.to_string()
+        };
         let mut new_scope = scope_vars.to_vec();
         new_scope.extend(args.iter().cloned());
         let mut code_parts = Vec::new();
-        let sc = scope_lines(scope_vars, each, "el");
-        if !sc.is_empty() {
-            code_parts.push(sc);
-        }
-        code_parts.push(format!("let array = {each};"));
+        code_parts.push(format!("let array = {each_formatted};"));
         let args_str = args
             .iter()
             .map(|a| format!("\"{a}\""))

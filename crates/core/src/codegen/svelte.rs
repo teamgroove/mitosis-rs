@@ -341,6 +341,68 @@ fn pad(level: usize) -> String {
     "  ".repeat(level)
 }
 
+fn is_self_closing(name: &str) -> bool {
+    matches!(
+        name,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
+            | "param" | "source" | "track" | "wbr"
+    )
+}
+
+fn process_for_keys(node: &mut Value) {
+    if node.get("name").and_then(Value::as_str) == Some("For") {
+        let mut key_code: Option<String> = None;
+        if let Some(first) = node.get_mut("children").and_then(Value::as_array_mut).and_then(|a| a.first_mut()) {
+            if let Some(bindings) = first.get_mut("bindings").and_then(Value::as_object_mut)
+                && let Some(k) = bindings.remove("key")
+            {
+                key_code = k.get("code").and_then(Value::as_str).map(str::to_string);
+            }
+            if key_code.is_none()
+                && let Some(props) = first.get_mut("properties").and_then(Value::as_object_mut)
+                && let Some(v) = props.remove("key")
+            {
+                key_code = v.as_str().map(str::to_string);
+            }
+        }
+        if let Some(code) = key_code
+            && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
+        {
+            bindings.insert(
+                "key".to_string(),
+                serde_json::json!({
+                    "bindingType": "expression",
+                    "code": code,
+                    "type": "single"
+                }),
+            );
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            process_for_keys(child);
+        }
+    }
+}
+
+fn svelte_text_content(children: &[Value]) -> Option<String> {
+    if children.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for child in children {
+        if let Some(code) = binding_code(child, "_text") {
+            out.push_str(&format!("{{{}}}", transform_code(code)));
+        } else {
+            let text = properties(child)
+                .and_then(|p| p.get("_text"))
+                .and_then(Value::as_str)?;
+            out.push_str(text.trim_start());
+        }
+    }
+    Some(out)
+}
+
 fn render_node(node: &Value, level: usize) -> Vec<String> {
     let p = pad(level);
     let name = node_name(node);
@@ -370,7 +432,11 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         } else {
             for_name.to_string()
         };
-        let mut lines = vec![format!("{p}{{#each {each} as {args}}}")];
+        let key = binding_code(node, "key");
+        let key_suffix = key
+            .map(|k| format!(" ({})", transform_code(k)))
+            .unwrap_or_default();
+        let mut lines = vec![format!("{p}{{#each {each} as {args}{key_suffix}}}")];
         for child in node_children(node) {
             lines.extend(render_node(child, level + 1));
         }
@@ -473,18 +539,28 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
     }
 
     if let Some((event, header, body_lines)) = event_attr {
-        let inline_children: String = node_children(node)
-            .iter()
-            .map(|c| render_node(c, 0).join(""))
-            .collect();
+        let mut all_attrs: Vec<String> = attrs;
+        all_attrs.extend(other_bindings);
         let mut lines = vec![format!("{p}<{name}")];
+        for a in &all_attrs {
+            lines.push(format!("{}{}", pad(level + 1), a));
+        }
         lines.push(format!("{}on:{event}={{{header}", pad(level + 1)));
         for body in body_lines {
             for body_line in body.lines() {
                 lines.push(format!("{}{}", pad(level + 2), body_line));
             }
         }
-        let close = format!("}}}}>{}{}</{name}", inline_children, "");
+        if is_self_closing(name) {
+            lines.push(format!("{}{}", pad(level + 1), "}}"));
+            lines.push(format!("{p}/>"));
+            return lines;
+        }
+        let inline_children: String = node_children(node)
+            .iter()
+            .map(|c| render_node(c, 0).join(""))
+            .collect();
+        let close = format!("}}}}>{}</{name}", inline_children);
         lines.push(format!("{}{}", pad(level + 1), close));
         lines.push(format!("{p}>"));
         return lines;
@@ -498,15 +574,26 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         format!(" {}", all_attrs.join(" "))
     };
 
-    if matches!(
-        name,
-        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
-            | "param" | "source" | "track" | "wbr"
-    ) {
+    if is_self_closing(name) {
         return vec![format!("{p}<{name}{attr_join} />")];
     }
 
     let children = node_children(node);
+    let has_raw_newline_text = children.iter().any(|c| {
+        properties(c)
+            .and_then(|p| p.get("_text"))
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.contains('\n'))
+    });
+    if has_raw_newline_text
+        && let Some(content) = svelte_text_content(children)
+    {
+        return vec![
+            format!("{p}<{name}{attr_join}>"),
+            format!("{}{}", pad(level + 1), content),
+            format!("{p}</{name}>"),
+        ];
+    }
     if children.is_empty() {
         return vec![format!("{p}<{name}{attr_join}></{name}>")];
     }
@@ -548,6 +635,11 @@ pub fn generate(component: &Value, _path: &str) -> String {
         }
     }
     let css = css_to_string(&styles);
+    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            process_for_keys(child);
+        }
+    }
 
     let mut props: Vec<String> = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
@@ -563,20 +655,17 @@ pub fn generate(component: &Value, _path: &str) -> String {
         out.push_str("<script>\n");
         if has_state {
             out.push_str("  import onChange from \"on-change\";\n");
+        }
+        for p in &props {
+            out.push_str(&format!("  export let {p};\n"));
+        }
+        if has_state {
+            out.push('\n');
             if let Some(state) = state {
-                out.push('\n');
                 for (key, val) in state {
                     let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
                     out.push_str(&format!("  {key} = {};\n", normalize_quotes(code)));
                 }
-            }
-        }
-        if !props.is_empty() {
-            if has_state {
-                out.push('\n');
-            }
-            for p in &props {
-                out.push_str(&format!("  export let {p};\n"));
             }
         }
         out.push_str("</script>\n\n");

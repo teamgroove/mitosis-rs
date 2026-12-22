@@ -330,6 +330,27 @@ fn indent_str(indent: usize) -> String {
     "  ".repeat(indent)
 }
 
+fn process_for_keys(node: &mut Value) {
+    if node.get("name").and_then(Value::as_str) == Some("For") {
+        let mut key_binding: Option<Value> = None;
+        if let Some(first) = node.get_mut("children").and_then(Value::as_array_mut).and_then(|a| a.first_mut())
+            && let Some(bindings) = first.get_mut("bindings").and_then(Value::as_object_mut)
+        {
+            key_binding = bindings.remove("key");
+        }
+        if let Some(k) = key_binding
+            && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
+        {
+            bindings.insert("key".to_string(), k);
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            process_for_keys(child);
+        }
+    }
+}
+
 fn render_children(children: &[Value], indent: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for (idx, child) in children.iter().enumerate() {
@@ -352,24 +373,44 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
     }
     if name == "For" {
         let each = binding_code(node, "each").unwrap_or("");
-        let key = binding_code(node, "key").unwrap_or("index");
         let index_name = node
             .get("scope")
             .and_then(|s| s.get("indexName"))
             .and_then(Value::as_str)
             .unwrap_or("index");
+        let key = binding_code(node, "key").unwrap_or(index_name);
         let for_name = node
             .get("scope")
             .and_then(|s| s.get("forName"))
             .and_then(Value::as_str)
             .unwrap_or("_");
-        let mut lines = vec![format!(
+        let full = format!(
             "{pad}<template :key=\"{}\" v-for=\"({}, {}) in {}\">",
             encode_quotes(key),
             for_name,
             index_name,
             encode_quotes(each)
-        )];
+        );
+        let mut lines = Vec::new();
+        if full.chars().count() > 80 {
+            let wrapped_each = if each.ends_with(')') && !each.ends_with("()") {
+                format!("{}\n)", &each[..each.len() - 1])
+            } else {
+                each.to_string()
+            };
+            lines.push(format!("{pad}<template"));
+            lines.push(format!("{}  :key=\"{}\"", pad, encode_quotes(key)));
+            lines.push(format!(
+                "{}  v-for=\"({}, {}) in {}\"",
+                pad,
+                for_name,
+                index_name,
+                encode_quotes(&wrapped_each)
+            ));
+            lines.push(format!("{pad}>"));
+        } else {
+            lines.push(full);
+        }
         lines.extend(render_children(node_children(node), indent + 1));
         lines.push(format!("{pad}</template>"));
         return lines;
@@ -385,7 +426,7 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
         && !text.is_empty() {
-            return vec![format!("{pad}{text}")];
+            return vec![format!("{pad}{}", text.trim_start())];
         }
     if let Some(code) = binding_code(node, "_text")
         && !code.is_empty() {
@@ -570,6 +611,11 @@ pub fn generate(component: &Value, _path: &str) -> String {
         }
     }
     let css = css_to_string(&styles);
+    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            process_for_keys(child);
+        }
+    }
 
     let mut props: Vec<String> = Vec::new();
     let mut noise = 0usize;

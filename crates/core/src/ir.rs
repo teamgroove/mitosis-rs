@@ -92,6 +92,10 @@ pub struct Meta {
 pub struct Scope {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub for_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collection_name: Option<String>,
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
