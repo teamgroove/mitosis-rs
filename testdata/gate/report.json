@@ -1,0 +1,117 @@
+{
+  "schema": "rust-anything/report@1",
+  "at": "2026-12-22T12:05:24Z",
+  "port": "e0284384e46346ec",
+  "crate_name": "gate-compile",
+  "unit": "scripts/orig.ts",
+  "language": "TypeScript/JavaScript",
+  "language_id": "ts",
+  "functions": [
+    "compile"
+  ],
+  "cases": 68,
+  "matched": 38,
+  "accepted": 0,
+  "comparison": "comparison: exact",
+  "notes": [
+    "error messages not compared: 38 recorded errors checked by class only (`record --messages` compares the text too)"
+  ],
+  "speedup": 1.0,
+  "bench": [
+    {
+      "fn": "compile",
+      "cases": 68,
+      "original_ns": 1290712818.5000002,
+      "rust_ns": 23635.67799999831,
+      "speedup": 54608.66485404364,
+      "failing": true
+    }
+  ],
+  "fallback_cases": 0,
+  "enabled": false,
+  "differences": [
+    {
+      "id": "0048d5b4",
+      "fn": "compile",
+      "channel": "return vs throw",
+      "kind": "type",
+      "cases": 25,
+      "example": {
+        "case_number": 1,
+        "fn": "compile",
+        "args": [
+          "form",
+          "solid"
+        ],
+        "expected": {
+          "ok": "import { createSignal, createMemo } from \"solid-js\";\n\nfunction Form(props) {\n  const [value, setValue] = createSignal(\"\");\n\n  return (\n    <form>\n      <input\n        value={value()}\n        onInput={(event) => setValue(event.target.value)}\n      />\n    </form>\n  );\n}\n\nexport default Form;\n\n"
+        },
+        "actual": {
+          "error": "Rust panic: not implemented: solid-Generator (Lane C)",
+          "error_type": "Error"
+        },
+        "from": {
+          "source": "generated"
+        },
+        "at": {
+          "channel": "return vs throw",
+          "kind": "type",
+          "expected_type": "return",
+          "actual_type": "throw"
+        }
+      }
+    },
+    {
+      "id": "e6132d68",
+      "fn": "compile",
+      "channel": "return",
+      "path": "$",
+      "kind": "value",
+      "cause": "whitespace",
+      "cases": 5,
+      "example": {
+        "case_number": 44,
+        "fn": "compile",
+        "args": [
+          "button",
+          "react"
+        ],
+        "expected": {
+          "ok": "\"use client\";\nimport * as React from \"react\";\n\nfunction Button(props) {\n  return (\n    <button onClick={(event) => props.onClick && props.onClick(event)}>\n      {props.label}\n    </button>\n  );\n}\n\nexport default Button;\n\n"
+        },
+        "actual": {
+          "ok": "\"use client\";\nimport * as React from \"react\";\n\nfunction Button(props) {\n  return (\n    <button onClick={(event) => props.onClick && props.onClick(event)}>\n      {props.label}\n    </button>\n  );\n}\n\nexport default Button;\n"
+        },
+        "from": {
+          "source": "inputs",
+          "line": 1,
+          "file": "/home/agents/workspace/projects/mitosis-rs-gate/testdata/gate/inputs.jsonl"
+        },
+        "at": {
+          "channel": "return",
+          "path": "$",
+          "kind": "value",
+          "line": 13,
+          "column": 1,
+          "offset": {
+            "char": 220,
+            "byte": 220
+          },
+          "expected_type": "string",
+          "actual_type": "string",
+          "expected_len": 221,
+          "actual_len": 220,
+          "context": {
+            "expected": "…default Button;\n⟨\n⟩",
+            "actual": "…default Button;\n⟨⟩"
+          },
+          "cause": "whitespace"
+        }
+      }
+    }
+  ],
+  "end_state": "scaffold",
+  "machine": "AMD EPYC-Genoa Processor, 8 cores, Linux",
+  "markdown": "/home/agents/workspace/projects/mitosis-rs-gate/testdata/gate/REPORT.md",
+  "svg": "/home/agents/workspace/projects/mitosis-rs-gate/testdata/gate/card.svg"
+}
