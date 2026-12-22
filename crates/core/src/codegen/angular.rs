@@ -426,6 +426,45 @@ fn replace_event_arg(code: &str) -> String {
     out
 }
 
+
+fn render_ng_if(cond: &str, children: &[Value], ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    if children.is_empty() {
+        return vec![format!("{prec}<ng-container *ngIf=\"{cond}\"></ng-container>")];
+    }
+    let text_like = children.iter().all(|c| {
+        render_text_node(c).is_some()
+            || binding_code(c, "_text").is_some_and(|s| !s.trim().is_empty())
+    });
+    if text_like {
+        let mut parts = Vec::new();
+        for child in children {
+            if let Some(text) = render_text_node(child) {
+                parts.push(text);
+            } else if let Some(code) = binding_code(child, "_text") {
+                let trimmed = code.trim();
+                if trimmed == "props.children" {
+                    parts.push("<ng-content></ng-content>".to_string());
+                } else {
+                    parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
+                }
+            }
+        }
+        return vec![format!(
+            "{prec}<ng-container *ngIf=\"{cond}\">{}</ng-container>",
+            parts.join(" ")
+        )];
+    }
+    let mut inner = Vec::new();
+    for child in children {
+        inner.extend(render_node(child, ctx, indent + 2));
+    }
+    let mut lines = vec![format!("{prec}<ng-container *ngIf=\"{cond}\">")];
+    lines.extend(inner);
+    lines.push(format!("{prec}</ng-container>"));
+    lines
+}
+
 fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     let prec = " ".repeat(indent);
     if let Some(text) = render_text_node(node) {
@@ -442,6 +481,22 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         return vec![format!("{prec}{{{{{}}}}}", template_code(trimmed, ctx.outputs))];
     }
     let name = node_name(node);
+    if name == "Show" {
+        let when = template_code(binding_code(node, "when").unwrap_or(""), ctx.outputs);
+        let mut lines = render_ng_if(&when, node_children(node), ctx, indent);
+        if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
+            let alt_children = if properties(alt).and_then(|p| p.get("_text")).is_some()
+                || binding_code(alt, "_text").is_some()
+            {
+                std::slice::from_ref(alt)
+            } else {
+                node_children(alt)
+            };
+            let cond = format!("!({when})");
+            lines.extend(render_ng_if(&cond, alt_children, ctx, indent));
+        }
+        return lines;
+    }
     if name == "Slot" {
         let slot_name = properties(node)
             .and_then(|p| p.get("name"))
