@@ -45,7 +45,6 @@ fn kebab_case(name: &str) -> String {
     out
 }
 
-
 fn normalize_quotes(code: &str) -> String {
     let mut out = String::new();
     let mut chars = code.chars().peekable();
@@ -136,6 +135,47 @@ fn class_code(code: &str) -> String {
     normalize_quotes(&code)
 }
 
+fn template_code(code: &str, outputs: &[String]) -> String {
+    let mut code = replace_namespace_refs(code, "state", "");
+    for out in outputs {
+        let call = format!("props.{out}(");
+        let emit = format!("this.{out}.emit(");
+        code = code.replace(&call, &emit);
+    }
+    let code = replace_namespace_refs(&code, "props", "");
+    simplify_arrows(&code)
+}
+
+fn simplify_arrows(code: &str) -> String {
+    // `(item) =>` → `item =>` (Prettier-Standard für ein Argument).
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '(' {
+            let mut j = i + 1;
+            while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+                j += 1;
+            }
+            if j > i + 1 && j < chars.len() && chars[j] == ')' {
+                let mut k = j + 1;
+                while k < chars.len() && chars[k] == ' ' {
+                    k += 1;
+                }
+                if k + 1 < chars.len() && chars[k] == '=' && chars[k + 1] == '>' {
+                    out.extend(chars[i + 1..j].iter());
+                    out.push_str(" =>");
+                    i = k + 2;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 fn indent_block(code: &str, base: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut depth = 0usize;
@@ -191,9 +231,127 @@ fn state_lines(component: &Value) -> Vec<String> {
     properties
 }
 
+fn is_event_key(key: &str) -> bool {
+    key.starts_with("on") && key.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase())
+}
+
+fn is_output_name(name: &str) -> bool {
+    name.starts_with("on") && name.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase())
+}
+
+fn collect_props_from_code(
+    code: &str,
+    from_template: bool,
+    inputs: &mut Vec<String>,
+    outputs: &mut Vec<String>,
+) {
+    let chars: Vec<char> = code.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if is_ident_start(chars[i])
+            && (i == 0 || !is_ident_char(chars[i - 1]))
+            && chars[i..].starts_with(&['p', 'r', 'o', 'p', 's'])
+            && (i + 5 >= chars.len() || !is_ident_char(chars[i + 5]))
+        {
+            let mut j = i + 5;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '.' {
+                j += 1;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                let start = j;
+                while j < chars.len() && is_ident_char(chars[j]) {
+                    j += 1;
+                }
+                if j > start {
+                    let name: String = chars[start..j].iter().collect();
+                    if name != "children" {
+                        let is_output = from_template && is_output_name(&name);
+                        if is_output {
+                            if !outputs.contains(&name) && !inputs.contains(&name) {
+                                outputs.push(name);
+                            }
+                        } else if !inputs.contains(&name) && !outputs.contains(&name) {
+                            inputs.push(name);
+                        }
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+fn collect_props_from_node(
+    node: &Value,
+    depth: usize,
+    inputs: &mut Vec<String>,
+    outputs: &mut Vec<String>,
+) {
+    if depth > 100 {
+        return;
+    }
+    if let Some(b) = bindings(node) {
+        for (key, val) in b {
+            if key == "css" {
+                continue;
+            }
+            if let Some(code) = val.get("code").and_then(Value::as_str) {
+                collect_props_from_code(code, true, inputs, outputs);
+            }
+        }
+    }
+    for child in node_children(node) {
+        collect_props_from_node(child, depth + 1, inputs, outputs);
+    }
+    if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
+        collect_props_from_node(alt, depth + 1, inputs, outputs);
+    }
+}
+
+fn collect_props(component: &Value) -> (Vec<String>, Vec<String>) {
+    let mut inputs = Vec::new();
+    let mut outputs = Vec::new();
+    if let Some(children) = component.get("children").and_then(Value::as_array) {
+        for child in children {
+            collect_props_from_node(child, 0, &mut inputs, &mut outputs);
+        }
+    }
+    if let Some(hooks) = component.get("hooks").and_then(Value::as_object) {
+        for key in ["onMount", "onUnMount", "onUpdate"] {
+            if let Some(v) = hooks.get(key) {
+                let entries: Vec<&Value> = match v {
+                    Value::Array(a) => a.iter().collect(),
+                    Value::Object(_) => vec![v],
+                    _ => Vec::new(),
+                };
+                for entry in entries {
+                    if let Some(code) = entry.get("code").and_then(Value::as_str) {
+                        collect_props_from_code(code, false, &mut inputs, &mut outputs);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(state) = component.get("state").and_then(Value::as_object) {
+        for val in state.values() {
+            if let Some(code) = val.get("code").and_then(Value::as_str) {
+                collect_props_from_code(code, false, &mut inputs, &mut outputs);
+            }
+        }
+    }
+    (inputs, outputs)
+}
+
 struct Ctx<'a> {
+    inputs: &'a [String],
+    outputs: &'a [String],
     #[allow(dead_code)]
-    component: &'a Value,
     modern: bool,
 }
 
@@ -210,12 +368,7 @@ fn render_text_node(node: &Value) -> Option<String> {
     None
 }
 
-fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
-    let prec = " ".repeat(indent);
-    if let Some(text) = render_text_node(node) {
-        return vec![format!("{prec}{text}")];
-    }
-    let name = node_name(node);
+fn render_attrs(node: &Value, ctx: &Ctx) -> Vec<String> {
     let mut attrs: Vec<String> = Vec::new();
     if let Some(props) = properties(node) {
         for (key, value) in props {
@@ -227,6 +380,85 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
             }
         }
     }
+    if let Some(b) = bindings(node) {
+        for (key, val) in b {
+            if matches!(key.as_str(), "_text" | "css" | "when" | "each" | "key") {
+                continue;
+            }
+            if val.get("type").and_then(Value::as_str) == Some("spread") {
+                continue;
+            }
+            let code = val.get("code").and_then(Value::as_str).unwrap_or("");
+            if code.is_empty() {
+                continue;
+            }
+            if is_event_key(key) {
+                let event_name = key[2..].to_lowercase();
+                let mut transformed = template_code(code, ctx.outputs);
+                transformed = replace_event_arg(&transformed);
+                attrs.push(format!("({event_name})=\"{transformed}\""));
+            } else {
+                let transformed = template_code(code, ctx.outputs);
+                attrs.push(format!("[attr.{key}]=\"{transformed}\""));
+            }
+        }
+    }
+    attrs
+}
+
+fn replace_event_arg(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if is_ident_start(chars[i])
+            && (i == 0 || !is_ident_char(chars[i - 1]))
+            && chars[i..].starts_with(&['e', 'v', 'e', 'n', 't'])
+            && (i + 5 >= chars.len() || !is_ident_char(chars[i + 5]))
+        {
+            out.push_str("$event");
+            i += 5;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    if let Some(text) = render_text_node(node) {
+        return vec![format!("{prec}{text}")];
+    }
+    if let Some(code) = binding_code(node, "_text") {
+        let trimmed = code.trim();
+        if trimmed == "props.children" {
+            return vec![format!("{prec}<ng-content></ng-content>")];
+        }
+        if trimmed.is_empty() {
+            return Vec::new();
+        }
+        return vec![format!("{prec}{{{{{}}}}}", template_code(trimmed, ctx.outputs))];
+    }
+    let name = node_name(node);
+    if name == "Slot" {
+        let slot_name = properties(node)
+            .and_then(|p| p.get("name"))
+            .and_then(Value::as_str);
+        let select = slot_name.map(|n| format!(" select=\"[{n}]\"")).unwrap_or_default();
+        let children = node_children(node);
+        if children.is_empty() {
+            return vec![format!("{prec}<ng-content{select}></ng-content>")];
+        }
+        let mut inner: Vec<String> = Vec::new();
+        for child in children {
+            inner.extend(render_node(child, ctx, 0));
+        }
+        let body = inner.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
+        return vec![format!("{prec}<ng-content{select}>{body}</ng-content>")];
+    }
+    let attrs = render_attrs(node, ctx);
     let attr_join = if attrs.is_empty() {
         String::new()
     } else {
@@ -234,7 +466,30 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     };
     let children = node_children(node);
     if children.is_empty() {
+        if matches!(name, "input" | "img" | "br" | "hr" | "meta" | "link") {
+            return vec![format!("{prec}<{name}{attr_join} />")];
+        }
         return vec![format!("{prec}<{name}{attr_join}></{name}>")];
+    }
+    let text_like = children.iter().all(|c| {
+        render_text_node(c).is_some()
+            || binding_code(c, "_text").is_some_and(|s| !s.trim().is_empty())
+    });
+    if text_like {
+        let mut parts = Vec::new();
+        for child in children {
+            if let Some(text) = render_text_node(child) {
+                parts.push(text);
+            } else if let Some(code) = binding_code(child, "_text") {
+                let trimmed = code.trim();
+                if trimmed == "props.children" {
+                    parts.push("<ng-content></ng-content>".to_string());
+                } else {
+                    parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
+                }
+            }
+        }
+        return vec![format!("{prec}<{name}{attr_join}>{}</{name}>", parts.join(" "))];
     }
     let mut lines = vec![format!("{prec}<{name}{attr_join}>")];
     for child in children {
@@ -244,13 +499,91 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     lines
 }
 
+fn render_user_imports(component: &Value, modern: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    let Some(imports) = component.get("imports").and_then(Value::as_array) else {
+        return lines;
+    };
+    for import in imports {
+        if let Some(line) = super::render_extra_import(import, "angular", modern) {
+            lines.push(line);
+            continue;
+        }
+        let raw_path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let path = super::rewrite_import_path(raw_path, "angular", modern);
+        let Some(map) = import.get("imports").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut defaults = Vec::new();
+        let mut named = Vec::new();
+        let mut namespace = None;
+        for (local, imported) in map {
+            match imported.as_str() {
+                Some("default") => defaults.push(local.clone()),
+                Some("*") => namespace = Some(local.clone()),
+                Some(imported) => {
+                    if local == imported {
+                        named.push(local.clone());
+                    } else {
+                        named.push(format!("{imported} as {local}"));
+                    }
+                }
+                None => {}
+            }
+        }
+        if let Some(ns) = namespace {
+            lines.push(format!("import * as {ns} from \"{path}\";"));
+        } else if !defaults.is_empty() {
+            let default = defaults[0].clone();
+            if named.is_empty() {
+                lines.push(format!("import {default} from \"{path}\";"));
+            } else {
+                lines.push(format!(
+                    "import {default}, {{ {} }} from \"{path}\";",
+                    named.join(", ")
+                ));
+            }
+        } else if !named.is_empty() {
+            lines.push(format!("import {{ {} }} from \"{path}\";", named.join(", ")));
+        }
+    }
+    lines
+}
+
+fn default_props_lines(component: &Value) -> Vec<String> {
+    let Some(defaults) = component.get("defaultProps").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    if defaults.is_empty() {
+        return Vec::new();
+    }
+    let mut entries = Vec::new();
+    for (key, val) in defaults {
+        let code = val.get("code").and_then(Value::as_str).unwrap_or("undefined");
+        entries.push(format!("{key}: {}", normalize_quotes(code)));
+    }
+    let inline = format!("const defaultProps: any = {{ {} }};", entries.join(", "));
+    if inline.len() <= 80 {
+        vec![inline]
+    } else {
+        let mut lines = vec!["const defaultProps: any = {".to_string()];
+        for entry in entries {
+            lines.push(format!("  {entry},"));
+        }
+        lines.push("};".to_string());
+        lines
+    }
+}
+
 pub fn generate(
     component: &Value,
     _path: &str,
     options: super::Options,
 ) -> Result<String, String> {
+    let (inputs, outputs) = collect_props(component);
     let ctx = Ctx {
-        component,
+        inputs: &inputs,
+        outputs: &outputs,
         modern: options.modern,
     };
     let name = component.get("name").and_then(Value::as_str).unwrap_or("Component");
@@ -271,10 +604,46 @@ pub fn generate(
         format!(" `\n{template_body}\n  `")
     };
 
+    let defaults = default_props_lines(component);
+    let default_map = component
+        .get("defaultProps")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut angular_imports: Vec<&str> = Vec::new();
+    if !outputs.is_empty() {
+        angular_imports.push("Output");
+        angular_imports.push("EventEmitter");
+    }
+    angular_imports.push("Component");
+    if !inputs.is_empty() {
+        angular_imports.push("Input");
+    }
+
     let mut out = String::new();
     out.push_str("import { NgModule } from \"@angular/core\";\n");
     out.push_str("import { CommonModule } from \"@angular/common\";\n\n");
-    out.push_str("import { Component } from \"@angular/core\";\n\n");
+    out.push_str(&format!(
+        "import {{ {} }} from \"@angular/core\";\n",
+        angular_imports.join(", ")
+    ));
+    let user_imports = render_user_imports(component, options.modern);
+    if !user_imports.is_empty() {
+        out.push('\n');
+        for line in user_imports {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    if !defaults.is_empty() {
+        out.push('\n');
+        for line in defaults {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    out.push('\n');
     out.push_str("@Component({\n");
     out.push_str(&format!("  selector: \"{selector}\",\n"));
     out.push_str(&format!("  template: {template},\n"));
@@ -287,6 +656,20 @@ pub fn generate(
     out.push_str("  ],\n");
     out.push_str("})\n");
     out.push_str(&format!("export default class {name} {{\n"));
+    for input in &inputs {
+        if default_map.contains_key(input) {
+            out.push_str(&format!(
+                "  @Input() {input} = defaultProps[\"{input}\"];\n"
+            ));
+        } else {
+            out.push_str(&format!("  @Input() {input};\n"));
+        }
+    }
+    for output in &outputs {
+        out.push_str(&format!(
+            "  @Output() {output} = new EventEmitter<any>();\n"
+        ));
+    }
     for line in state_lines(component) {
         out.push_str(&line);
         out.push('\n');
