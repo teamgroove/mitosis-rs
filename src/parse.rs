@@ -3,8 +3,6 @@
 //! Diese Datei ist fertig und gehört keiner Lane mehr. Wer den AST für den
 //! IR-Builder braucht, parst in `builder` selbst (oxc ist billig) — so bleibt
 //! die Allocator-Lebensdauer lokal und es gibt keine geteilte Datei.
-use std::io::Read;
-
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
@@ -162,11 +160,4 @@ fn jsx_attr_name(name: &JSXAttributeName) -> String {
         JSXAttributeName::Identifier(id) => id.name.to_string(),
         JSXAttributeName::NamespacedName(n) => format!("{}:{}", n.namespace, n.name),
     }
-}
-
-/// Liest stdin komplett — Hilfsfunktion für Aufrufer, die sie brauchen.
-pub fn read_stdin() -> String {
-    let mut buf = String::new();
-    std::io::stdin().read_to_string(&mut buf).expect("stdin");
-    buf
 }

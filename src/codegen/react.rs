@@ -21,13 +21,13 @@ pub fn generate(component: &Value, _path: &str) -> String {
 
     out.push_str(&format!("function {name}(props) {{\n"));
 
-    if let Some(state) = component.get("state").and_then(Value::as_object) {
-        if !state.is_empty() {
-            out.push_str(&format!(
-                "  const state = useLocalProxy({});\n\n",
-                render_state_object(state)
-            ));
-        }
+    if let Some(state) = component.get("state").and_then(Value::as_object)
+        && !state.is_empty()
+    {
+        out.push_str(&format!(
+            "  const state = useLocalProxy({});\n\n",
+            render_state_object(state)
+        ));
     }
 
     let children = component
@@ -132,15 +132,15 @@ fn render_state_object(state: &serde_json::Map<String, Value>) -> String {
 }
 
 fn is_client_component(component: &Value) -> bool {
-    if let Some(state) = component.get("state").and_then(Value::as_object) {
-        if !state.is_empty() {
-            return true;
-        }
+    if let Some(state) = component.get("state").and_then(Value::as_object)
+        && !state.is_empty()
+    {
+        return true;
     }
-    if let Some(refs) = component.get("refs").and_then(Value::as_object) {
-        if !refs.is_empty() {
-            return true;
-        }
+    if let Some(refs) = component.get("refs").and_then(Value::as_object)
+        && !refs.is_empty()
+    {
+        return true;
     }
     if let Some(context) = component.get("context").and_then(Value::as_object) {
         for key in ["get", "set"] {
@@ -194,15 +194,15 @@ fn is_client_component(component: &Value) -> bool {
 }
 
 fn node_has_event(node: &Value) -> bool {
-    if let Some(bindings) = node.get("bindings").and_then(Value::as_object) {
-        if bindings.keys().any(|k| is_event_name(k)) {
-            return true;
-        }
+    if let Some(bindings) = node.get("bindings").and_then(Value::as_object)
+        && bindings.keys().any(|k| is_event_name(k))
+    {
+        return true;
     }
-    if let Some(children) = node.get("children").and_then(Value::as_array) {
-        if children.iter().any(node_has_event) {
-            return true;
-        }
+    if let Some(children) = node.get("children").and_then(Value::as_array)
+        && children.iter().any(node_has_event)
+    {
+        return true;
     }
     false
 }
@@ -510,11 +510,11 @@ fn render_node(node: &Value, indent: usize) -> String {
 
     if let Some(t) = own_text {
         text_content = Some(t);
-    } else if children.len() == 1 {
-        if let Some(t) = child_text_inline(&children[0]) {
-            text_content = Some(t);
-            child_is_text = true;
-        }
+    } else if children.len() == 1
+        && let Some(t) = child_text_inline(&children[0])
+    {
+        text_content = Some(t);
+        child_is_text = true;
     }
 
     let is_self_closing = children.is_empty() && text_content.is_none();
@@ -529,8 +529,10 @@ fn render_node(node: &Value, indent: usize) -> String {
 
     // Kann das Element komplett in einer Zeile stehen?
     let mut inline_candidate: Option<String> = None;
-    if all_attrs_inline && !is_self_closing && text_content.is_some() {
-        let content = text_content.as_ref().unwrap();
+    if let Some(content) = &text_content
+        && all_attrs_inline
+        && !is_self_closing
+    {
         let open = if attrs_inline_joined.is_empty() {
             format!("<{name}>")
         } else {
@@ -556,10 +558,11 @@ fn render_node(node: &Value, indent: usize) -> String {
         }
     }
 
-    if let Some(candidate) = &inline_candidate {
-        if indent + candidate.len() <= 80 && !candidate.contains('\n') {
-            return format!("{pad}{candidate}");
-        }
+    if let Some(candidate) = &inline_candidate
+        && indent + candidate.len() <= 80
+        && !candidate.contains('\n')
+    {
+        return format!("{pad}{candidate}");
     }
 
     // Mehrzeiliges Element.

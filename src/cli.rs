@@ -150,13 +150,13 @@ fn parse_args(args: &[String]) -> Options {
         i += 1;
     }
 
-    if let Some(t) = &opts.target {
-        if !TARGETS.contains(&t.as_str()) {
-            usage_error(&format!(
-                "unbekanntes Ziel: {t} (bekannt: {})",
-                TARGETS.join(", ")
-            ));
-        }
+    if let Some(t) = &opts.target
+        && !TARGETS.contains(&t.as_str())
+    {
+        usage_error(&format!(
+            "unbekanntes Ziel: {t} (bekannt: {})",
+            TARGETS.join(", ")
+        ));
     }
 
     opts
@@ -239,7 +239,14 @@ pub fn run() {
         for source in &sources {
             match crate::builder::build(&source.text) {
                 Ok(component) => {
-                    println!("{}", serde_json::to_string_pretty(&component).unwrap());
+                    let rendered = match serde_json::to_string_pretty(&component) {
+                        Ok(text) => text,
+                        Err(e) => {
+                            eprintln!("IR nicht serialisierbar: {e}");
+                            std::process::exit(1);
+                        }
+                    };
+                    println!("{rendered}");
                 }
                 Err(e) => {
                     eprintln!("builder: {e}");

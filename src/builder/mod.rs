@@ -3,13 +3,15 @@
 //! Naht: `build(&source) -> Result<serde_json::Value, String>`
 //! Der Rückgabewert entspricht strukturell dem, was Mitosis' parseJsx liefert
 //! (siehe testdata/golden/*.ir.json).
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
+
+use crate::ir::{Binding, Component, Context, Hooks, Meta, Node, Scope, StateProperty};
 
 pub fn build(source: &str) -> Result<Value, String> {
     let allocator = Allocator::default();
@@ -35,7 +37,7 @@ pub fn build(source: &str) -> Result<Value, String> {
         source,
         state: HashMap::new(),
         setters: HashMap::new(),
-        state_json: Map::new(),
+        state_json: BTreeMap::new(),
     };
 
     for stmt in &body.statements {
@@ -45,41 +47,53 @@ pub fn build(source: &str) -> Result<Value, String> {
     let mut children = Vec::new();
     let mut found_return = false;
     for stmt in &body.statements {
-        if let Statement::ReturnStatement(ret) = stmt {
-            if let Some(arg) = &ret.argument {
-                ctx.collect_jsx_expression(arg, &mut children)?;
-                found_return = true;
-            }
+        if let Statement::ReturnStatement(ret) = stmt
+            && let Some(arg) = &ret.argument
+        {
+            ctx.collect_jsx_expression(arg, &mut children)?;
+            found_return = true;
         }
     }
     if !found_return {
         return Err("Komponente ohne return-JSX".to_string());
     }
 
-    let component = json!({
-        "@type": "@builder.io/mitosis/component",
-        "children": children,
-        "context": { "get": {}, "set": {} },
-        "exports": {},
-        "hooks": { "onEvent": [], "onMount": [] },
-        "imports": [],
-        "inputs": [],
-        "meta": {},
-        "name": name,
-        "refs": {},
-        "state": Value::Object(ctx.state_json),
-        "subComponents": []
-    });
+    let component = Component {
+        r#type: "@builder.io/mitosis/component".to_string(),
+        name,
+        imports: Vec::new(),
+        exports: Map::new(),
+        meta: Meta::default(),
+        refs: Map::new(),
+        state: ctx.state_json,
+        context: Context {
+            get: BTreeMap::new(),
+            set: BTreeMap::new(),
+            extra: Map::new(),
+        },
+        hooks: Hooks {
+            on_event: Vec::new(),
+            on_mount: Vec::new(),
+            extra: Map::new(),
+        },
+        inputs: Vec::new(),
+        children,
+        sub_components: Vec::new(),
+        style: None,
+        default_props: None,
+        types: None,
+        extra: Map::new(),
+    };
 
-    Ok(component)
+    serde_json::to_value(&component).map_err(|e| format!("IR nicht serialisierbar: {e}"))
 }
 
 fn find_component_function<'a>(program: &'a Program<'a>) -> Result<&'a Function<'a>, String> {
     for stmt in &program.body {
-        if let Statement::ExportDefaultDeclaration(decl) = stmt {
-            if let ExportDefaultDeclarationKind::FunctionDeclaration(f) = &decl.declaration {
-                return Ok(f);
-            }
+        if let Statement::ExportDefaultDeclaration(decl) = stmt
+            && let ExportDefaultDeclarationKind::FunctionDeclaration(f) = &decl.declaration
+        {
+            return Ok(f);
         }
     }
     for stmt in &program.body {
@@ -94,7 +108,7 @@ struct Ctx<'s> {
     source: &'s str,
     state: HashMap<String, String>,
     setters: HashMap<String, String>,
-    state_json: Map<String, Value>,
+    state_json: BTreeMap<String, StateProperty>,
 }
 
 impl<'s> Ctx<'s> {
@@ -125,19 +139,18 @@ impl<'s> Ctx<'s> {
                 let Some(first) = pattern.elements.first() else {
                     continue;
                 };
-                let BindingPattern::BindingIdentifier(state_id) =
+                let Some(BindingPattern::BindingIdentifier(state_id)) =
                     binding_pattern_of_element(first)
                 else {
                     continue;
                 };
                 let state_name = state_id.name.to_string();
-                if let Some(second) = pattern.elements.get(1) {
-                    if let BindingPattern::BindingIdentifier(set_id) =
+                if let Some(second) = pattern.elements.get(1)
+                    && let Some(BindingPattern::BindingIdentifier(set_id)) =
                         binding_pattern_of_element(second)
-                    {
-                        self.setters
-                            .insert(set_id.name.to_string(), state_name.clone());
-                    }
+                {
+                    self.setters
+                        .insert(set_id.name.to_string(), state_name.clone());
                 }
                 let code = call
                     .arguments
@@ -148,11 +161,12 @@ impl<'s> Ctx<'s> {
                 self.state.insert(state_name.clone(), code.clone());
                 self.state_json.insert(
                     state_name,
-                    json!({
-                        "code": code,
-                        "propertyType": "normal",
-                        "type": "property"
-                    }),
+                    StateProperty {
+                        code,
+                        property_type: "normal".to_string(),
+                        r#type: "property".to_string(),
+                        extra: Map::new(),
+                    },
                 );
             } else if callee_name == "useStore" {
                 // Minimal support: useStore({ ... }) legt einen einzigen State-Eintrag an.
@@ -160,11 +174,12 @@ impl<'s> Ctx<'s> {
                     self.state.insert("store".to_string(), self.print_expr(arg));
                     self.state_json.insert(
                         "store".to_string(),
-                        json!({
-                            "code": self.print_expr(arg),
-                            "propertyType": "normal",
-                            "type": "property"
-                        }),
+                        StateProperty {
+                            code: self.print_expr(arg),
+                            property_type: "normal".to_string(),
+                            r#type: "property".to_string(),
+                            extra: Map::new(),
+                        },
                     );
                 }
             }
@@ -174,7 +189,7 @@ impl<'s> Ctx<'s> {
     fn collect_jsx_expression(
         &self,
         expr: &Expression,
-        out: &mut Vec<Value>,
+        out: &mut Vec<Node>,
     ) -> Result<(), String> {
         match unwrap_paren(expr) {
             Expression::JSXElement(el) => {
@@ -182,7 +197,7 @@ impl<'s> Ctx<'s> {
             }
             Expression::JSXFragment(frag) => {
                 for child in &frag.children {
-                    self.push_jsx_child(child, out, "")?;
+                    self.push_jsx_child(child, out)?;
                 }
             }
             _ => {}
@@ -190,11 +205,11 @@ impl<'s> Ctx<'s> {
         Ok(())
     }
 
-    fn build_element(&self, el: &JSXElement) -> Result<Value, String> {
+    fn build_element(&self, el: &JSXElement) -> Result<Node, String> {
         let tag = jsx_name(&el.opening_element.name);
         let mut properties = Map::new();
-        let mut bindings = Map::new();
-        let mut scope = Map::new();
+        let mut bindings = BTreeMap::new();
+        let mut scope = Scope::default();
 
         for attr in &el.opening_element.attributes {
             let JSXAttributeItem::Attribute(attr) = attr else {
@@ -244,26 +259,27 @@ impl<'s> Ctx<'s> {
             self.build_for_children(el, &mut children, &mut scope)?;
         } else {
             for child in &el.children {
-                self.push_jsx_child(child, &mut children, &tag)?;
+                self.push_jsx_child(child, &mut children)?;
             }
         }
 
-        Ok(json!({
-            "@type": "@builder.io/mitosis/node",
-            "bindings": bindings,
-            "children": children,
-            "meta": {},
-            "name": tag,
-            "properties": properties,
-            "scope": scope
-        }))
+        Ok(Node {
+            r#type: "@builder.io/mitosis/node".to_string(),
+            name: tag,
+            properties,
+            bindings,
+            children,
+            meta: Meta::default(),
+            scope,
+            extra: Map::new(),
+        })
     }
 
     fn build_for_children(
         &self,
         el: &JSXElement,
-        children: &mut Vec<Value>,
-        scope: &mut Map<String, Value>,
+        children: &mut Vec<Node>,
+        scope: &mut Scope,
     ) -> Result<(), String> {
         let mut had_arrow = false;
         for child in &el.children {
@@ -277,17 +293,17 @@ impl<'s> Ctx<'s> {
                 continue;
             };
             had_arrow = true;
-            if let Some(param) = arrow.params.items.first() {
-                if let Some(name) = binding_name(&param.pattern) {
-                    scope.insert("forName".to_string(), Value::String(name));
-                }
+            if let Some(param) = arrow.params.items.first()
+                && let Some(name) = binding_name(&param.pattern)
+            {
+                scope.for_name = Some(name);
             }
             if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
                 for stmt in &body.statements {
-                    if let Statement::ReturnStatement(ret) = stmt {
-                        if let Some(arg) = &ret.argument {
-                            self.collect_jsx_expression(arg, children)?;
-                        }
+                    if let Statement::ReturnStatement(ret) = stmt
+                        && let Some(arg) = &ret.argument
+                    {
+                        self.collect_jsx_expression(arg, children)?;
                     }
                 }
             } else if let Some(body_expr) = arrow.body.as_expression() {
@@ -296,18 +312,13 @@ impl<'s> Ctx<'s> {
         }
         if !had_arrow {
             for child in &el.children {
-                self.push_jsx_child(child, children, "For")?;
+                self.push_jsx_child(child, children)?;
             }
         }
         Ok(())
     }
 
-    fn push_jsx_child(
-        &self,
-        child: &JSXChild,
-        out: &mut Vec<Value>,
-        tag: &str,
-    ) -> Result<(), String> {
+    fn push_jsx_child(&self, child: &JSXChild, out: &mut Vec<Node>) -> Result<(), String> {
         match child {
             JSXChild::Text(text) => {
                 let value = text.value.as_str();
@@ -321,7 +332,7 @@ impl<'s> Ctx<'s> {
             }
             JSXChild::Fragment(frag) => {
                 for c in &frag.children {
-                    self.push_jsx_child(c, out, tag)?;
+                    self.push_jsx_child(c, out)?;
                 }
             }
             JSXChild::ExpressionContainer(container) => {
@@ -332,7 +343,7 @@ impl<'s> Ctx<'s> {
                     Expression::JSXElement(el) => out.push(self.build_element(el)?),
                     Expression::JSXFragment(frag) => {
                         for c in &frag.children {
-                            self.push_jsx_child(c, out, tag)?;
+                            self.push_jsx_child(c, out)?;
                         }
                     }
                     other => {
@@ -345,15 +356,17 @@ impl<'s> Ctx<'s> {
         Ok(())
     }
 
-    fn expression_binding(&self, code: String) -> Value {
-        json!({
-            "bindingType": "expression",
-            "code": code,
-            "type": "single"
-        })
+    fn expression_binding(&self, code: String) -> Binding {
+        Binding {
+            binding_type: "expression".to_string(),
+            code,
+            r#type: "single".to_string(),
+            arguments: None,
+            extra: Map::new(),
+        }
     }
 
-    fn function_binding(&self, expr: &Expression) -> Result<Value, String> {
+    fn function_binding(&self, expr: &Expression) -> Result<Binding, String> {
         let (args, code) = match expr {
             Expression::ArrowFunctionExpression(arrow) => {
                 let args: Vec<String> = arrow
@@ -388,20 +401,13 @@ impl<'s> Ctx<'s> {
             _ => (Vec::new(), self.print_expr(expr)),
         };
 
-        let mut map = Map::new();
-        map.insert(
-            "bindingType".to_string(),
-            Value::String("function".to_string()),
-        );
-        map.insert("code".to_string(), Value::String(code));
-        map.insert("type".to_string(), Value::String("single".to_string()));
-        if !args.is_empty() {
-            map.insert(
-                "arguments".to_string(),
-                Value::Array(args.into_iter().map(Value::String).collect()),
-            );
-        }
-        Ok(Value::Object(map))
+        Ok(Binding {
+            binding_type: "function".to_string(),
+            code,
+            r#type: "single".to_string(),
+            arguments: if args.is_empty() { None } else { Some(args) },
+            extra: Map::new(),
+        })
     }
 
     fn print_statements(&self, statements: &[Statement]) -> String {
@@ -466,16 +472,16 @@ impl<'s> Ctx<'s> {
             Expression::TemplateLiteral(t) => self.transform_fallback(self.src(t.span)),
             Expression::Identifier(id) => self.identifier_code(id.name.as_str()),
             Expression::CallExpression(call) => {
-                if let Expression::Identifier(callee) = &call.callee {
-                    if let Some(target) = self.setters.get(callee.name.as_str()) {
-                        let rhs = call
-                            .arguments
-                            .first()
-                            .and_then(|a| a.as_expression())
-                            .map(|e| self.print_expr(e))
-                            .unwrap_or_default();
-                        return format!("state.{target} = {rhs}");
-                    }
+                if let Expression::Identifier(callee) = &call.callee
+                    && let Some(target) = self.setters.get(callee.name.as_str())
+                {
+                    let rhs = call
+                        .arguments
+                        .first()
+                        .and_then(|a| a.as_expression())
+                        .map(|e| self.print_expr(e))
+                        .unwrap_or_default();
+                    return format!("state.{target} = {rhs}");
                 }
                 let callee = self.print_expr(&call.callee);
                 let args: Vec<String> = call
@@ -688,7 +694,9 @@ impl<'s> Ctx<'s> {
                 out.push_str(ident);
                 prev_non_ws = ident.chars().last().unwrap_or('\0');
             } else {
-                let ch = text[i..].chars().next().unwrap();
+                let Some(ch) = text[i..].chars().next() else {
+                    break;
+                };
                 out.push(ch);
                 if !ch.is_whitespace() {
                     prev_non_ws = ch;
@@ -700,50 +708,56 @@ impl<'s> Ctx<'s> {
     }
 }
 
-fn out_binding_placeholder(bindings: &mut Map<String, Value>, name: String, _inner: &JSXElement) {
+fn out_binding_placeholder(bindings: &mut BTreeMap<String, Binding>, name: String, _inner: &JSXElement) {
     bindings.insert(
         name,
-        json!({
-            "bindingType": "expression",
-            "code": "",
-            "type": "single"
-        }),
+        Binding {
+            binding_type: "expression".to_string(),
+            code: String::new(),
+            r#type: "single".to_string(),
+            arguments: None,
+            extra: Map::new(),
+        },
     );
 }
 
-fn text_property_node(text: &str) -> Value {
+fn text_property_node(text: &str) -> Node {
     let mut properties = Map::new();
     properties.insert("_text".to_string(), Value::String(text.to_string()));
-    json!({
-        "@type": "@builder.io/mitosis/node",
-        "bindings": {},
-        "children": [],
-        "meta": {},
-        "name": "div",
-        "properties": properties,
-        "scope": {}
-    })
+    Node {
+        r#type: "@builder.io/mitosis/node".to_string(),
+        name: "div".to_string(),
+        properties,
+        bindings: BTreeMap::new(),
+        children: Vec::new(),
+        meta: Meta::default(),
+        scope: Scope::default(),
+        extra: Map::new(),
+    }
 }
 
-fn text_binding_node(code: String) -> Value {
-    let mut bindings = Map::new();
+fn text_binding_node(code: String) -> Node {
+    let mut bindings = BTreeMap::new();
     bindings.insert(
         "_text".to_string(),
-        json!({
-            "bindingType": "expression",
-            "code": code,
-            "type": "single"
-        }),
+        Binding {
+            binding_type: "expression".to_string(),
+            code,
+            r#type: "single".to_string(),
+            arguments: None,
+            extra: Map::new(),
+        },
     );
-    json!({
-        "@type": "@builder.io/mitosis/node",
-        "bindings": bindings,
-        "children": [],
-        "meta": {},
-        "name": "div",
-        "properties": {},
-        "scope": {}
-    })
+    Node {
+        r#type: "@builder.io/mitosis/node".to_string(),
+        name: "div".to_string(),
+        properties: Map::new(),
+        bindings,
+        children: Vec::new(),
+        meta: Meta::default(),
+        scope: Scope::default(),
+        extra: Map::new(),
+    }
 }
 
 fn unwrap_paren<'a>(mut expr: &'a Expression<'a>) -> &'a Expression<'a> {
@@ -760,8 +774,10 @@ fn is_function_expr(expr: &Expression) -> bool {
     )
 }
 
-fn binding_pattern_of_element<'a>(el: &'a ArrayPatternElement<'a>) -> &'a BindingPattern<'a> {
-    el.as_binding_pattern().expect("ArrayPatternElement")
+fn binding_pattern_of_element<'a>(
+    el: &'a ArrayPatternElement<'a>,
+) -> Option<&'a BindingPattern<'a>> {
+    el.as_binding_pattern()
 }
 
 fn binding_name(pattern: &BindingPattern) -> Option<String> {
