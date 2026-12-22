@@ -7,10 +7,13 @@
 //! Bekannte Grenze: Das Original transpiliert zusätzlich Nicht-Mitosis-JS/TS-
 //! Dateien mit esbuild. Wir haben keinen JS-Bundler und überspringen solche
 //! Dateien; sie werden am Ende als Warnung aufgelistet.
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Component;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use oxc_ast::ast::{ImportOrExportKind, Statement};
+use oxc_span::SourceType;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -381,6 +384,128 @@ fn walk_files(
     }
 }
 
+fn source_relative_imports(source: &str, file: &str) -> Vec<String> {
+    let allocator = oxc_allocator::Allocator::default();
+    let source_type = SourceType::from_path(file).unwrap_or_else(|_| SourceType::tsx());
+    let ret = oxc_parser::Parser::new(&allocator, source, source_type).parse();
+    if ret.diagnostics.has_errors() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for stmt in &ret.program.body {
+        let value = match stmt {
+            Statement::ImportDeclaration(decl) => {
+                if matches!(decl.import_kind, ImportOrExportKind::Type) {
+                    continue;
+                }
+                decl.source.value.as_str().unwrap_or("")
+            }
+            Statement::ExportFromDeclaration(decl) => {
+                if matches!(decl.export_kind, ImportOrExportKind::Type) {
+                    continue;
+                }
+                decl.source.value.as_str().unwrap_or("")
+            }
+            Statement::ExportAllDeclaration(decl) => {
+                if matches!(decl.export_kind, ImportOrExportKind::Type) {
+                    continue;
+                }
+                decl.source.value.as_str().unwrap_or("")
+            }
+            _ => continue,
+        };
+        if value.starts_with("./") || value.starts_with("../") {
+            out.push(value.to_string());
+        }
+    }
+    out
+}
+
+fn normalize_relative_path(path: &Path) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            Component::Normal(part) => parts.push(part.to_str()?.to_string()),
+            _ => return None,
+        }
+    }
+    Some(parts.join("/"))
+}
+
+fn resolve_relative_import(
+    importer: &str,
+    spec: &str,
+    all_files: &HashSet<String>,
+) -> Option<String> {
+    let dir = Path::new(importer).parent().unwrap_or_else(|| Path::new(""));
+    let joined = normalize_relative_path(&dir.join(spec))?;
+    let mut candidates = vec![joined.clone()];
+    for ext in [
+        ".lite.tsx",
+        ".lite.jsx",
+        ".lite.ts",
+        ".tsx",
+        ".ts",
+        ".jsx",
+        ".js",
+        ".json",
+    ] {
+        candidates.push(format!("{joined}{ext}"));
+    }
+    candidates.into_iter().find(|candidate| all_files.contains(candidate))
+}
+
+fn topological_order(
+    nodes: &[String],
+    edges: &BTreeMap<String, Vec<String>>,
+) -> Result<Vec<String>, String> {
+    fn visit(
+        node: &str,
+        edges: &BTreeMap<String, Vec<String>>,
+        state: &mut HashMap<String, u8>,
+        stack: &mut Vec<String>,
+        order: &mut Vec<String>,
+    ) -> Result<(), String> {
+        state.insert(node.to_string(), 1);
+        stack.push(node.to_string());
+        if let Some(deps) = edges.get(node) {
+            for dep in deps {
+                match state.get(dep).copied().unwrap_or(0) {
+                    1 => {
+                        let start = stack
+                            .iter()
+                            .position(|item| item == dep)
+                            .unwrap_or(0);
+                        let mut cycle = stack[start..].to_vec();
+                        cycle.push(dep.clone());
+                        return Err(format!("Zyklus: {}", cycle.join(" -> ")));
+                    }
+                    2 => {}
+                    _ => visit(dep, edges, state, stack, order)?,
+                }
+            }
+        }
+        stack.pop();
+        state.insert(node.to_string(), 2);
+        order.push(node.to_string());
+        Ok(())
+    }
+
+    let mut state = HashMap::new();
+    let mut stack = Vec::new();
+    let mut order = Vec::new();
+    for node in nodes {
+        if state.get(node).copied().unwrap_or(0) == 0 {
+            visit(node, edges, &mut state, &mut stack, &mut order)?;
+        }
+    }
+    Ok(order)
+}
+
 fn execute(args: BuildArgs) -> Result<bool, String> {
     let config_path = resolve_config(args.config.as_deref())?;
     let config_text = fs::read_to_string(&config_path)
@@ -421,40 +546,45 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         }
     }
 
-    let dest = args.out_dir.unwrap_or(config.dest);
-    if dest.trim().is_empty() {
-        return Err("Ausgabeverzeichnis ist leer".to_string());
-    }
-    let dest_root = PathBuf::from(&dest);
     // Projektwurzel ist das Verzeichnis der Konfigurationsdatei, nicht das
     // Arbeitsverzeichnis: `mitosis-rs-build --config pfad/zu/config.json` muss
-    // dieselben Dateien finden wie ein Aufruf aus dem Projektverzeichnis.
-    // Vorher wurde `src/**` gegen die cwd globbiert — von woanders aus fand das
-    // null Dateien und meldete trotzdem Erfolg.
+    // dieselben Dateien finden und `dest` relativ dazu auflösen — egal, aus
+    // welchem cwd der Aufruf kommt.
     let root = config_path
         .parent()
         .map(Path::to_path_buf)
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-    let out_root = if dest_root.is_absolute() {
-        dest_root.clone()
+    let root = fs::canonicalize(&root).unwrap_or(root);
+    let cwd = std::env::current_dir().map_err(|e| format!("kann cwd nicht bestimmen: {e}"))?;
+    let out_root = if let Some(out_dir) = args.out_dir {
+        if out_dir.trim().is_empty() {
+            return Err("Ausgabeverzeichnis ist leer".to_string());
+        }
+        let path = PathBuf::from(out_dir);
+        if path.is_absolute() { path } else { cwd.join(path) }
     } else {
-        root.join(&dest_root)
+        if config.dest.trim().is_empty() {
+            return Err("Ausgabeverzeichnis ist leer".to_string());
+        }
+        let path = PathBuf::from(&config.dest);
+        if path.is_absolute() { path } else { root.join(path) }
     };
 
     let mut all_files = Vec::new();
     walk_files(&root, &root, &out_root, &mut all_files);
+    let all_file_set: HashSet<String> = all_files.iter().cloned().collect();
 
     let mut components = Vec::new();
     let mut skipped_non_component = Vec::new();
-    for rel in all_files {
-        if !matches_any(&rel, &patterns) || matches_any(&rel, &excludes) {
+    for rel in &all_files {
+        if !matches_any(rel, &patterns) || matches_any(rel, &excludes) {
             continue;
         }
-        if is_component_path(&rel) {
-            components.push(rel);
-        } else if is_non_component_js_ts(&rel) {
-            skipped_non_component.push(rel);
+        if is_component_path(rel) {
+            components.push(rel.clone());
+        } else if is_non_component_js_ts(rel) {
+            skipped_non_component.push(rel.clone());
         }
     }
     components.sort();
@@ -471,72 +601,40 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
     skipped_non_component.sort();
     skipped_non_component.dedup();
 
-    let mut failures = Vec::new();
-    for rel in &components {
+    let component_set: HashSet<String> = components.iter().cloned().collect();
+    let mut selected: Vec<String> = components
+        .iter()
+        .chain(skipped_non_component.iter())
+        .cloned()
+        .collect();
+    selected.sort();
+    selected.dedup();
+    let selected_set: HashSet<String> = selected.iter().cloned().collect();
+
+    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for rel in &selected {
         let source_path = root.join(rel);
-        let source = match fs::read_to_string(&source_path) {
-            Ok(source) => source,
-            Err(e) => {
-                failures.push(format!("{rel}: kann nicht lesen: {e}"));
-                continue;
-            }
-        };
-        let component = match mitosis_rs_core::build(&source) {
-            Ok(component) => component,
-            Err(e) => {
-                failures.push(format!("{rel}: {e}"));
-                continue;
-            }
-        };
-
-        for target in &targets {
-            let code = match mitosis_rs_core::codegen::generate(
-                target,
-                &component,
-                rel,
-                mitosis_rs_core::codegen::Options::MODERN,
-            ) {
-                Ok(code) => code,
-                Err(e) => {
-                    failures.push(format!("{rel} ({target}): {e}"));
-                    continue;
-                }
-            };
-            let typescript = target_is_typescript(&config.options, target);
-            let output_rel = replace_component_extension(rel, target, typescript);
-            let output_path = dest_root.join(target).join(&output_rel);
-            // Byte-gleich zu `mitosis-rs -t <ziel> <datei>`: die CLI hängt beim
-            // Schreiben nach stdout genau ein Newline an.
-            // Byte-gleich zum Einzelaufruf in der jeweiligen Betriebsart:
-            // aufgeräumt = genau ein abschließendes Newline, kompatibel = das zusätzliche des Originals.
-            let content = if std::env::var_os("MITOSIS_COMPAT").is_some() {
-                format!("{code}\n")
-            } else {
-                format!("{}\n", code.trim_end_matches('\n'))
-            };
-
-            if args.dry_run {
-                println!("{}", output_path.display());
-                continue;
-            }
-            if let Some(parent) = output_path.parent()
-                && let Err(e) = fs::create_dir_all(parent)
-            {
-                failures.push(format!(
-                    "{}: kann Verzeichnis nicht anlegen: {e}",
-                    output_path.display()
+        let source = fs::read_to_string(&source_path)
+            .map_err(|e| format!("{rel}: kann nicht lesen: {e}"))?;
+        let mut deps = Vec::new();
+        for spec in source_relative_imports(&source, rel) {
+            let Some(resolved) = resolve_relative_import(rel, &spec, &all_file_set) else {
+                return Err(format!(
+                    "Fehlender Import: {rel} importiert {spec} (Datei nicht gefunden)"
                 ));
-                continue;
-            }
-            if let Err(e) = fs::write(&output_path, content) {
-                failures.push(format!("{}: {e}", output_path.display()));
+            };
+            if selected_set.contains(&resolved) {
+                deps.push(resolved);
             }
         }
+        deps.sort();
+        deps.dedup();
+        edges.insert(rel.clone(), deps);
     }
+    let order = topological_order(&selected, &edges)?;
 
-    // Nicht-Mitosis-JS/TS: durch dieselbe oxc-Kette wie der Parser (transpile.rs),
-    // pro Ziel eine Datei — wie das Original, das sie an esbuild gibt.
-    for rel in &skipped_non_component {
+    let mut failures = Vec::new();
+    for rel in &order {
         let source_path = root.join(rel);
         let source = match fs::read_to_string(&source_path) {
             Ok(source) => source,
@@ -545,30 +643,86 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                 continue;
             }
         };
-        for target in &targets {
-            let code = match crate::transpile::transpile(&source, rel, target) {
-                Ok(code) => code,
+        if component_set.contains(rel) {
+            let component = match mitosis_rs_core::build(&source) {
+                Ok(component) => component,
                 Err(e) => {
-                    failures.push(format!("{rel} ({target}): {e}"));
+                    failures.push(format!("{rel}: {e}"));
                     continue;
                 }
             };
-            let output_path = dest_root.join(target).join(to_js_extension(rel));
-            if args.dry_run {
-                println!("{}", output_path.display());
-                continue;
+
+            for target in &targets {
+                let code = match mitosis_rs_core::codegen::generate(
+                    target,
+                    &component,
+                    rel,
+                    mitosis_rs_core::codegen::Options::MODERN,
+                ) {
+                    Ok(code) => code,
+                    Err(e) => {
+                        failures.push(format!("{rel} ({target}): {e}"));
+                        continue;
+                    }
+                };
+                let typescript = target_is_typescript(&config.options, target);
+                let output_rel = replace_component_extension(rel, target, typescript);
+                let output_path = out_root.join(target).join(&output_rel);
+                // Byte-gleich zu `mitosis-rs -t <ziel> <datei>`: die CLI hängt beim
+                // Schreiben nach stdout genau ein Newline an.
+                // Byte-gleich zum Einzelaufruf in der jeweiligen Betriebsart:
+                // aufgeräumt = genau ein abschließendes Newline, kompatibel = das zusätzliche des Originals.
+                let content = if std::env::var_os("MITOSIS_COMPAT").is_some() {
+                    format!("{code}\n")
+                } else {
+                    format!("{}\n", code.trim_end_matches('\n'))
+                };
+
+                if args.dry_run {
+                    println!("{}", output_path.display());
+                    continue;
+                }
+                if let Some(parent) = output_path.parent()
+                    && let Err(e) = fs::create_dir_all(parent)
+                {
+                    failures.push(format!(
+                        "{}: kann Verzeichnis nicht anlegen: {e}",
+                        output_path.display()
+                    ));
+                    continue;
+                }
+                if let Err(e) = fs::write(&output_path, content) {
+                    failures.push(format!("{}: {e}", output_path.display()));
+                }
             }
-            if let Some(parent) = output_path.parent()
-                && let Err(e) = fs::create_dir_all(parent)
-            {
-                failures.push(format!(
-                    "{}: kann Verzeichnis nicht anlegen: {e}",
-                    output_path.display()
-                ));
-                continue;
-            }
-            if let Err(e) = fs::write(&output_path, code) {
-                failures.push(format!("{}: {e}", output_path.display()));
+        } else {
+            // Nicht-Mitosis-JS/TS: durch dieselbe oxc-Kette wie der Parser (transpile.rs),
+            // pro Ziel eine Datei — wie das Original, das sie an esbuild gibt.
+            for target in &targets {
+                let code = match crate::transpile::transpile(&source, rel, target) {
+                    Ok(code) => code,
+                    Err(e) => {
+                        failures.push(format!("{rel} ({target}): {e}"));
+                        continue;
+                    }
+                };
+                let output_path = out_root.join(target).join(to_js_extension(rel));
+                if args.dry_run {
+                    println!("{}", output_path.display());
+                    continue;
+                }
+                if let Some(parent) = output_path.parent()
+                    && let Err(e) = fs::create_dir_all(parent)
+                {
+                    failures.push(format!(
+                        "{}: kann Verzeichnis nicht anlegen: {e}",
+                        output_path.display()
+                    ));
+                    continue;
+                }
+                if let Err(e) = fs::write(&output_path, code) {
+                    failures.push(format!("{}: {e}", output_path.display()));
+                }
             }
         }
     }

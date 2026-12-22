@@ -698,7 +698,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if !imports.is_empty() {
         out.push_str(&format!("import {{ {} }} from \"solid-js\";\n\n", imports.join(", ")));
     }
-    let user_imports = render_user_imports(component);
+    let user_imports = render_user_imports(component, "solid", options.modern);
     if !user_imports.is_empty() {
         for line in &user_imports {
             out.push_str(line);
@@ -893,13 +893,18 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
 }
 
 
-fn render_user_imports(component: &Value) -> Vec<String> {
+fn render_user_imports(component: &Value, target: &str, modern: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let Some(imports) = component.get("imports").and_then(Value::as_array) else {
         return lines;
     };
     for import in imports {
-        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        if let Some(line) = super::render_extra_import(import, target, modern) {
+            lines.push(line);
+            continue;
+        }
+        let raw_path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let path = super::rewrite_import_path(raw_path, target, modern);
         let Some(map) = import.get("imports").and_then(Value::as_object) else {
             continue;
         };

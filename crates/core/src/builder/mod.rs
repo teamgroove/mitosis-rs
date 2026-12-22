@@ -146,45 +146,107 @@ struct Ctx<'s> {
     context_set: BTreeMap<String, Value>,
 }
 
+fn module_export_name(name: &ModuleExportName) -> String {
+    match name {
+        ModuleExportName::IdentifierName(id) => id.name.to_string(),
+        ModuleExportName::IdentifierReference(id) => id.name.to_string(),
+        ModuleExportName::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+    }
+}
+
 fn collect_imports(program: &Program) -> Vec<Value> {
     let mut out = Vec::new();
     for stmt in &program.body {
-        let Statement::ImportDeclaration(decl) = stmt else {
-            continue;
-        };
-        let path = decl.source.value.as_str().unwrap_or("").to_string();
-        if matches!(path.as_str(), "@builder.io/mitosis" | "@builder.io/components") {
-            continue;
-        }
-        let mut map = Map::new();
-        if let Some(specifiers) = &decl.specifiers {
-            for spec in specifiers {
-                match spec {
-                    ImportDeclarationSpecifier::ImportSpecifier(s) => {
-                        let imported = match &s.imported {
-                            ModuleExportName::IdentifierName(id) => id.name.to_string(),
-                            ModuleExportName::IdentifierReference(id) => id.name.to_string(),
-                            ModuleExportName::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
-                        };
-                        map.insert(s.local.name.to_string(), Value::String(imported));
-                    }
-                    ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
-                        map.insert(s.local.name.to_string(), Value::String("default".to_string()));
-                    }
-                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
-                        map.insert(s.local.name.to_string(), Value::String("*".to_string()));
+        match stmt {
+            Statement::ImportDeclaration(decl) => {
+                let path = decl.source.value.as_str().unwrap_or("").to_string();
+                if matches!(path.as_str(), "@builder.io/mitosis" | "@builder.io/components") {
+                    continue;
+                }
+                let side_effect = decl.specifiers.is_none();
+                let mut map = Map::new();
+                if let Some(specifiers) = &decl.specifiers {
+                    for spec in specifiers {
+                        match spec {
+                            ImportDeclarationSpecifier::ImportSpecifier(s) => {
+                                map.insert(
+                                    s.local.name.to_string(),
+                                    Value::String(module_export_name(&s.imported)),
+                                );
+                            }
+                            ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
+                                map.insert(
+                                    s.local.name.to_string(),
+                                    Value::String("default".to_string()),
+                                );
+                            }
+                            ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
+                                map.insert(
+                                    s.local.name.to_string(),
+                                    Value::String("*".to_string()),
+                                );
+                            }
+                        }
                     }
                 }
+                if map.is_empty() && !side_effect {
+                    continue;
+                }
+                let mut obj = Map::new();
+                obj.insert("imports".to_string(), Value::Object(map));
+                obj.insert("path".to_string(), Value::String(path));
+                obj.insert("importKind".to_string(), Value::String("value".to_string()));
+                if side_effect {
+                    obj.insert("kind".to_string(), Value::String("sideEffect".to_string()));
+                }
+                out.push(Value::Object(obj));
             }
+            Statement::ExportFromDeclaration(decl) => {
+                let path = decl.source.value.as_str().unwrap_or("").to_string();
+                if matches!(path.as_str(), "@builder.io/mitosis" | "@builder.io/components") {
+                    continue;
+                }
+                let mut reexports = Vec::new();
+                for spec in &decl.specifiers {
+                    let mut entry = Map::new();
+                    entry.insert(
+                        "local".to_string(),
+                        Value::String(module_export_name(&spec.local)),
+                    );
+                    entry.insert(
+                        "exported".to_string(),
+                        Value::String(module_export_name(&spec.exported)),
+                    );
+                    reexports.push(Value::Object(entry));
+                }
+                let mut obj = Map::new();
+                obj.insert("imports".to_string(), Value::Object(Map::new()));
+                obj.insert("path".to_string(), Value::String(path));
+                obj.insert("importKind".to_string(), Value::String("value".to_string()));
+                obj.insert("kind".to_string(), Value::String("export".to_string()));
+                obj.insert("reexports".to_string(), Value::Array(reexports));
+                out.push(Value::Object(obj));
+            }
+            Statement::ExportAllDeclaration(decl) => {
+                let path = decl.source.value.as_str().unwrap_or("").to_string();
+                if matches!(path.as_str(), "@builder.io/mitosis" | "@builder.io/components") {
+                    continue;
+                }
+                let mut obj = Map::new();
+                obj.insert("imports".to_string(), Value::Object(Map::new()));
+                obj.insert("path".to_string(), Value::String(path));
+                obj.insert("importKind".to_string(), Value::String("value".to_string()));
+                obj.insert("kind".to_string(), Value::String("exportAll".to_string()));
+                if let Some(exported) = &decl.exported {
+                    obj.insert(
+                        "exported".to_string(),
+                        Value::String(module_export_name(exported)),
+                    );
+                }
+                out.push(Value::Object(obj));
+            }
+            _ => {}
         }
-        if map.is_empty() {
-            continue;
-        }
-        let mut obj = Map::new();
-        obj.insert("imports".to_string(), Value::Object(map));
-        obj.insert("path".to_string(), Value::String(path));
-        obj.insert("importKind".to_string(), Value::String("value".to_string()));
-        out.push(Value::Object(obj));
     }
     out
 }

@@ -31,6 +31,81 @@ impl Default for Options {
     }
 }
 
+/// Endung, die der Projekt-Build für eine Komponente im jeweiligen Ziel schreibt.
+pub(crate) fn component_extension(target: &str) -> &'static str {
+    match target {
+        "react" | "solid" => ".jsx",
+        "svelte" => ".svelte",
+        "vue" => ".vue",
+        "html" => ".html",
+        _ => ".js",
+    }
+}
+
+/// Schreibt relative Komponenten-Importe im Standardmodus auf die tatsächlich
+/// erzeugte Datei um. Paket-Importe und relative Importe mit anderer Endung
+/// (z. B. `./x.css`) bleiben unberührt; im Kompatibilitätsmodus bleibt alles
+/// byte-gleich zur Original-CLI.
+pub(crate) fn rewrite_import_path(path: &str, target: &str, modern: bool) -> String {
+    if !modern || !(path.starts_with("./") || path.starts_with("../")) {
+        return path.to_string();
+    }
+    for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
+        if let Some(stem) = path.strip_suffix(suffix) {
+            return format!("{stem}{}", component_extension(target));
+        }
+    }
+    let file_name = path.rsplit('/').next().unwrap_or(path);
+    if !file_name.contains('.') {
+        return format!("{path}{}", component_extension(target));
+    }
+    path.to_string()
+}
+
+/// Zusätzliche Import-Formen aus der IR (Seiteneffekt, Re-Export). Im
+/// Kompatibilitätsmodus werden sie wie im Original nicht ausgegeben.
+pub(crate) fn render_extra_import(import: &Value, target: &str, modern: bool) -> Option<String> {
+    if !modern {
+        return None;
+    }
+    let kind = import.get("kind").and_then(Value::as_str)?;
+    let raw_path = import.get("path").and_then(Value::as_str).unwrap_or("");
+    let path = rewrite_import_path(raw_path, target, true);
+    match kind {
+        "sideEffect" => Some(format!("import \"{path}\";")),
+        "exportAll" => {
+            if let Some(ns) = import.get("exported").and_then(Value::as_str) {
+                Some(format!("export * as {ns} from \"{path}\";"))
+            } else {
+                Some(format!("export * from \"{path}\";"))
+            }
+        }
+        "export" => {
+            let mut specs = Vec::new();
+            for spec in import
+                .get("reexports")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let local = spec.get("local").and_then(Value::as_str).unwrap_or("");
+                let exported = spec.get("exported").and_then(Value::as_str).unwrap_or(local);
+                if local == exported {
+                    specs.push(local.to_string());
+                } else {
+                    specs.push(format!("{local} as {exported}"));
+                }
+            }
+            if specs.is_empty() {
+                None
+            } else {
+                Some(format!("export {{ {} }} from \"{path}\";", specs.join(", ")))
+            }
+        }
+        _ => None,
+    }
+}
+
 pub fn generate(
     target: &str,
     component: &Value,

@@ -569,13 +569,18 @@ fn render_slot(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
     }
 }
 
-fn render_user_imports(component: &Value) -> Vec<String> {
+fn render_user_imports(component: &Value, target: &str, modern: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let Some(imports) = component.get("imports").and_then(Value::as_array) else {
         return lines;
     };
     for import in imports {
-        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        if let Some(line) = super::render_extra_import(import, target, modern) {
+            lines.push(line);
+            continue;
+        }
+        let raw_path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let path = super::rewrite_import_path(raw_path, target, modern);
         let Some(map) = import.get("imports").and_then(Value::as_object) else {
             continue;
         };
@@ -1089,7 +1094,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     let has_get = context_get.is_some_and(|m| !m.is_empty());
     let has_set = context_set.is_some_and(|m| !m.is_empty());
     let has_context = has_get || has_set;
-    let user_imports = render_user_imports(&comp);
+    let user_imports = render_user_imports(&comp, "svelte", options.modern);
 
     let mut out = String::new();
     if has_state || !props.is_empty() || has_hooks || has_context || !user_imports.is_empty() {

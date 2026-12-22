@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 mitosis-rs-core = { path = "../core" }
 oxc_allocator = "0.164.0"
+oxc_ast = "0.164.0"
 oxc_codegen = "0.164.0"
 oxc_parser = "0.164.0"
 oxc_semantic = "0.164.0"

@@ -1164,13 +1164,18 @@ fn kebab_component(name: &str) -> String {
     out
 }
 
-fn render_user_imports(component: &Value) -> Vec<String> {
+fn render_user_imports(component: &Value, target: &str, modern: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let Some(imports) = component.get("imports").and_then(Value::as_array) else {
         return lines;
     };
     for import in imports {
-        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        if let Some(line) = super::render_extra_import(import, target, modern) {
+            lines.push(line);
+            continue;
+        }
+        let raw_path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let path = super::rewrite_import_path(raw_path, target, modern);
         let Some(map) = import.get("imports").and_then(Value::as_object) else {
             continue;
         };
@@ -1594,7 +1599,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     lines.push("</template>".to_string());
     lines.push(String::new());
     lines.push("<script>".to_string());
-    let user_imports = render_user_imports(&comp);
+    let user_imports = render_user_imports(&comp, "vue", options.modern);
     let mut has_any_import = false;
     if modern && !has_define_component_import(&comp) {
         lines.push("import { defineComponent } from \"vue\";".to_string());

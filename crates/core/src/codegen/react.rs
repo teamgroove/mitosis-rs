@@ -43,7 +43,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if context_get.is_some_and(|m| !m.is_empty()) {
         out.push_str("import { useContext } from \"react\";\n");
     }
-    for line in render_user_imports(component) {
+    for line in render_user_imports(component, "react", options.modern) {
         out.push_str(&line);
         out.push('\n');
     }
@@ -216,13 +216,18 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     out
 }
 
-fn render_user_imports(component: &Value) -> Vec<String> {
+fn render_user_imports(component: &Value, target: &str, modern: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let Some(imports) = component.get("imports").and_then(Value::as_array) else {
         return lines;
     };
     for import in imports {
-        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        if let Some(line) = super::render_extra_import(import, target, modern) {
+            lines.push(line);
+            continue;
+        }
+        let raw_path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let path = super::rewrite_import_path(raw_path, target, modern);
         let Some(map) = import.get("imports").and_then(Value::as_object) else {
             continue;
         };
