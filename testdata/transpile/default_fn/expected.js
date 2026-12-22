@@ -1,4 +1,3 @@
-function hello(name) {
+export default function hello(name) {
   return `hello ${name}`;
 }
-export { hello as default }

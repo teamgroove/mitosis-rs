@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
-const used = 1;
-function helper(a) {
+export const used = 1;
+export function helper(a) {
   return a + used;
 }
-export { helper, readFileSync, used }
+export { readFileSync }

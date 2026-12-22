@@ -1,4 +1,4 @@
-class Counter {
+export class Counter {
   constructor(start) {
     this.count = 0;
     if (start) this.count = start;
@@ -8,4 +8,3 @@ class Counter {
     return this.count;
   }
 }
-export { Counter }
