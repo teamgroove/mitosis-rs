@@ -221,6 +221,9 @@ fn state_map(component: &Value) -> Option<&Map<String, Value>> {
 fn transform_code(code: &str, event_props: &[String], contexts: &[String]) -> String {
     let mut out = normalize_quotes(code);
     for prop in event_props {
+        let called = format!("props.{prop}(");
+        let emit = format!("this.{}.emit(", event_name(prop));
+        out = out.replace(&called, &emit);
         let from = format!("props.{prop}");
         let to = format!("this.{}", event_name(prop));
         out = out.replace(&from, &to);
@@ -428,6 +431,19 @@ fn render_branch_nodes(nodes: &[Value], event_props: &[String], contexts: &[Stri
             }
             return transform_code(code, event_props, contexts);
         }
+        if matches!(node_name(node), "Show" | "For") {
+            let lines = render_node(node, event_props, contexts, 0);
+            let joined = lines
+                .iter()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if joined.starts_with('{') && joined.ends_with('}') {
+                return joined[1..joined.len() - 1].to_string();
+            }
+            return joined;
+        }
     }
     let mut parts = Vec::new();
     for node in nodes {
@@ -444,6 +460,140 @@ fn render_branch_nodes(nodes: &[Value], event_props: &[String], contexts: &[Stri
     } else {
         parts.join(" ")
     }
+}
+
+fn split_chain(each: &str) -> (String, Vec<String>) {
+    let bytes = each.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut i = 0usize;
+    let mut splits: Vec<usize> = Vec::new();
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' | b'\'' | b'`' => quote = Some(b),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'.' | b'?' if depth == 0 => {
+                let dot = if b == b'?' {
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'.' {
+                        i + 1
+                    } else {
+                        i += 1;
+                        continue;
+                    }
+                } else {
+                    i
+                };
+                let mut j = dot + 1;
+                while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'(' && j > dot + 1 {
+                    let start = if b == b'?' { i } else { dot };
+                    if start > 0 && !splits.contains(&start) {
+                        splits.push(start);
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if splits.is_empty() {
+        return (each.to_string(), Vec::new());
+    }
+    let first = splits[0];
+    let mut head = each[..first].to_string();
+    if head.is_empty() {
+        return (each.to_string(), Vec::new());
+    }
+    let mut segs = Vec::new();
+    for (idx, start) in splits.iter().enumerate() {
+        let end = splits.get(idx + 1).copied().unwrap_or(each.len());
+        segs.push(each[*start..end].to_string());
+    }
+    if head.is_empty() {
+        head = each.to_string();
+        segs.clear();
+    }
+    (head, segs)
+}
+
+fn render_for(node: &Value, event_props: &[String], contexts: &[String], indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let each = transform_code(
+        binding_code(node, "each").unwrap_or(""),
+        event_props,
+        contexts,
+    );
+    let for_name = node
+        .get("scope")
+        .and_then(|s| s.get("forName"))
+        .and_then(Value::as_str)
+        .unwrap_or("item");
+    let index_name = node
+        .get("scope")
+        .and_then(|s| s.get("indexName"))
+        .and_then(Value::as_str);
+    let args = match index_name {
+        Some(index) => format!("({for_name}, {index})"),
+        None => format!("({for_name})"),
+    };
+    let render_children = |ind: usize| -> Vec<String> {
+        let mut lines = Vec::new();
+        for child in node_children(node) {
+            lines.extend(render_node(child, event_props, contexts, ind));
+        }
+        lines
+    };
+    let mut child_lines = render_children(indent + 2);
+    if child_lines.len() == 1 {
+        let child = child_lines[0].trim();
+        let one = format!("{prec}{{{each}?.map({args} => {child})}}");
+        if one.len() <= 80 {
+            return vec![one];
+        }
+    }
+    let (head, segs) = split_chain(&each);
+    let map_part = format!("?.map({args} => (");
+    let map_flat_len = prec.len() + 1 + head.len()
+        + segs.iter().map(|s| s.len() + 2).sum::<usize>()
+        + map_part.len();
+    let use_chain = !segs.is_empty() && map_flat_len > 80;
+    if use_chain {
+        child_lines = render_children(indent + 4);
+        let mut lines = vec![format!("{}{}{}", prec, "{", head)];
+        for seg in &segs {
+            lines.push(format!("{prec}  {seg}"));
+        }
+        if child_lines.len() == 1 && child_lines[0].trim().len() + map_flat_len < 80 {
+            let child = child_lines[0].trim();
+            lines.push(format!("{prec}  ?.map({args} => {child})"));
+            let last = lines.pop().unwrap();
+            lines.push(format!("{last}}}"));
+            return lines;
+        }
+        lines.push(format!("{prec}  {map_part}"));
+        lines.extend(child_lines);
+        lines.push(format!("{prec}  ))}}"));
+        return lines;
+    }
+    let mut lines = vec![format!("{}{}{}?.map({args} => (", prec, "{", each)];
+    lines.extend(child_lines);
+    lines.push(format!("{prec}))}}"));
+    lines
 }
 
 fn render_show(node: &Value, event_props: &[String], contexts: &[String], indent: usize) -> Vec<String> {
@@ -489,7 +639,7 @@ fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent
         return render_show(node, event_props, contexts, indent);
     }
     if name == "For" {
-        return Vec::new();
+        return render_for(node, event_props, contexts, indent);
     }
     let attrs = render_attrs(node, event_props, contexts);
     let children = node_children(node);
