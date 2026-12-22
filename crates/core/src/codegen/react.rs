@@ -24,6 +24,10 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if modern.as_ref().is_some_and(|m| m.uses_use_state) {
         out.push_str("import { useState } from \"react\";\n");
     }
+    if modern.as_ref().is_some_and(|m| m.needs_valtio_import) {
+        // Der Store wird als Proxy ausgegeben; die Abhängigkeit wird jetzt deklariert.
+        out.push_str("import { useLocalProxy } from \"valtio/utils\";\n");
+    }
     let on_mount = hook_array(component, "onMount");
     let on_update = hook_array(component, "onUpdate");
     let on_unmount = hook_object(component, "onUnMount");
@@ -62,6 +66,15 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
                 }
             }
             out.push('\n');
+        } else if m.needs_valtio_import
+            && let Some(state) = component.get("state").and_then(Value::as_object)
+            && !state.is_empty()
+        {
+            // Getter/Setter/Methoden: Proxy behalten, statt sie in Funktionen zu verwandeln.
+            out.push_str(&format!(
+                "  const state = useLocalProxy({});\n\n",
+                render_state_object(state)
+            ));
         }
     } else if let Some(state) = component.get("state").and_then(Value::as_object)
         && !state.is_empty()
@@ -160,6 +173,10 @@ struct ModernState {
     component: Value,
     declarations: Vec<String>,
     uses_use_state: bool,
+    /// Der State enthält Getter/Setter/Methoden — mit `useState` je Feld ist das nicht
+    /// abbildbar, ohne die Semantik zu ändern (ein Getter würde zur Funktionsreferenz).
+    /// Dann bleibt es bei `useLocalProxy`, aber **mit deklariertem Import**.
+    needs_valtio_import: bool,
 }
 
 fn modern_state_kind(val: &Value) -> ModernStateKind {
@@ -200,7 +217,16 @@ fn prepare_modern(component: &Value) -> ModernState {
 
     let mut declarations = Vec::new();
     let mut uses_use_state = false;
+    // Getter/Setter/Methoden lassen sich nicht auf `useState` je Feld abbilden, ohne die
+    // Semantik zu ändern (aus `state.fullName` würde eine Funktionsreferenz). Dann bleibt
+    // der Store ein Proxy — aber mit deklariertem Import.
+    let needs_valtio_import = entries
+        .iter()
+        .any(|(_, _, v)| !matches!(modern_state_kind(v), ModernStateKind::Property));
     for (_, key, val) in entries {
+        if needs_valtio_import {
+            continue;
+        }
         let kind = modern_state_kind(&val);
         let raw = val
             .get("code")
@@ -270,11 +296,16 @@ fn prepare_modern(component: &Value) -> ModernState {
     }
 
     let mut transformed = component.clone();
-    rewrite_react_component_value(&mut transformed, &kinds);
+    // Nur umschreiben, wenn wirklich auf useState je Feld abgebildet wird. Sonst bleiben
+    // `state.…`-Zugriffe stehen und treffen den Proxy.
+    if !needs_valtio_import {
+        rewrite_react_component_value(&mut transformed, &kinds);
+    }
     ModernState {
         component: transformed,
         declarations,
         uses_use_state,
+        needs_valtio_import,
     }
 }
 
@@ -288,12 +319,11 @@ fn rewrite_react_component_value(
                 if key == "state" || key == "properties" {
                     continue;
                 }
-                if key == "code" || key == "deps" {
-                    if let Value::String(code) = val {
+                if (key == "code" || key == "deps")
+                    && let Value::String(code) = val {
                         *code = rewrite_react_state_code(code, kinds, false);
                         continue;
                     }
-                }
                 if key == "depsArray" {
                     if let Value::Array(items) = val {
                         for item in items {

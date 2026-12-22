@@ -415,12 +415,11 @@ fn transform_component_modern(value: &mut Value, getters: &[String]) {
                 if key == "properties" || key == "defaultProps" {
                     continue;
                 }
-                if key == "code" || key == "deps" {
-                    if let Value::String(code) = val {
+                if (key == "code" || key == "deps")
+                    && let Value::String(code) = val {
                         *code = transform_code_modern(code, getters);
                         continue;
                     }
-                }
                 if key == "depsArray" {
                     if let Value::Array(items) = val {
                         for item in items {

@@ -952,10 +952,21 @@ impl<'s> Ctx<'s> {
             Expression::AssignmentExpression(a) => {
                 let rhs = self.print_expr(&a.right)?;
                 let raw = self.src(a.span)?;
+                // Der Operator wird aus dem Quelltext gelesen, aber nicht am ersten '='
+                // abgeschnitten: `state.count += 1` enthält zwei Zeichen vor dem '='.
+                // Vorher entstand daraus `state.count + = 1` — ungültiges JavaScript.
                 if let Some(pos) = raw.find('=') {
-                    let left_raw = raw[..pos].trim();
-                    let left = self.transform_fallback(left_raw);
-                    Ok(format!("{left} = {rhs}"))
+                    let two = if pos >= 2 { &raw[pos - 2..pos] } else { "" };
+                    let one = if pos >= 1 { &raw[pos - 1..pos] } else { "" };
+                    let (op, cut) = if two == "<<" || two == ">>" {
+                        (format!("{two}="), pos - 2)
+                    } else if "+-*/%&|^".contains(one) {
+                        (format!("{one}="), pos - 1)
+                    } else {
+                        ("=".to_string(), pos)
+                    };
+                    let left = self.transform_fallback(raw[..cut].trim());
+                    Ok(format!("{left} {op} {rhs}"))
                 } else {
                     Ok(self.transform_fallback(raw))
                 }

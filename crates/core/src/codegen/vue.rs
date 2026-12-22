@@ -406,8 +406,8 @@ fn strip_unbacked_generated_classes(
     styles: &[(String, Vec<(String, String)>)],
 ) {
     let generated = generated_element_names(node);
-    if let Some(props) = node.get_mut("properties").and_then(Value::as_object_mut) {
-        if let Some(Value::String(class)) = props.get("class") {
+    if let Some(props) = node.get_mut("properties").and_then(Value::as_object_mut)
+        && let Some(Value::String(class)) = props.get("class") {
             let kept: Vec<&str> = class
                 .split_whitespace()
                 .filter(|token| {
@@ -424,7 +424,6 @@ fn strip_unbacked_generated_classes(
                 );
             }
         }
-    }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             strip_unbacked_generated_classes(child, styles);
