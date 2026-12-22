@@ -185,6 +185,48 @@ fn css_to_string(styles: &[(String, Vec<(String, String)>)]) -> String {
     out.join("\n")
 }
 
+/// Hebt einen `key` vom ersten Kind eines `For` in den Schleifen-Scope.
+/// Svelte schreibt den Schlüssel in die `{#each}`-Zeile, nicht als Attribut.
+fn process_for_keys(node: &mut Value) {
+    if node.get("name").and_then(Value::as_str) == Some("For") {
+        let mut key_code: Option<String> = None;
+        if let Some(first) = node
+            .get_mut("children")
+            .and_then(Value::as_array_mut)
+            .and_then(|a| a.first_mut())
+        {
+            if let Some(bindings) = first.get_mut("bindings").and_then(Value::as_object_mut)
+                && let Some(k) = bindings.remove("key")
+            {
+                key_code = k.get("code").and_then(Value::as_str).map(str::to_string);
+            }
+            if key_code.is_none()
+                && let Some(props) = first.get_mut("properties").and_then(Value::as_object_mut)
+                && let Some(v) = props.remove("key")
+            {
+                key_code = v.as_str().map(str::to_string);
+            }
+        }
+        if let Some(code) = key_code
+            && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
+        {
+            bindings.insert(
+                "key".to_string(),
+                serde_json::json!({
+                    "bindingType": "expression",
+                    "code": code,
+                    "type": "single"
+                }),
+            );
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            process_for_keys(child);
+        }
+    }
+}
+
 fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, String)>)>) {
     let raw_name = node_name(node).to_string();
     let css_code = node
@@ -406,7 +448,11 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         } else {
             for_name.to_string()
         };
-        let mut lines = vec![format!("{p}{{#each {each} as {args}}}")];
+        let key = binding_code(node, "key");
+        let key_suffix = key
+            .map(|k| format!(" ({})", transform_code(k)))
+            .unwrap_or_default();
+        let mut lines = vec![format!("{p}{{#each {each} as {args}{key_suffix}}}")];
         for child in node_children(node) {
             lines.extend(render_node(child, level + 1));
         }
@@ -584,6 +630,11 @@ pub fn generate(component: &Value, _path: &str) -> String {
         }
     }
     let css = css_to_string(&styles);
+    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            process_for_keys(child);
+        }
+    }
 
     let mut props: Vec<String> = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {

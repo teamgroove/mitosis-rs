@@ -439,10 +439,20 @@ impl<'s> Ctx<'s> {
                 continue;
             };
             had_arrow = true;
-            if let Some(param) = arrow.params.items.first()
-                && let Some(name) = binding_name(&param.pattern)
-            {
-                scope.for_name = Some(name);
+            let names: Vec<String> = arrow
+                .params
+                .items
+                .iter()
+                .filter_map(|param| binding_name(&param.pattern))
+                .collect();
+            if let Some(name) = names.first() {
+                scope.for_name = Some(name.clone());
+            }
+            if let Some(name) = names.get(1) {
+                scope.index_name = Some(name.clone());
+            }
+            if let Some(name) = names.get(2) {
+                scope.collection_name = Some(name.clone());
             }
             if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
                 for stmt in &body.statements {
@@ -468,9 +478,8 @@ impl<'s> Ctx<'s> {
         match child {
             JSXChild::Text(text) => {
                 let value = text.value.as_str();
-                let trimmed = value.trim();
-                if !trimmed.is_empty() {
-                    out.push(text_property_node(trimmed));
+                if !value.trim().is_empty() {
+                    out.push(text_property_node(value));
                 }
             }
             JSXChild::Element(el) => {

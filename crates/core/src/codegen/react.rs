@@ -62,8 +62,16 @@ pub fn generate(component: &Value, _path: &str) -> String {
         .map(|v| v.as_slice())
         .unwrap_or(&[]);
 
+    let root_text = children.len() == 1 && child_text_inline(&children[0]).is_some();
+    let root_special = children.len() == 1
+        && matches!(
+            children[0].get("name").and_then(Value::as_str).unwrap_or("div"),
+            "Show" | "For"
+        );
+    let root_wrap = children.len() != 1 || root_text || root_special;
+
     let root = if children.len() == 1 {
-        render_node(&children[0], 0)
+        render_node_ex(&children[0], 0, true)
     } else if children.is_empty() {
         String::new()
     } else {
@@ -75,7 +83,7 @@ pub fn generate(component: &Value, _path: &str) -> String {
         format!("<>\n{}\n    </>", inner.join("\n"))
     };
 
-    if !root.contains('\n') {
+    if !root.contains('\n') && !(root_wrap && children.len() == 1) {
         let line_len = 2 + "return ".len() + root.len() + 1;
         if line_len <= 80 {
             out.push_str(&format!("  return {root};\n"));
@@ -84,9 +92,14 @@ pub fn generate(component: &Value, _path: &str) -> String {
             out.push_str(&indent_lines(&render_node_single_root(children), 4));
             out.push_str("\n  );\n");
         }
+    } else if children.len() == 1 && root_wrap {
+        let rendered = render_node_ex(&children[0], 6, true);
+        out.push_str("  return (\n    <>\n");
+        out.push_str(&rendered);
+        out.push_str("\n    </>\n  );\n");
     } else {
         let rendered = if children.len() == 1 {
-            render_node(&children[0], 4)
+            render_node_ex(&children[0], 4, true)
         } else {
             indent_lines(&root, 4)
         };
@@ -540,6 +553,10 @@ fn child_text_inline(node: &Value) -> Option<String> {
 }
 
 fn render_node(node: &Value, indent: usize) -> String {
+    render_node_ex(node, indent, false)
+}
+
+fn render_node_ex(node: &Value, indent: usize, is_root: bool) -> String {
     let pad = " ".repeat(indent);
 
     // Textknoten (Mitosis kodiert sie als Knoten mit _text-Binding/-Property).
@@ -550,7 +567,7 @@ fn render_node(node: &Value, indent: usize) -> String {
     let name = node.get("name").and_then(Value::as_str).unwrap_or("div");
 
     match name {
-        "Show" => return render_show(node, indent),
+        "Show" => return render_show(node, indent, is_root),
         "For" => return render_for(node, indent),
         "Fragment" => {
             let mut parts = Vec::new();
@@ -581,6 +598,15 @@ fn render_node(node: &Value, indent: usize) -> String {
         text_content = Some(t);
         child_is_text = true;
     }
+
+    let sequence_lines = if text_content.is_none()
+        && children.len() > 1
+        && children.iter().all(|c| child_text_inline(c).is_some())
+    {
+        Some(render_text_sequence(children))
+    } else {
+        None
+    };
 
     let is_self_closing = children.is_empty() && text_content.is_none();
 
@@ -623,7 +649,8 @@ fn render_node(node: &Value, indent: usize) -> String {
         }
     }
 
-    if let Some(candidate) = &inline_candidate
+    if sequence_lines.is_none()
+        && let Some(candidate) = &inline_candidate
         && indent + candidate.len() <= 80
         && !candidate.contains('\n')
     {
@@ -669,6 +696,15 @@ fn render_node(node: &Value, indent: usize) -> String {
 
     out.push('>');
 
+    if let Some(lines) = sequence_lines {
+        out.push('\n');
+        for line in lines {
+            out.push_str(&format!("{pad}  {line}\n"));
+        }
+        out.push_str(&format!("{pad}</{name}>"));
+        return out;
+    }
+
     // Kinder
     if let Some(content) = &text_content {
         out.push('\n');
@@ -689,6 +725,30 @@ fn render_node(node: &Value, indent: usize) -> String {
         out.push_str(&format!("</{name}>"));
     }
     out
+}
+
+fn render_text_sequence(children: &[Value]) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut prev_expr = false;
+    for child in children {
+        if let Some(code) = binding_code(child, "_text") {
+            if prev_expr && !current.is_empty() {
+                lines.push(current);
+                current = String::new();
+            }
+            current.push_str(&format!("{{{}}}", convert_quotes(code.trim())));
+            prev_expr = true;
+        } else if let Some(text) = prop_str(child, "_text") {
+            let trimmed = text.trim_start();
+            current.push_str(trimmed);
+            prev_expr = false;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
 }
 
 fn collect_attrs(node: &Value) -> Vec<Attr> {
@@ -810,14 +870,24 @@ fn collect_attrs(node: &Value) -> Vec<Attr> {
     attrs
 }
 
-fn render_show(node: &Value, indent: usize) -> String {
+fn render_show(node: &Value, indent: usize, is_root: bool) -> String {
     let pad = " ".repeat(indent);
     let when = binding_code(node, "when")
         .map(|s| convert_quotes(s.trim()))
         .unwrap_or_else(|| "false".to_string());
     let children = children_of(node);
+    let is_root_text =
+        children.len() == 1 && child_text_inline(&children[0]).is_some();
+    let wrap = children.len() != 1
+        || is_root_text
+        || is_root
+        || (children.len() == 1
+            && matches!(
+                children[0].get("name").and_then(Value::as_str).unwrap_or("div"),
+                "For" | "Show"
+            ));
 
-    if children.len() == 1 {
+    if !wrap && children.len() == 1 {
         let child = render_node(&children[0], 0);
         if !child.contains('\n') {
             let expr = format!("{{{when} ? {child} : null}}");
@@ -828,8 +898,16 @@ fn render_show(node: &Value, indent: usize) -> String {
     }
 
     let mut parts = Vec::new();
-    for child in children {
-        parts.push(render_node(child, indent + 2));
+    if wrap {
+        parts.push(format!("{pad}  <>"));
+        for child in children {
+            parts.push(render_node(child, indent + 4));
+        }
+        parts.push(format!("{pad}  </>"));
+    } else {
+        for child in children {
+            parts.push(render_node(child, indent + 2));
+        }
     }
     format!(
         "{pad}{{{when} ? (\n{}\n{pad}) : null}}",
@@ -837,26 +915,114 @@ fn render_show(node: &Value, indent: usize) -> String {
     )
 }
 
+fn break_react_chain(each: &str) -> String {
+    let bytes = each.as_bytes();
+    let mut out = String::new();
+    let mut i = 0usize;
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            out.push(b as char);
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 1;
+                out.push(bytes[i] as char);
+            } else if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'\'' | b'"' | b'`' => {
+                quote = Some(b);
+                out.push(b as char);
+                i += 1;
+            }
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                out.push(b as char);
+                i += 1;
+            }
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                out.push(b as char);
+                i += 1;
+            }
+            b'.' if depth == 0 => {
+                let dot_start = i;
+                let mut j = i + 1;
+                while j < bytes.len()
+                    && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'$')
+                {
+                    j += 1;
+                }
+                let mut k = j;
+                while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                let is_call = k < bytes.len() && bytes[k] == b'(';
+                if is_call && dot_start > 0 {
+                    out.push('\n');
+                }
+                out.push_str(&each[dot_start..j]);
+                i = j;
+            }
+            _ => {
+                if b < 0x80 {
+                    out.push(b as char);
+                    i += 1;
+                } else {
+                    let ch = each[i..].chars().next().unwrap();
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+        }
+    }
+    out
+}
+
 fn render_for(node: &Value, indent: usize) -> String {
     let pad = " ".repeat(indent);
     let each = binding_code(node, "each")
         .map(|s| convert_quotes(s.trim()))
         .unwrap_or_else(|| "[]".to_string());
-    let for_name = node
-        .get("scope")
-        .and_then(Value::as_object)
+    let scope = node.get("scope").and_then(Value::as_object);
+    let for_name = scope
         .and_then(|s| s.get("forName"))
         .and_then(Value::as_str)
-        .unwrap_or("item")
-        .to_string();
+        .unwrap_or("item");
+    let mut args = vec![for_name.to_string()];
+    if let Some(idx) = scope.and_then(|s| s.get("indexName")).and_then(Value::as_str) {
+        args.push(idx.to_string());
+    }
+    if let Some(col) = scope
+        .and_then(|s| s.get("collectionName"))
+        .and_then(Value::as_str)
+    {
+        args.push(col.to_string());
+    }
+    let args_str = args.join(", ");
 
     let children = children_of(node);
     let mut parts = Vec::new();
     for child in children {
         parts.push(render_node(child, indent + 2));
     }
+    let map_head = format!("{{{}?.map(({}) => (", each, args_str);
+    if indent + map_head.len() > 80 {
+        let broken = break_react_chain(&each);
+        return format!(
+            "{pad}{{{}\n?.map(({}) => (\n{}\n{pad}))}}",
+            broken,
+            args_str,
+            parts.join("\n")
+        );
+    }
     format!(
-        "{pad}{{{each}?.map(({for_name}) => (\n{}\n{pad}))}}",
+        "{pad}{map_head}\n{}\n{pad}))}}",
         parts.join("\n")
     )
 }

@@ -234,7 +234,6 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
                 || key == "when"
                 || key == "each"
                 || key == "is"
-                || key == "key"
             {
                 continue;
             }
@@ -392,6 +391,46 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     if children.is_empty() {
         return vec![format!("{prec}<{name}{attr_join}></{name}>")];
     }
+    if children.len() > 1
+        && children.iter().all(|c| {
+            binding_code(c, "_text")
+                .is_some_and(|code| !code.is_empty())
+                || properties(c)
+                    .and_then(|p| p.get("_text"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| !t.is_empty())
+        })
+    {
+        let mut seq: Vec<String> = Vec::new();
+        let mut current = String::new();
+        let mut prev_expr = false;
+        for child in children {
+            if let Some(code) = binding_code(child, "_text") {
+                if prev_expr && !current.is_empty() {
+                    seq.push(current);
+                    current = String::new();
+                }
+                current.push_str(&format!("{{{}}}", transform_code(code, ctx.keys)));
+                prev_expr = true;
+            } else if let Some(text) = properties(child)
+                .and_then(|p| p.get("_text"))
+                .and_then(Value::as_str)
+            {
+                current.push_str(text.trim());
+                prev_expr = false;
+            }
+        }
+        if !current.is_empty() {
+            seq.push(current);
+        }
+        let mut lines = vec![format!("{prec}<{name}{attr_join}>")];
+        for line in seq {
+            lines.push(format!("{}  {}", prec, line));
+        }
+        lines.push(format!("{prec}</{name}>"));
+        return lines;
+    }
+
     let mut child_blocks: Vec<Vec<String>> = Vec::new();
     for child in children {
         child_blocks.push(render_node(child, ctx, indent + 2));
