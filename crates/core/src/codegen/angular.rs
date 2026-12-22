@@ -4,6 +4,7 @@
 //! ist die aufgeräumte Variante.
 use serde_json::{Map, Value};
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 fn node_name(node: &Value) -> &str {
     node.get("name").and_then(Value::as_str).unwrap_or("div")
@@ -350,11 +351,9 @@ fn collect_props(component: &Value) -> (Vec<String>, Vec<String>) {
 }
 
 struct Ctx<'a> {
-    #[allow(dead_code)]
-    inputs: &'a [String],
     outputs: &'a [String],
-    trackby_idx: RefCell<usize>,
-    trackby_methods: RefCell<Vec<String>>,
+    trackby_methods: Vec<String>,
+    trackby_map: HashMap<usize, String>,
     css_blocks: RefCell<Vec<(String, String)>>,
     #[allow(dead_code)]
     modern: bool,
@@ -385,8 +384,33 @@ fn find_key_code(node: &Value, depth: usize) -> Option<String> {
     None
 }
 
-fn render_ng_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
-    let prec = " ".repeat(indent);
+fn collect_trackby(node: &Value, ctx: &mut Ctx) {
+    if node_name(node) == "For" {
+        let key = node_children(node).iter().find_map(|c| find_key_code(c, 0));
+        if let Some(key_code) = key {
+            let for_name = node
+                .get("scope")
+                .and_then(|s| s.get("forName"))
+                .and_then(Value::as_str)
+                .unwrap_or("item");
+            let idx = ctx.trackby_methods.len();
+            let method = format!("trackBy{}{}", capitalize(for_name), idx);
+            let ret = template_code(&key_code, ctx.outputs);
+            ctx.trackby_methods.push(format!(
+                "  {method}(index, {for_name}) {{\n    return {ret};\n  }}"
+            ));
+            ctx.trackby_map.insert(node as *const Value as usize, method);
+        }
+    }
+    for child in node_children(node) {
+        collect_trackby(child, ctx);
+    }
+    if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
+        collect_trackby(alt, ctx);
+    }
+}
+
+fn for_spec(node: &Value, ctx: &Ctx) -> String {
     let for_name = node
         .get("scope")
         .and_then(|s| s.get("forName"))
@@ -401,55 +425,10 @@ fn render_ng_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     if let Some(index) = index_name {
         spec.push_str(&format!("; index as {index}"));
     }
-    let children = node_children(node);
-    let key = children.iter().find_map(|c| find_key_code(c, 0));
-    let mut track_by = None;
-    if let Some(key_code) = key {
-        let idx = *ctx.trackby_idx.borrow();
-        *ctx.trackby_idx.borrow_mut() = idx + 1;
-        let method = format!("trackBy{}{}", capitalize(for_name), idx);
-        let ret = template_code(&key_code, ctx.outputs);
-        ctx.trackby_methods.borrow_mut().push(format!(
-            "  {method}(index, {for_name}) {{\n    return {ret};\n  }}"
-        ));
+    if let Some(method) = ctx.trackby_map.get(&(node as *const Value as usize)) {
         spec.push_str(&format!("; trackBy: {method}"));
-        track_by = Some(method);
     }
-    let _ = track_by;
-    if children.is_empty() {
-        return vec![format!("{prec}<ng-container *ngFor=\"{spec}\"></ng-container>")];
-    }
-    let text_like = children.iter().all(|c| {
-        render_text_node(c).is_some()
-            || binding_code(c, "_text").is_some_and(|s| !s.trim().is_empty())
-    });
-    if text_like {
-        let mut parts = Vec::new();
-        for child in children {
-            if let Some(text) = render_text_node(child) {
-                parts.push(text);
-            } else if let Some(code) = binding_code(child, "_text") {
-                let trimmed = code.trim();
-                if trimmed == "props.children" {
-                    parts.push("<ng-content></ng-content>".to_string());
-                } else {
-                    parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
-                }
-            }
-        }
-        return vec![format!(
-            "{prec}<ng-container *ngFor=\"{spec}\">{}</ng-container>",
-            parts.join(" ")
-        )];
-    }
-    let mut inner = Vec::new();
-    for child in children {
-        inner.extend(render_node(child, ctx, indent + 2));
-    }
-    let mut lines = vec![format!("{prec}<ng-container *ngFor=\"{spec}\">")];
-    lines.extend(inner);
-    lines.push(format!("{prec}</ng-container>"));
-    lines
+    spec
 }
 
 fn render_text_node(node: &Value) -> Option<String> {
@@ -541,6 +520,8 @@ fn render_attrs(node: &Value, ctx: &Ctx) -> Vec<String> {
             }
         }
     }
+    let mut normal: Vec<String> = Vec::new();
+    let mut events: Vec<String> = Vec::new();
     if let Some(b) = bindings(node) {
         for (key, val) in b {
             if matches!(key.as_str(), "_text" | "css" | "when" | "each" | "key") {
@@ -557,13 +538,15 @@ fn render_attrs(node: &Value, ctx: &Ctx) -> Vec<String> {
                 let event_name = key[2..].to_lowercase();
                 let mut transformed = template_code(code, ctx.outputs);
                 transformed = replace_event_arg(&transformed);
-                attrs.push(format!("({event_name})=\"{transformed}\""));
+                events.push(format!("({event_name})=\"{transformed}\""));
             } else {
                 let transformed = template_code(code, ctx.outputs);
-                attrs.push(format!("[attr.{key}]=\"{transformed}\""));
+                normal.push(format!("[attr.{key}]=\"{transformed}\""));
             }
         }
     }
+    attrs.extend(normal);
+    attrs.extend(events);
     attrs
 }
 
@@ -588,41 +571,415 @@ fn replace_event_arg(code: &str) -> String {
 }
 
 
-fn render_ng_if(cond: &str, children: &[Value], ctx: &Ctx, indent: usize) -> Vec<String> {
-    let prec = " ".repeat(indent);
-    if children.is_empty() {
-        return vec![format!("{prec}<ng-container *ngIf=\"{cond}\"></ng-container>")];
+fn is_inline_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "a" | "span" | "label" | "button" | "input" | "img" | "ng-content" | "ng-container"
+            | "em" | "strong" | "small" | "b" | "i"
+    )
+}
+
+fn is_void_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link"
+            | "meta" | "param" | "source" | "track" | "wbr"
+    )
+}
+
+enum InlineChild<'a> {
+    Node(&'a Value),
+    If {
+        cond: String,
+        children: Vec<&'a Value>,
+    },
+}
+
+struct InlineItem<'a> {
+    child: InlineChild<'a>,
+    space_before: bool,
+}
+
+fn children_as_item_children(alt: &Value) -> Vec<&Value> {
+    if properties(alt).and_then(|p| p.get("_text")).is_some()
+        || binding_code(alt, "_text").is_some()
+    {
+        vec![alt]
+    } else {
+        node_children(alt).iter().collect()
     }
-    let text_like = children.iter().all(|c| {
-        render_text_node(c).is_some()
-            || binding_code(c, "_text").is_some_and(|s| !s.trim().is_empty())
-    });
-    if text_like {
-        let mut parts = Vec::new();
-        for child in children {
-            if let Some(text) = render_text_node(child) {
-                parts.push(text);
-            } else if let Some(code) = binding_code(child, "_text") {
-                let trimmed = code.trim();
-                if trimmed == "props.children" {
-                    parts.push("<ng-content></ng-content>".to_string());
-                } else {
-                    parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
+}
+
+fn inline_items_from_children<'a>(children: &'a [Value], ctx: &Ctx) -> Vec<InlineItem<'a>> {
+    let refs: Vec<&'a Value> = children.iter().collect();
+    inline_items_from_refs(&refs, ctx)
+}
+
+fn inline_items_from_refs<'a>(children: &[&'a Value], ctx: &Ctx) -> Vec<InlineItem<'a>> {
+    let mut items = Vec::new();
+    for &child in children {
+        let space_before = !items.is_empty();
+        if node_name(child) == "Show" {
+            let when = template_code(binding_code(child, "when").unwrap_or(""), ctx.outputs);
+            let show_children: Vec<&'a Value> = node_children(child).iter().collect();
+            items.push(InlineItem {
+                child: InlineChild::If {
+                    cond: when.clone(),
+                    children: show_children,
+                },
+                space_before,
+            });
+            if let Some(alt) = child.get("meta").and_then(|m| m.get("else")) {
+                items.push(InlineItem {
+                    child: InlineChild::If {
+                        cond: format!("!({when})"),
+                        children: children_as_item_children(alt),
+                    },
+                    space_before: false,
+                });
+            }
+        } else {
+            items.push(InlineItem {
+                child: InlineChild::Node(child),
+                space_before,
+            });
+        }
+    }
+    items
+}
+
+fn text_content(children: &[Value], ctx: &Ctx) -> Option<String> {
+    let refs: Vec<&Value> = children.iter().collect();
+    text_content_refs(&refs, ctx)
+}
+
+fn text_content_refs(children: &[&Value], ctx: &Ctx) -> Option<String> {
+    if children.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for child in children {
+        if let Some(text) = render_text_node(child) {
+            parts.push(text);
+        } else if let Some(code) = binding_code(child, "_text") {
+            let trimmed = code.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            if trimmed == "props.children" {
+                parts.push("<ng-content></ng-content>".to_string());
+            } else {
+                parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(parts.join(" "))
+}
+
+fn flat_ng_wrapper(attr: &str, content: &str) -> String {
+    format!("<ng-container {attr}>{content}</ng-container>")
+}
+
+fn flat_node(node: &Value, ctx: &Ctx) -> String {
+    if let Some(text) = render_text_node(node) {
+        return text;
+    }
+    if let Some(code) = binding_code(node, "_text") {
+        let trimmed = code.trim();
+        if trimmed == "props.children" {
+            return "<ng-content></ng-content>".to_string();
+        }
+        return format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs));
+    }
+    let name = node_name(node);
+    if name == "Show" {
+        let when = template_code(binding_code(node, "when").unwrap_or(""), ctx.outputs);
+        let content = text_content(node_children(node), ctx)
+            .unwrap_or_else(|| node_children(node).iter().map(|c| flat_node(c, ctx)).collect::<Vec<_>>().join(""));
+        let mut out = flat_ng_wrapper(&format!("*ngIf=\"{when}\""), &content);
+        if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
+            let alt_children = children_as_item_children(alt);
+            let alt_content = text_content_refs(&alt_children, ctx)
+                .unwrap_or_else(|| alt_children.iter().map(|c| flat_node(c, ctx)).collect::<Vec<_>>().join(""));
+            out.push_str(&flat_ng_wrapper(&format!("*ngIf=\"!({when})\""), &alt_content));
+        }
+        return out;
+    }
+    if name == "For" {
+        let spec = for_spec(node, ctx);
+        let content = text_content(node_children(node), ctx)
+            .unwrap_or_else(|| node_children(node).iter().map(|c| flat_node(c, ctx)).collect::<Vec<_>>().join(""));
+        return flat_ng_wrapper(&format!("*ngFor=\"{spec}\""), &content);
+    }
+    if name == "Slot" {
+        let slot_name = properties(node)
+            .and_then(|p| p.get("name"))
+            .and_then(Value::as_str);
+        let select = slot_name.map(|n| format!(" select=\"[{n}]\"")).unwrap_or_default();
+        let children = node_children(node);
+        let body = children.iter().map(|c| flat_node(c, ctx)).collect::<Vec<_>>().join("");
+        return format!("<ng-content{select}>{body}</ng-content>");
+    }
+    let attrs = render_attrs(node, ctx);
+    let attr_join = if attrs.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", attrs.join(" "))
+    };
+    let children = node_children(node);
+    if children.is_empty() {
+        if is_void_tag(name) {
+            return format!("<{name}{attr_join} />");
+        }
+        return format!("<{name}{attr_join}></{name}>");
+    }
+    if let Some(content) = text_content(children, ctx) {
+        return format!("<{name}{attr_join}>{content}</{name}>");
+    }
+    let inner = children.iter().map(|c| flat_node(c, ctx)).collect::<Vec<_>>().join("");
+    format!("<{name}{attr_join}>{inner}</{name}>")
+}
+
+fn render_inline_child(item: &InlineItem, ctx: &Ctx, indent: usize) -> Vec<String> {
+    match &item.child {
+        InlineChild::Node(node) => render_node(node, ctx, indent),
+        InlineChild::If { cond, children } => {
+            let attr = format!("*ngIf=\"{cond}\"");
+            if let Some(content) = text_content_refs(children, ctx) {
+                return vec![format!("{}{}", " ".repeat(indent), flat_ng_wrapper(&attr, &content))];
+            }
+            let inner_items = inline_items_from_refs(children, ctx);
+            render_broken_parts("ng-container", &attr, &inner_items, ctx, indent)
+        }
+    }
+}
+
+fn render_broken_parts(
+    tag: &str,
+    attr: &str,
+    items: &[InlineItem],
+    ctx: &Ctx,
+    indent: usize,
+) -> Vec<String> {
+    let attrs = if attr.is_empty() {
+        Vec::new()
+    } else {
+        vec![attr.to_string()]
+    };
+    render_broken_parts_attrs(tag, &attrs, items, ctx, indent)
+}
+
+fn render_broken_parts_attrs(
+    tag: &str,
+    attrs: &[String],
+    items: &[InlineItem],
+    ctx: &Ctx,
+    indent: usize,
+) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let open_tag = format!("<{tag}");
+    let mut lines: Vec<String> = Vec::new();
+    if is_void_tag(tag) {
+        if attrs.is_empty() {
+            lines.push(format!("{prec}{open_tag} />"));
+        } else {
+            let cand = format!("{open_tag} {}", attrs.join(" "));
+            if indent + cand.len() + 3 <= 80 {
+                lines.push(format!("{prec}{cand} />"));
+            } else if indent + cand.len() <= 80 && attrs.len() == 1 {
+                lines.push(format!("{prec}{cand}"));
+                lines.push(format!("{prec}/>"));
+            } else {
+                lines.push(format!("{prec}{open_tag}"));
+                for attr in attrs {
+                    lines.push(format!("{}{}", " ".repeat(indent + 2), attr));
                 }
+                lines.push(format!("{prec}/>"));
             }
         }
-        return vec![format!(
-            "{prec}<ng-container *ngIf=\"{cond}\">{}</ng-container>",
-            parts.join(" ")
-        )];
+        return lines;
     }
-    let mut inner = Vec::new();
+    if attrs.is_empty() {
+        lines.push(format!("{prec}{open_tag}"));
+    } else {
+        let cand = format!("{open_tag} {}", attrs.join(" "));
+        if indent + cand.len() <= 80 {
+            lines.push(format!("{prec}{cand}"));
+        } else {
+            lines.push(format!("{prec}{open_tag}"));
+            for attr in attrs {
+                lines.push(format!("{}{}", " ".repeat(indent + 2), attr));
+            }
+        }
+    }
+    let child_indent = indent + 2;
+    let child_prec = " ".repeat(child_indent);
+    let mut first = true;
+    for item in items {
+        let child_lines = render_inline_child(item, ctx, child_indent);
+        if child_lines.is_empty() {
+            continue;
+        }
+        if first {
+            let content = child_lines[0].trim_start();
+            lines.push(format!("{child_prec}>{content}"));
+            for line in child_lines.into_iter().skip(1) {
+                lines.push(line);
+            }
+            first = false;
+        } else if item.space_before {
+            lines.extend(child_lines);
+        } else {
+            let mut child_iter = child_lines.into_iter();
+            let first_line = child_iter.next().unwrap();
+            if let Some(last) = lines.last_mut() {
+                let trimmed = last.trim();
+                if last.ends_with('>') && trimmed != ">" {
+                    last.pop();
+                    lines.push(format!("{child_prec}>{}", first_line.trim_start()));
+                } else {
+                    last.push_str(first_line.trim_start());
+                }
+            } else {
+                lines.push(first_line);
+            }
+            for line in child_iter {
+                lines.push(line);
+            }
+        }
+    }
+    if lines.is_empty() {
+        lines.push(format!("{prec}{open_tag}"));
+    }
+    if let Some(last) = lines.last_mut() {
+        last.push_str(&format!("</{tag}"));
+    }
+    lines.push(format!("{prec}>"));
+    lines
+}
+
+fn render_if_wrapper(cond: &str, children: &[Value], ctx: &Ctx, indent: usize) -> Vec<String> {
+    let refs: Vec<&Value> = children.iter().collect();
+    render_if_wrapper_refs(cond, &refs, ctx, indent)
+}
+
+fn render_if_wrapper_refs(cond: &str, children: &[&Value], ctx: &Ctx, indent: usize) -> Vec<String> {
+    let attr = format!("*ngIf=\"{cond}\"");
+    if let Some(content) = text_content_refs(children, ctx) {
+        return vec![format!("{}{}", " ".repeat(indent), flat_ng_wrapper(&attr, &content))];
+    }
+    let items = inline_items_from_refs(children, ctx);
+    render_broken_parts("ng-container", &attr, &items, ctx, indent)
+}
+
+fn render_for_wrapper(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let attr = format!("*ngFor=\"{}\"", for_spec(node, ctx));
+    let children = node_children(node);
+    if let Some(content) = text_content(children, ctx) {
+        return vec![format!("{}{}", " ".repeat(indent), flat_ng_wrapper(&attr, &content))];
+    }
+    let items = inline_items_from_children(children, ctx);
+    render_broken_parts("ng-container", &attr, &items, ctx, indent)
+}
+
+fn inline_piece_flat(node: &Value, ctx: &Ctx) -> Option<String> {
+    if let Some(code) = binding_code(node, "_text") {
+        let trimmed = code.trim();
+        if trimmed == "props.children" {
+            return Some("<ng-content></ng-content>".to_string());
+        }
+        if !trimmed.is_empty() {
+            return Some(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
+        }
+    }
+    let name = node_name(node);
+    if name == "Slot" {
+        return Some(flat_node(node, ctx));
+    }
+    if name == "Show" || name == "For" {
+        return None;
+    }
+    if binding_code(node, "css").is_some() || is_inline_tag(name) {
+        return Some(flat_node(node, ctx));
+    }
+    if node_children(node).is_empty() && properties(node).and_then(|p| p.get("_text")).is_none() {
+        return Some(flat_node(node, ctx));
+    }
+    None
+}
+
+fn render_broken_inline_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let attrs = render_attrs(node, ctx);
+    let items = inline_items_from_children(node_children(node), ctx);
+    render_broken_parts_attrs(node_name(node), &attrs, &items, ctx, indent)
+}
+
+fn render_dom_element(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let name = node_name(node);
+    let attrs = render_attrs(node, ctx);
+    let attr_join = if attrs.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", attrs.join(" "))
+    };
+    let children = node_children(node);
+    if text_content(children, ctx).is_some() {
+        return vec![format!("{prec}{}", flat_node(node, ctx))];
+    }
+    if children.is_empty() {
+        if is_void_tag(name) {
+            return vec![format!("{prec}<{name}{attr_join} />")];
+        }
+        return vec![format!("{prec}<{name}{attr_join}></{name}>")];
+    }
+    let flat = flat_node(node, ctx);
+    if is_inline_tag(name) {
+        if indent + flat.len() <= 80 {
+            return vec![format!("{prec}{flat}")];
+        }
+        return render_broken_inline_node(node, ctx, indent);
+    }
+    if children.len() == 1 {
+        let child = &children[0];
+        let child_name = node_name(child);
+        let child_is_text =
+            render_text_node(child).is_some() || binding_code(child, "_text").is_some();
+        let child_has_interpolation = flat_node(child, ctx).contains("{{");
+        if child_name != "Show"
+            && child_name != "For"
+            && indent + flat.len() < 80
+            && (child_is_text || !child_has_interpolation)
+        {
+            return vec![format!("{prec}{flat}")];
+        }
+        let mut lines = vec![format!("{prec}<{name}{attr_join}>")];
+        lines.extend(render_node(child, ctx, indent + 2));
+        lines.push(format!("{prec}</{name}>"));
+        return lines;
+    }
+    let pieces: Vec<Option<String>> = children.iter().map(|c| inline_piece_flat(c, ctx)).collect();
+    if pieces.iter().all(Option::is_some) {
+        let joined = pieces
+            .into_iter()
+            .map(Option::unwrap)
+            .collect::<Vec<_>>()
+            .join(" ");
+        if indent + 2 + joined.len() <= 80 {
+            return vec![
+                format!("{prec}<{name}{attr_join}>"),
+                format!("{}{}", " ".repeat(indent + 2), joined),
+                format!("{prec}</{name}>"),
+            ];
+        }
+    }
+    let mut lines = vec![format!("{prec}<{name}{attr_join}>")];
     for child in children {
-        inner.extend(render_node(child, ctx, indent + 2));
+        lines.extend(render_node(child, ctx, indent + 2));
     }
-    let mut lines = vec![format!("{prec}<ng-container *ngIf=\"{cond}\">")];
-    lines.extend(inner);
-    lines.push(format!("{prec}</ng-container>"));
+    lines.push(format!("{prec}</{name}>"));
     lines
 }
 
@@ -644,78 +1001,27 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     let name = node_name(node);
     if name == "Show" {
         let when = template_code(binding_code(node, "when").unwrap_or(""), ctx.outputs);
-        let mut lines = render_ng_if(&when, node_children(node), ctx, indent);
+        let mut lines = render_if_wrapper(&when, node_children(node), ctx, indent);
         if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
-            let alt_children = if properties(alt).and_then(|p| p.get("_text")).is_some()
-                || binding_code(alt, "_text").is_some()
-            {
-                std::slice::from_ref(alt)
-            } else {
-                node_children(alt)
-            };
-            let cond = format!("!({when})");
-            lines.extend(render_ng_if(&cond, alt_children, ctx, indent));
+            let alt_children = children_as_item_children(alt);
+            lines.extend(render_if_wrapper_refs(&format!("!({when})"), &alt_children, ctx, indent));
         }
         return lines;
     }
     if name == "For" {
-        return render_ng_for(node, ctx, indent);
+        return render_for_wrapper(node, ctx, indent);
     }
     if name == "Slot" {
-        let slot_name = properties(node)
-            .and_then(|p| p.get("name"))
-            .and_then(Value::as_str);
-        let select = slot_name.map(|n| format!(" select=\"[{n}]\"")).unwrap_or_default();
-        let children = node_children(node);
-        if children.is_empty() {
-            return vec![format!("{prec}<ng-content{select}></ng-content>")];
-        }
-        let mut inner: Vec<String> = Vec::new();
-        for child in children {
-            inner.extend(render_node(child, ctx, 0));
-        }
-        let body = inner.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
-        return vec![format!("{prec}<ng-content{select}>{body}</ng-content>")];
+        return vec![format!("{prec}{}", flat_node(node, ctx))];
     }
-    let attrs = render_attrs(node, ctx);
-    let attr_join = if attrs.is_empty() {
-        String::new()
-    } else {
-        format!(" {}", attrs.join(" "))
-    };
-    let children = node_children(node);
-    if children.is_empty() {
-        if matches!(name, "input" | "img" | "br" | "hr" | "meta" | "link") {
-            return vec![format!("{prec}<{name}{attr_join} />")];
+    if is_inline_tag(name) {
+        let flat = flat_node(node, ctx);
+        if indent + flat.len() <= 80 {
+            return vec![format!("{prec}{flat}")];
         }
-        return vec![format!("{prec}<{name}{attr_join}></{name}>")];
+        return render_broken_inline_node(node, ctx, indent);
     }
-    let text_like = children.iter().all(|c| {
-        render_text_node(c).is_some()
-            || binding_code(c, "_text").is_some_and(|s| !s.trim().is_empty())
-    });
-    if text_like {
-        let mut parts = Vec::new();
-        for child in children {
-            if let Some(text) = render_text_node(child) {
-                parts.push(text);
-            } else if let Some(code) = binding_code(child, "_text") {
-                let trimmed = code.trim();
-                if trimmed == "props.children" {
-                    parts.push("<ng-content></ng-content>".to_string());
-                } else {
-                    parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
-                }
-            }
-        }
-        return vec![format!("{prec}<{name}{attr_join}>{}</{name}>", parts.join(" "))];
-    }
-    let mut lines = vec![format!("{prec}<{name}{attr_join}>")];
-    for child in children {
-        lines.extend(render_node(child, ctx, indent + 2));
-    }
-    lines.push(format!("{prec}</{name}>"));
-    lines
+    render_dom_element(node, ctx, indent)
 }
 
 fn render_user_imports(component: &Value, modern: bool) -> Vec<String> {
@@ -882,14 +1188,18 @@ pub fn generate(
     options: super::Options,
 ) -> Result<String, String> {
     let (inputs, outputs) = collect_props(component);
-    let ctx = Ctx {
-        inputs: &inputs,
+    let mut ctx = Ctx {
         outputs: &outputs,
-        trackby_idx: RefCell::new(0),
-        trackby_methods: RefCell::new(Vec::new()),
+        trackby_methods: Vec::new(),
+        trackby_map: HashMap::new(),
         css_blocks: RefCell::new(Vec::new()),
         modern: options.modern,
     };
+    if let Some(children) = component.get("children").and_then(Value::as_array) {
+        for child in children {
+            collect_trackby(child, &mut ctx);
+        }
+    }
     let name = component.get("name").and_then(Value::as_str).unwrap_or("Component");
     let selector = kebab_case(name);
     let children: Vec<&Value> = component
@@ -903,9 +1213,9 @@ pub fn generate(
     }
     let template_body = template_lines.join("\n");
     let template = if template_lines.len() <= 1 {
-        format!(" ` {} `", template_body.trim())
+        format!("` {} `", template_body.trim())
     } else {
-        format!(" `\n{template_body}\n  `")
+        format!("`\n{template_body}\n  `")
     };
 
     let defaults = default_props_lines(component);
@@ -966,7 +1276,7 @@ pub fn generate(
     out.push_str("    `,\n");
     out.push_str("  ],\n");
     out.push_str("})\n");
-    out.push_str(&format!("export default class {name} {{\n"));
+    let mut members: Vec<String> = Vec::new();
     if let Some(get) = component
         .get("context")
         .and_then(|c| c.get("get"))
@@ -984,38 +1294,36 @@ pub fn generate(
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            out.push_str(&format!("  constructor({params}) {{}}\n"));
+            members.push(format!("  constructor({params}) {{}}"));
         }
     }
     for input in &inputs {
         if default_map.contains_key(input) {
-            out.push_str(&format!(
-                "  @Input() {input} = defaultProps[\"{input}\"];\n"
+            members.push(format!(
+                "  @Input() {input} = defaultProps[\"{input}\"];"
             ));
         } else {
-            out.push_str(&format!("  @Input() {input};\n"));
+            members.push(format!("  @Input() {input};"));
         }
     }
     for output in &outputs {
-        out.push_str(&format!(
-            "  @Output() {output} = new EventEmitter<any>();\n"
-        ));
+        members.push(format!("  @Output() {output} = new EventEmitter<any>();"));
     }
-    for line in state_lines(component) {
-        out.push_str(&line);
-        out.push('\n');
-    }
-    for method in ctx.trackby_methods.borrow().iter() {
-        out.push_str(method);
-        out.push('\n');
-    }
+    members.extend(state_lines(component));
+    members.extend(ctx.trackby_methods.iter().cloned());
     for method in hook_methods(component) {
-        for line in method {
-            out.push_str(&line);
+        members.extend(method);
+    }
+    if members.is_empty() {
+        out.push_str(&format!("export default class {name} {{}}\n\n"));
+    } else {
+        out.push_str(&format!("export default class {name} {{\n"));
+        for member in members {
+            out.push_str(&member);
             out.push('\n');
         }
+        out.push_str("}\n\n");
     }
-    out.push_str("}\n\n");
     out.push_str("@NgModule({\n");
     out.push_str(&format!("  declarations: [{name}],\n"));
     out.push_str("  imports: [CommonModule],\n");
