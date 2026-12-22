@@ -5,3 +5,7 @@ agent.log
 *.log
 /rust/
 /testdata/project/dist/
+/dist/
+
+# Build-Artefakt des jco-Transpilats
+/adapters/js/out/

@@ -7,17 +7,12 @@
 //! Bekannte Grenze: Das Original transpiliert zusätzlich Nicht-Mitosis-JS/TS-
 //! Dateien mit esbuild. Wir haben keinen JS-Bundler und überspringen solche
 //! Dateien; sie werden am Ende als Warnung aufgelistet.
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Component;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oxc_ast::ast::{ImportOrExportKind, Statement};
-use oxc_span::SourceType;
 use serde::Deserialize;
 use serde_json::Value;
-
-const SUPPORTED_TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid"];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
@@ -251,36 +246,6 @@ fn target_is_typescript(options: &Option<Value>, target: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn component_extension(target: &str, typescript: bool) -> &'static str {
-    match target {
-        "react" | "solid" => {
-            if typescript {
-                ".tsx"
-            } else {
-                ".jsx"
-            }
-        }
-        "svelte" => ".svelte",
-        "vue" => ".vue",
-        "html" => ".html",
-        _ => ".js",
-    }
-}
-
-fn replace_component_extension(rel: &str, target: &str, typescript: bool) -> String {
-    let extension = component_extension(target, typescript);
-    for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
-        if let Some(stem) = rel.strip_suffix(suffix) {
-            return format!("{stem}{extension}");
-        }
-    }
-    rel.to_string()
-}
-
-fn is_component_path(rel: &str) -> bool {
-    rel.ends_with(".lite.tsx") || rel.ends_with(".lite.jsx") || rel.ends_with(".lite.ts")
-}
-
 fn is_non_component_js_ts(rel: &str) -> bool {
     rel.ends_with(".js")
         || rel.ends_with(".ts")
@@ -384,128 +349,6 @@ fn walk_files(
     }
 }
 
-fn source_relative_imports(source: &str, file: &str) -> Vec<String> {
-    let allocator = oxc_allocator::Allocator::default();
-    let source_type = SourceType::from_path(file).unwrap_or_else(|_| SourceType::tsx());
-    let ret = oxc_parser::Parser::new(&allocator, source, source_type).parse();
-    if ret.diagnostics.has_errors() {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for stmt in &ret.program.body {
-        let value = match stmt {
-            Statement::ImportDeclaration(decl) => {
-                if matches!(decl.import_kind, ImportOrExportKind::Type) {
-                    continue;
-                }
-                decl.source.value.as_str().unwrap_or("")
-            }
-            Statement::ExportFromDeclaration(decl) => {
-                if matches!(decl.export_kind, ImportOrExportKind::Type) {
-                    continue;
-                }
-                decl.source.value.as_str().unwrap_or("")
-            }
-            Statement::ExportAllDeclaration(decl) => {
-                if matches!(decl.export_kind, ImportOrExportKind::Type) {
-                    continue;
-                }
-                decl.source.value.as_str().unwrap_or("")
-            }
-            _ => continue,
-        };
-        if value.starts_with("./") || value.starts_with("../") {
-            out.push(value.to_string());
-        }
-    }
-    out
-}
-
-fn normalize_relative_path(path: &Path) -> Option<String> {
-    let mut parts: Vec<String> = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                parts.pop()?;
-            }
-            Component::Normal(part) => parts.push(part.to_str()?.to_string()),
-            _ => return None,
-        }
-    }
-    Some(parts.join("/"))
-}
-
-fn resolve_relative_import(
-    importer: &str,
-    spec: &str,
-    all_files: &HashSet<String>,
-) -> Option<String> {
-    let dir = Path::new(importer).parent().unwrap_or_else(|| Path::new(""));
-    let joined = normalize_relative_path(&dir.join(spec))?;
-    let mut candidates = vec![joined.clone()];
-    for ext in [
-        ".lite.tsx",
-        ".lite.jsx",
-        ".lite.ts",
-        ".tsx",
-        ".ts",
-        ".jsx",
-        ".js",
-        ".json",
-    ] {
-        candidates.push(format!("{joined}{ext}"));
-    }
-    candidates.into_iter().find(|candidate| all_files.contains(candidate))
-}
-
-fn topological_order(
-    nodes: &[String],
-    edges: &BTreeMap<String, Vec<String>>,
-) -> Result<Vec<String>, String> {
-    fn visit(
-        node: &str,
-        edges: &BTreeMap<String, Vec<String>>,
-        state: &mut HashMap<String, u8>,
-        stack: &mut Vec<String>,
-        order: &mut Vec<String>,
-    ) -> Result<(), String> {
-        state.insert(node.to_string(), 1);
-        stack.push(node.to_string());
-        if let Some(deps) = edges.get(node) {
-            for dep in deps {
-                match state.get(dep).copied().unwrap_or(0) {
-                    1 => {
-                        let start = stack
-                            .iter()
-                            .position(|item| item == dep)
-                            .unwrap_or(0);
-                        let mut cycle = stack[start..].to_vec();
-                        cycle.push(dep.clone());
-                        return Err(format!("Zyklus: {}", cycle.join(" -> ")));
-                    }
-                    2 => {}
-                    _ => visit(dep, edges, state, stack, order)?,
-                }
-            }
-        }
-        stack.pop();
-        state.insert(node.to_string(), 2);
-        order.push(node.to_string());
-        Ok(())
-    }
-
-    let mut state = HashMap::new();
-    let mut stack = Vec::new();
-    let mut order = Vec::new();
-    for node in nodes {
-        if state.get(node).copied().unwrap_or(0) == 0 {
-            visit(node, edges, &mut state, &mut stack, &mut order)?;
-        }
-    }
-    Ok(order)
-}
-
 fn execute(args: BuildArgs) -> Result<bool, String> {
     let config_path = resolve_config(args.config.as_deref())?;
     let config_text = fs::read_to_string(&config_path)
@@ -538,12 +381,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         return Err("keine Ziele konfiguriert (targets fehlt oder ist leer)".to_string());
     }
     for target in &targets {
-        if !SUPPORTED_TARGETS.contains(&target.as_str()) {
-            return Err(format!(
-                "unbekanntes Ziel: {target} (bekannt: {})",
-                SUPPORTED_TARGETS.join(", ")
-            ));
-        }
+        mitosis_rs_core::project::validate_target(target)?;
     }
 
     // Projektwurzel ist das Verzeichnis der Konfigurationsdatei, nicht das
@@ -581,7 +419,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         if !matches_any(rel, &patterns) || matches_any(rel, &excludes) {
             continue;
         }
-        if is_component_path(rel) {
+        if mitosis_rs_core::project::is_component_path(rel) {
             components.push(rel.clone());
         } else if is_non_component_js_ts(rel) {
             skipped_non_component.push(rel.clone());
@@ -609,42 +447,26 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         .collect();
     selected.sort();
     selected.dedup();
-    let selected_set: HashSet<String> = selected.iter().cloned().collect();
 
-    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut sources = Vec::with_capacity(selected.len());
     for rel in &selected {
         let source_path = root.join(rel);
         let source = fs::read_to_string(&source_path)
             .map_err(|e| format!("{rel}: kann nicht lesen: {e}"))?;
-        let mut deps = Vec::new();
-        for spec in source_relative_imports(&source, rel) {
-            let Some(resolved) = resolve_relative_import(rel, &spec, &all_file_set) else {
-                return Err(format!(
-                    "Fehlender Import: {rel} importiert {spec} (Datei nicht gefunden)"
-                ));
-            };
-            if selected_set.contains(&resolved) {
-                deps.push(resolved);
-            }
-        }
-        deps.sort();
-        deps.dedup();
-        edges.insert(rel.clone(), deps);
+        sources.push((rel.clone(), source));
     }
-    let order = topological_order(&selected, &edges)?;
+    let order =
+        mitosis_rs_core::project::dependency_order(&sources, &all_file_set, &selected)?;
 
     let mut failures = Vec::new();
     for rel in &order {
-        let source_path = root.join(rel);
-        let source = match fs::read_to_string(&source_path) {
-            Ok(source) => source,
-            Err(e) => {
-                failures.push(format!("{rel}: kann nicht lesen: {e}"));
-                continue;
-            }
-        };
+        let source = sources
+            .iter()
+            .find(|(path, _)| path == rel)
+            .map(|(_, source)| source.as_str())
+            .ok_or_else(|| format!("{rel}: Quelle fehlt"))?;
         if component_set.contains(rel) {
-            let component = match mitosis_rs_core::build(&source) {
+            let component = match mitosis_rs_core::build(source) {
                 Ok(component) => component,
                 Err(e) => {
                     failures.push(format!("{rel}: {e}"));
@@ -666,7 +488,8 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                     }
                 };
                 let typescript = target_is_typescript(&config.options, target);
-                let output_rel = replace_component_extension(rel, target, typescript);
+                let output_rel =
+                    mitosis_rs_core::project::replace_component_extension(rel, target, typescript);
                 let output_path = out_root.join(target).join(&output_rel);
                 // Byte-gleich zu `mitosis-rs -t <ziel> <datei>`: die CLI hängt beim
                 // Schreiben nach stdout genau ein Newline an.
@@ -699,7 +522,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
             // Nicht-Mitosis-JS/TS: durch dieselbe oxc-Kette wie der Parser (transpile.rs),
             // pro Ziel eine Datei — wie das Original, das sie an esbuild gibt.
             for target in &targets {
-                let code = match crate::transpile::transpile(&source, rel, target) {
+                let code = match crate::transpile::transpile(source, rel, target) {
                     Ok(code) => code,
                     Err(e) => {
                         failures.push(format!("{rel} ({target}): {e}"));
