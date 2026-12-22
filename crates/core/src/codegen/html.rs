@@ -365,6 +365,7 @@ fn is_children_node(node: &Value) -> bool {
 }
 
 struct RenderOpts {
+    modern: bool,
     names: HashMap<String, usize>,
     changes: Vec<(String, String)>,
     js: Vec<String>,
@@ -374,8 +375,9 @@ struct RenderOpts {
 }
 
 impl RenderOpts {
-    fn new() -> Self {
+    fn new(modern: bool) -> Self {
         Self {
+            modern,
             names: HashMap::new(),
             changes: Vec::new(),
             js: Vec::new(),
@@ -383,6 +385,10 @@ impl RenderOpts {
             has_text: false,
             has_loop: false,
         }
+    }
+
+    fn binding_attr(&self) -> &'static str {
+        if self.modern { "data-bind" } else { "data-el" }
     }
 
     fn add_change(&mut self, id: &str, code: &str) {
@@ -617,7 +623,7 @@ fn render_node(
     let mut el_id = String::new();
     if has_data {
         el_id = opts.get_id(node);
-        extra_attrs.push(("data-el".to_string(), el_id.clone()));
+        extra_attrs.push((opts.binding_attr().to_string(), el_id.clone()));
     }
     let has_dom_state = name.contains("input") || name.contains("textarea") || name.contains("select");
     if has_dom_state {
@@ -644,10 +650,12 @@ fn render_node(
             }
             parts.push(format!("renderTextNode(el, {code});"));
             opts.add_change(&el_id, &parts.join("\n"));
-            return vec![format!(
-                "{prec}<template data-el=\"{}\"><!-- {} --></template>",
-                el_id, code
-            )];
+            let attr = opts.binding_attr();
+            return vec![if opts.modern {
+                format!("{prec}<template {attr}=\"{el_id}\"></template>")
+            } else {
+                format!("{prec}<template {attr}=\"{el_id}\"><!-- {code} --></template>")
+            }];
         }
 
     if name == "For" {
@@ -687,7 +695,8 @@ fn render_node(
             .join(", ");
         code_parts.push(format!("renderLoop(el, array, {args_str});"));
         opts.add_change(&el_id, &code_parts.join("\n"));
-        let mut lines = vec![format!("{prec}<template data-el=\"{el_id}\">")];
+        let attr = opts.binding_attr();
+        let mut lines = vec![format!("{prec}<template {attr}=\"{el_id}\">")];
         lines.extend(render_children(
             node_children(node),
             opts,
@@ -711,6 +720,7 @@ fn render_node(
         code_parts.push("showContent(el);".to_string());
         code_parts.push("}".to_string());
         opts.add_change(&el_id, &code_parts.join("\n"));
+        let attr = opts.binding_attr();
         let show_children = node_children(node);
         if show_children.len() == 1
             && let Some(text) = properties(&show_children[0])
@@ -719,11 +729,11 @@ fn render_node(
             && !text.trim().is_empty()
         {
             return vec![format!(
-                "{prec}<template data-el=\"{el_id}\">{}</template>",
+                "{prec}<template {attr}=\"{el_id}\">{}</template>",
                 text.trim()
             )];
         }
-        let mut lines = vec![format!("{prec}<template data-el=\"{el_id}\">")];
+        let mut lines = vec![format!("{prec}<template {attr}=\"{el_id}\">")];
         lines.extend(render_children(
             show_children,
             opts,
@@ -1013,8 +1023,9 @@ fn build_script(
         lines.push("      pendingUpdate = true;".to_string());
         for (id, code) in &opts.changes {
             lines.push(String::new());
+            let attr = opts.binding_attr();
             lines.push(format!(
-                "      document.querySelectorAll(\"[data-el='{}']\").forEach((el) => {{",
+                "      document.querySelectorAll(\"[{attr}='{}']\").forEach((el) => {{",
                 id
             ));
             emit_code_block(&mut lines, code, 8);
@@ -1162,7 +1173,7 @@ fn build_script(
     lines.join("\n")
 }
 
-pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
+pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let props_used = value_has_props(component);
     let mut comp = component.clone();
     let mut css_ctx = CssCollector {
@@ -1177,7 +1188,7 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
     }
     let css = css_to_string(&css_ctx.styles);
 
-    let mut opts = RenderOpts::new();
+    let mut opts = RenderOpts::new(options.modern);
     let mut lines = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
         lines.extend(render_children(children, &mut opts, &[], 0));
