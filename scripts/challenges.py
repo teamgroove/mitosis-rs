@@ -26,7 +26,13 @@ ORIG = pathlib.Path(
     "/home/agents/workspace/projects/mitosis-wasm/node_modules/.bin/mitosis"
 )
 CHALLENGE_DIR = ROOT / "testdata" / "challenges"
-TARGETS = ["react", "svelte", "vue", "html", "solid"]
+# Ziele, gegen die gemessen wird. Über die Umgebungsvariable TARGETS einschränkbar:
+#   TARGETS=angular python3 scripts/challenges.py
+import os as _os
+
+TARGETS = _os.environ.get(
+    "TARGETS", "react,svelte,vue,html,solid,angular,qwik,stencil,lit"
+).split(",")
 EXT = {"react": "jsx", "svelte": "svelte", "vue": "vue", "html": "html", "solid": "jsx"}
 
 

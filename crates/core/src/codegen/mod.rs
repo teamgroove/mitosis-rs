@@ -1,10 +1,14 @@
 //! IR → Zielcode. Dispatch gehört hierher, die Generatoren in die Nachbardateien.
 //!
 //! Naht: `generate(target, &component, path, options) -> Result<String, String>`
+mod angular;
 mod html;
+mod lit;
+mod qwik;
 mod react;
 mod solid;
 mod svelte;
+mod stencil;
 mod vue;
 
 use serde_json::Value;
@@ -118,8 +122,12 @@ pub fn generate(
         "vue" => Ok(vue::generate(component, path, options)),
         "html" => Ok(html::generate(component, path, options)),
         "solid" => Ok(solid::generate(component, path, options)),
+        "angular" => angular::generate(component, path, options),
+        "qwik" => qwik::generate(component, path, options),
+        "stencil" => stencil::generate(component, path, options),
+        "lit" => lit::generate(component, path, options),
         other => Err(format!(
-            "unbekanntes Ziel: {other} (bekannt: react, svelte, vue, html, solid)"
+            "unbekanntes Ziel: {other} (bekannt: react, svelte, vue, html, solid, angular, qwik, stencil, lit)"
         )),
     }
 }

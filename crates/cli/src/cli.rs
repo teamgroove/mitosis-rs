@@ -13,7 +13,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid"];
+const TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid", "angular", "qwik", "stencil", "lit"];
 
 const ORIGINAL_TARGETS: &[&str] = &[
     "alpine", "angular", "customElement", "html", "liquid", "lit", "marko", "mitosis",

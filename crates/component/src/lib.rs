@@ -10,7 +10,7 @@ wit_bindgen::generate!({
     world: "compiler",
 });
 
-const TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid"];
+const TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid", "angular", "qwik", "stencil", "lit"];
 
 struct Component;
 
