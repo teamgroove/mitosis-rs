@@ -6,7 +6,7 @@
 use serde_json::Value;
 
 /// Generiert React-Code aus einer Mitosis-IR-Komponente (als `serde_json::Value`).
-pub fn generate(component: &Value, _path: &str) -> String {
+pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
     let name = component
         .get("name")
         .and_then(Value::as_str)
@@ -1141,7 +1141,7 @@ mod tests {
         let mut failures = Vec::new();
         for (name, ir, expected) in cases {
             let component: Value = serde_json::from_str(ir).expect("gültige IR");
-            let actual = generate(&component, &format!("{name}.lite.tsx"));
+            let actual = generate(&component, &format!("{name}.lite.tsx"), crate::codegen::Options::COMPAT);
             let actual_norm = normalize(&actual);
             let expected_norm = normalize(expected);
             if actual_norm != expected_norm {

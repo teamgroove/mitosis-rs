@@ -614,6 +614,14 @@ struct Options {
     version: bool,
 }
 
+fn gen_options() -> mitosis_rs_core::codegen::Options {
+    if compat_mode() {
+        mitosis_rs_core::codegen::Options::COMPAT
+    } else {
+        mitosis_rs_core::codegen::Options::MODERN
+    }
+}
+
 fn usage_error(msg: &str) -> ! {
     eprintln!("{msg}");
     // Unix-Konvention: 2 = Aufruffehler, 1 = Verarbeitungsfehler.
@@ -833,7 +841,7 @@ pub fn run() {
                             std::process::exit(1);
                         }
                     };
-                    let code = match mitosis_rs_core::codegen::generate(&t, &component, &source.name) {
+                    let code = match mitosis_rs_core::codegen::generate(&t, &component, &source.name, gen_options()) {
                         Ok(code) => code,
                         Err(e) => {
                             eprintln!("{e}");
@@ -859,7 +867,7 @@ pub fn run() {
                             std::process::exit(1);
                         }
                     };
-                    match mitosis_rs_core::codegen::generate(&t, &component, &source.name) {
+                    match mitosis_rs_core::codegen::generate(&t, &component, &source.name, gen_options()) {
                         // Die Original-CLI hängt beim Schreiben nach stdout immer genau ein Newline
                         // an (ihr `print`), zusätzlich zum Newline des Generators. Ein byte-genauer
                         // Ersatz muss das nachbilden — sonst weicht jeder einzelne Vergleich ab

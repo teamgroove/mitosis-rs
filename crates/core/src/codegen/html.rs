@@ -1162,7 +1162,7 @@ fn build_script(
     lines.join("\n")
 }
 
-pub fn generate(component: &Value, _path: &str) -> String {
+pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
     let props_used = value_has_props(component);
     let mut comp = component.clone();
     let mut css_ctx = CssCollector {
@@ -1250,7 +1250,7 @@ mod tests {
             let ir: Value = serde_json::from_str(&std::fs::read_to_string(&ir_path).unwrap()).unwrap();
             let golden = std::fs::read_to_string(&golden_path).unwrap();
             let path = format!("testdata/components/{}.lite.tsx", name);
-            let got = generate(&ir, &path);
+            let got = generate(&ir, &path, crate::codegen::Options::COMPAT);
             assert_eq!(normalize(&got), normalize(&golden), "html golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
         }
     }

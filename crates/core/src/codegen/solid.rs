@@ -532,7 +532,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     lines
 }
 
-pub fn generate(component: &Value, _path: &str) -> String {
+pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
     let keys = state_keys(component);
     let mut signals: Vec<String> = Vec::new();
     let mut plains: Vec<String> = Vec::new();
@@ -755,7 +755,7 @@ mod tests {
             let ir: Value = serde_json::from_str(&std::fs::read_to_string(&ir_path).unwrap()).unwrap();
             let golden = std::fs::read_to_string(&golden_path).unwrap();
             let path = format!("testdata/components/{}.lite.tsx", name);
-            let got = generate(&ir, &path);
+            let got = generate(&ir, &path, crate::codegen::Options::COMPAT);
             assert_eq!(normalize(&got), normalize(&golden), "solid golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
         }
     }

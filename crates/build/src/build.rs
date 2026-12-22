@@ -490,7 +490,12 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         };
 
         for target in &targets {
-            let code = match mitosis_rs_core::codegen::generate(target, &component, rel) {
+            let code = match mitosis_rs_core::codegen::generate(
+                target,
+                &component,
+                rel,
+                mitosis_rs_core::codegen::Options::MODERN,
+            ) {
                 Ok(code) => code,
                 Err(e) => {
                     failures.push(format!("{rel} ({target}): {e}"));

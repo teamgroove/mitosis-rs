@@ -902,7 +902,7 @@ fn kebab_component(name: &str) -> String {
     out
 }
 
-pub fn generate(component: &Value, _path: &str) -> String {
+pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
     let mut comp = component.clone();
     let mut styles: Vec<(String, Vec<(String, String)>)> = Vec::new();
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
@@ -1151,7 +1151,7 @@ mod tests {
             let ir: Value = serde_json::from_str(&std::fs::read_to_string(&ir_path).unwrap()).unwrap();
             let golden = std::fs::read_to_string(&golden_path).unwrap();
             let path = format!("testdata/components/{}.lite.tsx", name);
-            let got = generate(&ir, &path);
+            let got = generate(&ir, &path, crate::codegen::Options::COMPAT);
             assert_eq!(normalize(&got), normalize(&golden), "vue golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
         }
     }
