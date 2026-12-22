@@ -16,6 +16,7 @@ mod cli;
 mod codegen;
 mod ir;
 mod parse;
+mod transpile;
 
 fn main() {
     cli::run();
