@@ -13,6 +13,9 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+#[path = "build.rs"]
+mod build;
+
 const TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid"];
 
 const ORIGINAL_TARGETS: &[&str] = &[
@@ -576,6 +579,9 @@ fn usage() -> String {
          \x20 mitosis-rs [OPTIONS] [FILE...]\n\
          \n\
          Options:\n\
+         \x20 mitosis-rs build [OPTIONS]  Projekt-Build (siehe docs/BUILD.md)\n\
+         \n\
+         Options:\n\
          \x20 -t, --to <target>    Zielsprache: {}\n\
          \x20     --to=<target>    dito\n\
          \x20     --emit-ir        Mitosis-IR als JSON ausgeben\n\
@@ -726,6 +732,13 @@ fn load_sources(inputs: &[String]) -> Vec<Source> {
 
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("build") {
+        let code = build::run(&args[1..]);
+        if code != 0 {
+            std::process::exit(code);
+        }
+        return;
+    }
     let opts = parse_args(&args);
 
     if opts.help {
