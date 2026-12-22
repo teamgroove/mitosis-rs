@@ -4,9 +4,12 @@
 //! Solange der IR-Builder (Lane E) nicht liefert, arbeitet dieser Generator gegen
 //! die Golden-JSONs direkt.
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// Generiert React-Code aus einer Mitosis-IR-Komponente (als `serde_json::Value`).
-pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
+pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
+    let modern = options.modern.then(|| prepare_modern(component));
+    let component = modern.as_ref().map(|m| &m.component).unwrap_or(component);
     let name = component
         .get("name")
         .and_then(Value::as_str)
@@ -18,6 +21,9 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
         out.push_str("\"use client\";\n");
     }
     out.push_str("import * as React from \"react\";\n");
+    if modern.as_ref().is_some_and(|m| m.uses_use_state) {
+        out.push_str("import { useState } from \"react\";\n");
+    }
     let on_mount = hook_array(component, "onMount");
     let on_update = hook_array(component, "onUpdate");
     let on_unmount = hook_object(component, "onUnMount");
@@ -46,7 +52,18 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
         out.push_str(&format!("  props = {{ {}, ...props }};\n", entries.join(", ")));
     }
 
-    if let Some(state) = component.get("state").and_then(Value::as_object)
+    if let Some(m) = &modern {
+        if !m.declarations.is_empty() {
+            for decl in &m.declarations {
+                for line in decl.lines() {
+                    out.push_str("  ");
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            out.push('\n');
+        }
+    } else if let Some(state) = component.get("state").and_then(Value::as_object)
         && !state.is_empty()
     {
         out.push_str(&format!(
@@ -127,6 +144,534 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
 
     out.push_str("}\n\n");
     out.push_str(&format!("export default {name};\n"));
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModernStateKind {
+    Property,
+    Getter,
+    Method,
+    Setter,
+    Function,
+}
+
+struct ModernState {
+    component: Value,
+    declarations: Vec<String>,
+    uses_use_state: bool,
+}
+
+fn modern_state_kind(val: &Value) -> ModernStateKind {
+    match val.get("type").and_then(Value::as_str).unwrap_or("property") {
+        "getter" => ModernStateKind::Getter,
+        "method" => ModernStateKind::Method,
+        "setter" => ModernStateKind::Setter,
+        "function" => ModernStateKind::Function,
+        _ => ModernStateKind::Property,
+    }
+}
+
+fn setter_name(key: &str) -> String {
+    let mut chars = key.chars();
+    match chars.next() {
+        Some(first) => format!("set{}{}", first.to_ascii_uppercase(), chars.as_str()),
+        None => "set".to_string(),
+    }
+}
+
+fn prepare_modern(component: &Value) -> ModernState {
+    let mut kinds: HashMap<String, ModernStateKind> = HashMap::new();
+    let mut entries: Vec<(u8, String, Value)> = Vec::new();
+    if let Some(state) = component.get("state").and_then(Value::as_object) {
+        for (key, val) in state {
+            let kind = modern_state_kind(val);
+            let rank = match kind {
+                ModernStateKind::Property => 0,
+                ModernStateKind::Getter => 1,
+                ModernStateKind::Method | ModernStateKind::Setter => 2,
+                ModernStateKind::Function => 3,
+            };
+            kinds.insert(key.clone(), kind);
+            entries.push((rank, key.clone(), val.clone()));
+        }
+    }
+    entries.sort_by_key(|(rank, _, _)| *rank);
+
+    let mut declarations = Vec::new();
+    let mut uses_use_state = false;
+    for (_, key, val) in entries {
+        let kind = modern_state_kind(&val);
+        let raw = val
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or(if kind == ModernStateKind::Property {
+                "undefined"
+            } else {
+                ""
+            });
+        match kind {
+            ModernStateKind::Property => {
+                let rewritten = rewrite_react_state_code(raw, &kinds, true);
+                let mut init = convert_quotes(rewritten.trim()).trim().to_string();
+                if init.is_empty() {
+                    init = "undefined".to_string();
+                }
+                if init.starts_with('{') {
+                    init = format!("({init})");
+                }
+                declarations.push(format!(
+                    "const [{key}, {}] = useState(() => {init});",
+                    setter_name(&key)
+                ));
+                uses_use_state = true;
+            }
+            ModernStateKind::Getter => {
+                let rewritten = rewrite_react_state_code(raw, &kinds, true);
+                let converted = convert_quotes(rewritten.trim());
+                let mut s = converted.trim().to_string();
+                if let Some(rest) = s.strip_prefix("get ") {
+                    s = rest.trim_start().to_string();
+                } else if let Some(rest) = s.strip_prefix("get\t") {
+                    s = rest.trim_start().to_string();
+                }
+                if s.starts_with("function ") {
+                    declarations.push(s);
+                } else if s.starts_with('{') {
+                    declarations.push(format!("function {key}() {s}"));
+                } else {
+                    declarations.push(format!("function {s}"));
+                }
+            }
+            ModernStateKind::Method | ModernStateKind::Setter => {
+                let rewritten = rewrite_react_state_code(raw, &kinds, true);
+                let mut s = convert_quotes(rewritten.trim()).trim().to_string();
+                if kind == ModernStateKind::Setter
+                    && let Some(rest) = s
+                        .strip_prefix("set ")
+                        .or_else(|| s.strip_prefix("set\t"))
+                    && let Some(paren) = rest.find('(')
+                {
+                    let prop = rest[..paren].trim();
+                    s = format!("{}{}", setter_name(prop), &rest[paren..]);
+                }
+                if s.starts_with("function ") {
+                    declarations.push(s);
+                } else {
+                    declarations.push(format!("function {s}"));
+                }
+            }
+            ModernStateKind::Function => {
+                let rewritten = rewrite_react_state_code(raw, &kinds, true);
+                let converted = convert_quotes(rewritten.trim());
+                declarations.push(format!("const {key} = {converted};"));
+            }
+        }
+    }
+
+    let mut transformed = component.clone();
+    rewrite_react_component_value(&mut transformed, &kinds);
+    ModernState {
+        component: transformed,
+        declarations,
+        uses_use_state,
+    }
+}
+
+fn rewrite_react_component_value(
+    value: &mut Value,
+    kinds: &HashMap<String, ModernStateKind>,
+) {
+    match value {
+        Value::Object(map) => {
+            for (key, val) in map.iter_mut() {
+                if key == "state" || key == "properties" {
+                    continue;
+                }
+                if key == "code" || key == "deps" {
+                    if let Value::String(code) = val {
+                        *code = rewrite_react_state_code(code, kinds, false);
+                        continue;
+                    }
+                }
+                if key == "depsArray" {
+                    if let Value::Array(items) = val {
+                        for item in items {
+                            if let Value::String(code) = item {
+                                *code = rewrite_react_state_code(code, kinds, false);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                rewrite_react_component_value(val, kinds);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                rewrite_react_component_value(item, kinds);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || c == '$'
+}
+
+fn is_ident_part(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+fn skip_quoted(chars: &[char], start: usize) -> usize {
+    let quote = chars[start];
+    let mut i = start + 1;
+    while i < chars.len() {
+        if chars[i] == '\\' && i + 1 < chars.len() {
+            i += 2;
+            continue;
+        }
+        if chars[i] == quote {
+            return i + 1;
+        }
+        i += 1;
+    }
+    chars.len()
+}
+
+fn find_matching_brace(chars: &[char], start: usize) -> usize {
+    let mut depth = 1usize;
+    let mut i = start;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' {
+            i = skip_quoted(chars, i);
+            continue;
+        }
+        if c == '`' {
+            i = skip_template(chars, i);
+            continue;
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            i += 2;
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(chars.len());
+            continue;
+        }
+        if c == '{' {
+            depth += 1;
+        } else if c == '}' {
+            depth -= 1;
+            if depth == 0 {
+                return i;
+            }
+        }
+        i += 1;
+    }
+    chars.len()
+}
+
+fn skip_template(chars: &[char], start: usize) -> usize {
+    let mut i = start + 1;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && i + 1 < chars.len() {
+            i += 2;
+            continue;
+        }
+        if c == '`' {
+            return i + 1;
+        }
+        if c == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
+            let close = find_matching_brace(chars, i + 2);
+            if close >= chars.len() {
+                return chars.len();
+            }
+            i = close + 1;
+            continue;
+        }
+        i += 1;
+    }
+    chars.len()
+}
+
+fn parse_assignment_op(chars: &[char], p: usize) -> Option<(&'static str, usize)> {
+    if p >= chars.len() {
+        return None;
+    }
+    let c = chars[p];
+    if c == '=' {
+        if p + 1 < chars.len() && (chars[p + 1] == '=' || chars[p + 1] == '>') {
+            return None;
+        }
+        return Some(("", p + 1));
+    }
+    if p + 2 < chars.len() && chars[p + 2] == '=' {
+        match (c, chars[p + 1]) {
+            ('*', '*') => return Some(("**", p + 3)),
+            ('&', '&') => return Some(("&&", p + 3)),
+            ('|', '|') => return Some(("||", p + 3)),
+            ('?', '?') => return Some(("??", p + 3)),
+            _ => {}
+        }
+    }
+    if p + 1 < chars.len() && chars[p + 1] == '=' {
+        let op = match c {
+            '+' => "+",
+            '-' => "-",
+            '*' => "*",
+            '/' => "/",
+            '%' => "%",
+            '&' => "&",
+            '|' => "|",
+            '^' => "^",
+            _ => return None,
+        };
+        return Some((op, p + 2));
+    }
+    None
+}
+
+fn find_assignment_rhs_end(chars: &[char], start: usize) -> usize {
+    let mut i = start;
+    let mut paren = 0i32;
+    let mut bracket = 0i32;
+    let mut brace = 0i32;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' {
+            i = skip_quoted(chars, i);
+            continue;
+        }
+        if c == '`' {
+            i = skip_template(chars, i);
+            continue;
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            i += 2;
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(chars.len());
+            continue;
+        }
+        let at_top = paren == 0 && bracket == 0 && brace == 0;
+        match c {
+            '(' => {
+                paren += 1;
+                i += 1;
+            }
+            ')' => {
+                if at_top {
+                    break;
+                }
+                paren -= 1;
+                i += 1;
+            }
+            '[' => {
+                bracket += 1;
+                i += 1;
+            }
+            ']' => {
+                if at_top {
+                    break;
+                }
+                bracket -= 1;
+                i += 1;
+            }
+            '{' => {
+                brace += 1;
+                i += 1;
+            }
+            '}' => {
+                if at_top {
+                    break;
+                }
+                brace -= 1;
+                i += 1;
+            }
+            ';' | ',' if at_top => break,
+            _ => i += 1,
+        }
+    }
+    i
+}
+
+fn rewrite_react_state_code(
+    code: &str,
+    kinds: &HashMap<String, ModernStateKind>,
+    allow_this: bool,
+) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    rewrite_react_segment(&chars, kinds, allow_this)
+}
+
+fn rewrite_react_segment(
+    chars: &[char],
+    kinds: &HashMap<String, ModernStateKind>,
+    allow_this: bool,
+) -> String {
+    let mut out = String::new();
+    let len = chars.len();
+    let mut i = 0usize;
+    while i < len {
+        let c = chars[i];
+        if c == '\'' || c == '"' {
+            let end = skip_quoted(chars, i);
+            out.extend(&chars[i..end]);
+            i = end;
+            continue;
+        }
+        if c == '`' {
+            out.push('`');
+            i += 1;
+            while i < len {
+                let ch = chars[i];
+                if ch == '\\' && i + 1 < len {
+                    out.push(ch);
+                    out.push(chars[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                if ch == '`' {
+                    out.push(ch);
+                    i += 1;
+                    break;
+                }
+                if ch == '$' && i + 1 < len && chars[i + 1] == '{' {
+                    out.push('$');
+                    out.push('{');
+                    let expr_start = i + 2;
+                    let close = find_matching_brace(chars, expr_start);
+                    if close >= len {
+                        out.extend(&chars[expr_start..]);
+                        i = len;
+                        break;
+                    }
+                    let rewritten =
+                        rewrite_react_segment(&chars[expr_start..close], kinds, allow_this);
+                    out.push_str(&rewritten);
+                    out.push('}');
+                    i = close + 1;
+                    continue;
+                }
+                out.push(ch);
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < len && chars[i + 1] == '/' {
+            let start = i;
+            while i < len && chars[i] != '\n' {
+                i += 1;
+            }
+            out.extend(&chars[start..i]);
+            continue;
+        }
+        if c == '/' && i + 1 < len && chars[i + 1] == '*' {
+            let start = i;
+            i += 2;
+            while i + 1 < len && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(len);
+            out.extend(&chars[start..i]);
+            continue;
+        }
+        let prev_ok = i == 0 || (!is_ident_part(chars[i - 1]) && chars[i - 1] != '.');
+        if prev_ok && is_ident_start(c) {
+            let mut kw_end = i;
+            while kw_end < len && is_ident_part(chars[kw_end]) {
+                kw_end += 1;
+            }
+            let kw: String = chars[i..kw_end].iter().collect();
+            let is_state = kw == "state";
+            let is_this = allow_this && kw == "this";
+            if is_state || is_this {
+                let mut j = kw_end;
+                while j < len && chars[j].is_whitespace() {
+                    j += 1;
+                }
+                if j < len && chars[j] == '.' {
+                    j += 1;
+                    while j < len && chars[j].is_whitespace() {
+                        j += 1;
+                    }
+                    let prop_start = j;
+                    while j < len && is_ident_part(chars[j]) {
+                        j += 1;
+                    }
+                    if j > prop_start {
+                        let prop: String = chars[prop_start..j].iter().collect();
+                        if let Some(kind) = kinds.get(&prop) {
+                            let mut p = j;
+                            while p < len && chars[p].is_whitespace() {
+                                p += 1;
+                            }
+                            if let Some((base_op, after_op)) = parse_assignment_op(chars, p)
+                                && *kind != ModernStateKind::Getter
+                            {
+                                let mut rhs_start = after_op;
+                                while rhs_start < len && chars[rhs_start].is_whitespace() {
+                                    rhs_start += 1;
+                                }
+                                let rhs_end_raw = find_assignment_rhs_end(chars, rhs_start);
+                                let mut rhs_end = rhs_end_raw;
+                                while rhs_end > rhs_start && chars[rhs_end - 1].is_whitespace() {
+                                    rhs_end -= 1;
+                                }
+                                let rhs = rewrite_react_segment(
+                                    &chars[rhs_start..rhs_end],
+                                    kinds,
+                                    allow_this,
+                                );
+                                let setter = setter_name(&prop);
+                                if base_op.is_empty() {
+                                    out.push_str(&format!("{setter}({rhs})"));
+                                } else {
+                                    out.push_str(&format!(
+                                        "{setter}({prop} {base_op} {rhs})"
+                                    ));
+                                }
+                                i = rhs_end_raw;
+                                continue;
+                            }
+                            if *kind == ModernStateKind::Getter {
+                                out.push_str(&prop);
+                                out.push_str("()");
+                            } else {
+                                out.push_str(&prop);
+                            }
+                            i = j;
+                            continue;
+                        }
+                    }
+                }
+            }
+            out.extend(&chars[i..kw_end]);
+            i = kw_end;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
     out
 }
 

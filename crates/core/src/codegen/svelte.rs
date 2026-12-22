@@ -361,8 +361,86 @@ fn replace_getter_refs(code: &str, getters: &[String]) -> String {
     out
 }
 
+fn strip_state_refs(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let is_start = chars[i].is_ascii_alphabetic() || chars[i] == '_' || chars[i] == '$';
+        let prev_ok = i == 0
+            || (!(chars[i - 1].is_ascii_alphanumeric()
+                || chars[i - 1] == '_'
+                || chars[i - 1] == '$')
+                && chars[i - 1] != '.');
+        if is_start
+            && prev_ok
+            && chars[i..].starts_with(&['s', 't', 'a', 't', 'e'])
+            && (i + 5 >= chars.len()
+                || !(chars[i + 5].is_ascii_alphanumeric()
+                    || chars[i + 5] == '_'
+                    || chars[i + 5] == '$'))
+        {
+            let mut j = i + 5;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '.' {
+                j += 1;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                i = j;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 fn transform_code(code: &str, getters: &[String]) -> String {
     normalize_quotes(&replace_getter_refs(&strip_props(code), getters))
+}
+
+fn transform_code_modern(code: &str, getters: &[String]) -> String {
+    let transformed = replace_getter_refs(&strip_props(code), getters);
+    normalize_quotes(&strip_state_refs(&transformed))
+}
+
+fn transform_component_modern(value: &mut Value, getters: &[String]) {
+    match value {
+        Value::Object(map) => {
+            for (key, val) in map.iter_mut() {
+                if key == "properties" || key == "defaultProps" {
+                    continue;
+                }
+                if key == "code" || key == "deps" {
+                    if let Value::String(code) = val {
+                        *code = transform_code_modern(code, getters);
+                        continue;
+                    }
+                }
+                if key == "depsArray" {
+                    if let Value::Array(items) = val {
+                        for item in items {
+                            if let Value::String(code) = item {
+                                *code = transform_code_modern(code, getters);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                transform_component_modern(val, getters);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                transform_component_modern(item, getters);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn scan_props_code(code: &str, props: &mut Vec<String>) {
@@ -822,7 +900,8 @@ fn state_kind(val: &Value) -> &str {
     val.get("type").and_then(Value::as_str).unwrap_or("property")
 }
 
-pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
+pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
+    let modern = options.modern;
     let mut comp = component.clone();
     let mut styles: Vec<(String, Vec<(String, String)>)> = Vec::new();
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
@@ -843,26 +922,44 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
             scan_props(child, &mut props);
         }
     }
+    let getters: Vec<String> = comp
+        .get("state")
+        .and_then(Value::as_object)
+        .map(|s| {
+            s.iter()
+                .filter(|(_, v)| state_kind(v) == "getter")
+                .map(|(k, _)| k.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    {
+        let on_mount = hook_array(&comp, "onMount");
+        let on_update = hook_array(&comp, "onUpdate");
+        let on_unmount = hook_object(&comp, "onUnMount");
+        for hook in &on_mount {
+            if let Some(code) = hook.get("code").and_then(Value::as_str) {
+                scan_props_code(code, &mut props);
+            }
+        }
+        for hook in &on_update {
+            if let Some(code) = hook.get("code").and_then(Value::as_str) {
+                scan_props_code(code, &mut props);
+            }
+        }
+        if let Some(hook) = on_unmount
+            && let Some(code) = hook.get("code").and_then(Value::as_str)
+        {
+            scan_props_code(code, &mut props);
+        }
+    }
+    if modern {
+        transform_component_modern(&mut comp, &getters);
+    }
     let state = comp.get("state").and_then(Value::as_object);
     let has_state = state.is_some_and(|s| !s.is_empty());
     let on_mount = hook_array(&comp, "onMount");
     let on_update = hook_array(&comp, "onUpdate");
     let on_unmount = hook_object(&comp, "onUnMount");
-    for hook in &on_mount {
-        if let Some(code) = hook.get("code").and_then(Value::as_str) {
-            scan_props_code(code, &mut props);
-        }
-    }
-    for hook in &on_update {
-        if let Some(code) = hook.get("code").and_then(Value::as_str) {
-            scan_props_code(code, &mut props);
-        }
-    }
-    if let Some(hook) = on_unmount
-        && let Some(code) = hook.get("code").and_then(Value::as_str)
-    {
-        scan_props_code(code, &mut props);
-    }
     let has_update_without_deps = on_update.iter().any(|h| {
         h.get("depsArray")
             .and_then(Value::as_array)
@@ -871,14 +968,6 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
     });
     let has_hooks =
         !on_mount.is_empty() || !on_update.is_empty() || on_unmount.is_some();
-    let getters: Vec<String> = state
-        .map(|s| {
-            s.iter()
-                .filter(|(_, v)| state_kind(v) == "getter")
-                .map(|(k, _)| k.clone())
-                .collect()
-        })
-        .unwrap_or_default();
     let default_props = comp.get("defaultProps").and_then(Value::as_object);
 
     let mut out = String::new();
@@ -894,7 +983,7 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
         if has_update_without_deps {
             need_svelte_import = true;
         }
-        if has_state {
+        if has_state && !modern {
             out.push_str("  import onChange from \"on-change\";\n");
         }
         if need_svelte_import {
@@ -932,6 +1021,7 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
         if has_state && let Some(state) = state {
             let mut special_lines: Vec<String> = Vec::new();
             let mut property_lines: Vec<String> = Vec::new();
+            let property_prefix = if modern { "let " } else { "" };
             let mut entries: Vec<(u8, String, Value)> = Vec::new();
             for (key, val) in state {
                 let kind = state_kind(val);
@@ -962,7 +1052,10 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
                 } else if kind == "function" {
                     special_lines.push(format!("  const {key} = {};", normalize_quotes(code)));
                 } else {
-                    property_lines.push(format!("  {key} = {};", normalize_quotes(code)));
+                    property_lines.push(format!(
+                        "  {property_prefix}{key} = {};",
+                        normalize_quotes(code)
+                    ));
                 }
             }
             for line in special_lines {
