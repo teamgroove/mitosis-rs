@@ -502,7 +502,13 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
             let output_path = dest_root.join(target).join(&output_rel);
             // Byte-gleich zu `mitosis-rs -t <ziel> <datei>`: die CLI hängt beim
             // Schreiben nach stdout genau ein Newline an.
-            let content = format!("{code}\n");
+            // Byte-gleich zum Einzelaufruf in der jeweiligen Betriebsart:
+            // aufgeräumt = genau ein abschließendes Newline, kompatibel = das zusätzliche des Originals.
+            let content = if std::env::var_os("MITOSIS_COMPAT").is_some() {
+                format!("{code}\n")
+            } else {
+                format!("{}\n", code.trim_end_matches('\n'))
+            };
 
             if args.dry_run {
                 println!("{}", output_path.display());

@@ -47,7 +47,7 @@ def original(path: pathlib.Path, target: str) -> str:
 
 def ours(path: pathlib.Path, target: str) -> str:
     out = subprocess.run(
-        [str(BIN), "-t", target, str(path)], capture_output=True, text=True
+        [str(BIN), "--compat", "-t", target, str(path)], capture_output=True, text=True
     )
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip()[:200] or "mitosis-rs fehlgeschlagen")

@@ -593,6 +593,17 @@ fn usage() -> String {
     )
 }
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Kompatibilitätsmodus: bildet die Original-CLI byte-genau nach, einschließlich
+/// ihrer Eigenheiten (zusätzliches Newline, Exit 1 bei Aufruffehlern).
+/// Ohne diesen Schalter gilt das aufgeräumte Verhalten.
+static COMPAT: AtomicBool = AtomicBool::new(false);
+
+fn compat_mode() -> bool {
+    COMPAT.load(Ordering::Relaxed)
+}
+
 struct Options {
     emit_ir: bool,
     target: Option<String>,
@@ -605,9 +616,9 @@ struct Options {
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("{msg}");
-    // Das Original benutzt für Aufruffehler ebenfalls 1, nicht die bei CLI-Tools übliche 2.
-    // Ein byte-genauer Ersatz muss auch die Fehlerfälle gleich beantworten.
-    std::process::exit(1);
+    // Unix-Konvention: 2 = Aufruffehler, 1 = Verarbeitungsfehler.
+    // Das Original nimmt für beides 1; im Kompatibilitätsmodus bilden wir das nach.
+    std::process::exit(if compat_mode() { 1 } else { 2 });
 }
 
 fn parse_args(args: &[String]) -> Options {
@@ -621,6 +632,11 @@ fn parse_args(args: &[String]) -> Options {
         version: false,
     };
 
+    // Vorab prüfen, damit usage_error() schon im richtigen Modus antwortet.
+    if args.iter().any(|a| a == "--compat") {
+        COMPAT.store(true, Ordering::Relaxed);
+    }
+
     let mut i = 0;
     let mut positional_only = false;
     while i < args.len() {
@@ -631,6 +647,7 @@ fn parse_args(args: &[String]) -> Options {
             continue;
         }
         match a {
+            "--compat" => {}
             "--" => positional_only = true,
             "-h" | "--help" => opts.help = true,
             "--version" | "-V" => opts.version = true,
@@ -847,7 +864,14 @@ pub fn run() {
                         // an (ihr `print`), zusätzlich zum Newline des Generators. Ein byte-genauer
                         // Ersatz muss das nachbilden — sonst weicht jeder einzelne Vergleich ab
                         // (gemessen: 74 von 75 Gate-Fällen scheiterten an genau einem Byte).
-                        Ok(code) => println!("{code}"),
+                        Ok(code) if compat_mode() => {
+                            // Original hängt beim Schreiben nach stdout genau ein Newline an.
+                            println!("{code}")
+                        }
+                        Ok(code) => {
+                            // Aufgeräumt: genau ein abschließendes Newline, keine Leerzeile.
+                            println!("{}", code.trim_end_matches('\n'))
+                        }
                         Err(e) => {
                             eprintln!("{e}");
                             std::process::exit(1);

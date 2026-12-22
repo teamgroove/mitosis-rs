@@ -45,7 +45,7 @@ def main() -> int:
     print("IR:")
     for c in components:
         golden = json.loads((GOLD / f"{c}.ir.json").read_text())
-        out = subprocess.run([BIN, "--emit-ir", COMP / f"{c}.lite.tsx"],
+        out = subprocess.run([BIN, "--compat", "--emit-ir", COMP / f"{c}.lite.tsx"],
                              capture_output=True, text=True)
         try:
             mine = json.loads(out.stdout)
@@ -71,7 +71,7 @@ def main() -> int:
             if not p.exists():
                 print(f"  {c:12} kein Golden")
                 continue
-            out = subprocess.run([BIN, "-t", t, COMP / f"{c}.lite.tsx"],
+            out = subprocess.run([BIN, "--compat", "-t", t, COMP / f"{c}.lite.tsx"],
                                  capture_output=True, text=True)
             if out.returncode != 0:
                 print(f"  {c:12} FEHLER: {out.stderr.strip()[:60]}")

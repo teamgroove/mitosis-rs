@@ -416,7 +416,10 @@ fn render_children(children: &[Value], indent: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for (idx, child) in children.iter().enumerate() {
         lines.extend(render_node(child, indent));
-        if node_name(child) == "Show" && idx + 1 < children.len() {
+        // Das Original trennt einen Show-Block mit einer Leerzeile vom nächsten Block.
+        // Zwischen beiden kann ein reiner Textknoten (Whitespace) stehen — deshalb wird
+        // nicht `idx + 1` geprüft, sondern ob überhaupt noch ein echter Block folgt.
+        if node_name(child) == "Show" && children[idx + 1..].iter().any(|c| !is_text_node(c)) {
             lines.push(String::new());
         }
     }
@@ -841,6 +844,10 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
         }
         let prev_child = &children[idx - 1];
         let next_child = &children[idx];
+        // Das Original setzt nach einem Show-Block eine Leerzeile zum nächsten Block.
+        if node_name(prev_child) == "Show" {
+            combined.push(String::new());
+        }
         let tight = !node_is_block_like(prev_child)
             && !node_is_block_like(next_child)
             && !node_trailing_ws(prev_child)

@@ -12,4 +12,4 @@ KOMPONENTE="$1"
 ZIEL="$2"
 
 cd "$ROOT"
-exec ./target/debug/mitosis-rs -t "$ZIEL" "testdata/components/${KOMPONENTE}.lite.tsx"
+exec ./target/debug/mitosis-rs --compat -t "$ZIEL" "testdata/components/${KOMPONENTE}.lite.tsx"

@@ -49,12 +49,12 @@ fn help_exits_zero_and_shows_usage() {
 }
 
 #[test]
-fn missing_target_value_exits_1() {
+fn missing_target_value_exits_2() {
     for flag in ["-t", "--to"] {
         let output = Command::new(bin()).arg(flag).output().expect("starten");
         assert_eq!(
             output.status.code(),
-            Some(1),
+            Some(2),
             "flag {flag}: status {:?}",
             output.status
         );
@@ -63,23 +63,23 @@ fn missing_target_value_exits_1() {
 }
 
 #[test]
-fn unknown_option_exits_1() {
+fn unknown_option_exits_2() {
     let output = Command::new(bin())
         .arg("--gibt-es-nicht")
         .output()
         .expect("starten");
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unbekannte Option"));
 }
 
 #[test]
-fn unknown_target_exits_1() {
+fn unknown_target_exits_2() {
     let output = Command::new(bin())
         .args(["-t", "angular"])
         .output()
         .expect("starten");
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unbekanntes Ziel"));
 }
@@ -121,6 +121,16 @@ fn version_exits_zero() {
 fn unreadable_file_exits_1() {
     let output = Command::new(bin())
         .arg("/tmp/definitiv-nicht-vorhanden-xyz.lite.tsx")
+        .output()
+        .expect("starten");
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn compat_mode_keeps_original_exit_code() {
+    // Das Original beantwortet Aufruffehler mit 1; --compat bildet das nach.
+    let output = Command::new(bin())
+        .args(["--compat", "--gibt-es-nicht"])
         .output()
         .expect("starten");
     assert_eq!(output.status.code(), Some(1));
