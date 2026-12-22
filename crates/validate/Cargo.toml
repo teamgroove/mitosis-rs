@@ -1,0 +1,18 @@
+[package]
+name = "mitosis-rs-validate"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "mitosis_rs_validate"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mitosis-rs-validate"
+path = "src/main.rs"
+
+[dependencies]
+mitosis-rs-core = { path = "../core" }
+oxc_allocator = "0.164.0"
+oxc_parser = "0.164.0"
+oxc_span = "0.164.0"

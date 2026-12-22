@@ -441,6 +441,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mitosis-rs-validate"
+version = "0.1.0"
+dependencies = [
+ "mitosis-rs-core",
+ "oxc_allocator",
+ "oxc_parser",
+ "oxc_span",
+]
+
+[[package]]
 name = "nonmax"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
