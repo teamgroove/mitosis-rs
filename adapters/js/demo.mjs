@@ -12,4 +12,6 @@ const source = readFileSync(resolve(root, rel), 'utf8');
 
 const code = compiler.compile(source, rel, 'react');
 // Wie `println!` der CLI: nach dem Generator-Text genau ein Newline.
-process.stdout.write(code + '\n');
+// Roh ausgeben: die Component liefert den Code so, wie der Generator ihn erzeugt.
+// Kein zusätzliches Newline — sonst vergleicht das Demo seine eigene Politur mit.
+process.stdout.write(code);
