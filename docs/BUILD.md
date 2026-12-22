@@ -1,5 +1,77 @@
 # Build & Paketierung
 
+## Projekt-Build
+
+`mitosis-rs build` übersetzt ein ganzes Projekt mit mehreren Komponenten und
+Zielen in einem Aufruf:
+
+```bash
+mitosis-rs build                              # Konfiguration aus dem Arbeitsverzeichnis
+mitosis-rs build --config x.json              # explizite Konfigurationsdatei
+mitosis-rs build --out-dir dist --targets react,svelte
+mitosis-rs build --dry-run                    # nur ausgeben, was geschrieben würde
+```
+
+### Konfiguration: `mitosis.config.json`
+
+Das Original liest `mitosis.config.js`. Ein Rust-Binary kann JavaScript nicht
+ausführen; deshalb gibt es die JSON-Variante mit denselben Feldern:
+
+```json
+{
+  "files": "src/**/*.lite.tsx",
+  "targets": ["react", "svelte"],
+  "dest": "dist",
+  "exclude": ["**/*.test.lite.tsx"],
+  "options": {
+    "react": { "typescript": false },
+    "svelte": { "typescript": false }
+  }
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `files` | Glob relativ zum Arbeitsverzeichnis (String oder Liste); Default `**/*.lite.tsx` |
+| `targets` | Ziele, z. B. `["react", "svelte"]` (unterstützt: `react`, `svelte`, `vue`, `html`, `solid`) |
+| `dest` | Ausgabeverzeichnis; Default `dist`, per `--out-dir` überschreibbar |
+| `exclude` | optionale Ausschluss-Globs (String oder Liste) |
+| `options` | optional; `options.<ziel>.typescript: true` erzeugt bei `react`/`solid` `.tsx` statt `.jsx` |
+
+Gibt es nur eine `mitosis.config.js` (oder `.ts`/`.mjs`/`.cjs`) und keine
+`.json`, bricht `build` mit einer Fehlermeldung ab und verweist auf
+`mitosis.config.json` — es werden keine Defaults geraten.
+
+### Ausgabelayout
+
+Wie beim Original gemessen:
+
+```text
+<dest>/<ziel>/<relativer-quellpfad-mit-zielendung>
+```
+
+Beispiel für `src/nested/badge.lite.tsx` mit Zielen `react` und `svelte`:
+
+```text
+dist/react/src/nested/badge.jsx
+dist/svelte/src/nested/badge.svelte
+```
+
+Unterordner bleiben erhalten. Endungen pro Ziel: `react`/`solid` → `.jsx`
+(mit `typescript: true` `.tsx`), `svelte` → `.svelte`, `vue` → `.vue`,
+`html` → `.html`.
+
+`--targets` überschreibt die Ziele aus der Konfiguration,
+`--exclude-targets` entfernt Ziele. `--dry-run` schreibt nichts und gibt nur
+die geplanten Ausgabepfade aus. Exit-Code 0 nur, wenn alles übersetzt wurde;
+sonst 1 mit einer Liste der fehlgeschlagenen Dateien.
+
+### Bekannte Grenze
+
+Das Original transpiliert zusätzlich Nicht-Mitosis-JS/TS-Dateien (`.js`, `.ts`
+usw.) mit esbuild. Das kann `mitosis-rs` nicht (kein JS-Bundler in Rust). Solche
+Dateien werden übersprungen und am Ende als Warnung aufgelistet.
+
 ## Voraussetzungen
 
 - Rust-Toolchain mit `cargo` und `rustup`
