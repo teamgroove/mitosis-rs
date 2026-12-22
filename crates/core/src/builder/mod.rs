@@ -210,44 +210,73 @@ impl<'s> Ctx<'s> {
             };
 
             if callee_name == "useState" {
-                let BindingPattern::ArrayPattern(pattern) = &d.id else {
-                    continue;
-                };
-                let Some(first) = pattern.elements.first() else {
-                    continue;
-                };
-                let Some(BindingPattern::BindingIdentifier(state_id)) =
-                    binding_pattern_of_element(first)
-                else {
-                    continue;
-                };
-                let state_name = state_id.name.to_string();
-                let field = format!("state.{state_name}");
-                if let Some(second) = pattern.elements.get(1)
-                    && let Some(BindingPattern::BindingIdentifier(set_id)) =
-                        binding_pattern_of_element(second)
-                {
-                    self.setters
-                        .insert(set_id.name.to_string(), state_name.clone());
+                match &d.id {
+                    BindingPattern::ArrayPattern(pattern) => {
+                        let Some(first) = pattern.elements.first() else {
+                            return Err(self.fail(
+                                "state",
+                                "useState-Destrukturierung ohne Zustandsvariable wird nicht unterstützt",
+                            ));
+                        };
+                        let Some(BindingPattern::BindingIdentifier(state_id)) =
+                            binding_pattern_of_element(first)
+                        else {
+                            return Err(self.fail(
+                                "state",
+                                "nicht abbildbares useState-Destrukturierungsziel wird nicht unterstützt",
+                            ));
+                        };
+                        let state_name = state_id.name.to_string();
+                        let field = format!("state.{state_name}");
+                        if let Some(second) = pattern.elements.get(1)
+                            && let Some(BindingPattern::BindingIdentifier(set_id)) =
+                                binding_pattern_of_element(second)
+                        {
+                            self.setters
+                                .insert(set_id.name.to_string(), state_name.clone());
+                        }
+                        let init_expr = call
+                            .arguments
+                            .first()
+                            .and_then(|a| a.as_expression())
+                            .ok_or_else(|| {
+                                self.fail(&field, "useState ohne Initialwert wird nicht unterstützt")
+                            })?;
+                        let code = self.print_expr(init_expr)?;
+                        self.state.insert(state_name.clone(), code.clone());
+                        self.state_json.insert(
+                            state_name,
+                            StateProperty {
+                                code,
+                                property_type: "normal".to_string(),
+                                r#type: "property".to_string(),
+                                extra: Map::new(),
+                            },
+                        );
+                    }
+                    BindingPattern::BindingIdentifier(_) => {
+                        let init_expr = call
+                            .arguments
+                            .first()
+                            .and_then(|a| a.as_expression())
+                            .ok_or_else(|| {
+                                self.fail("state", "useState ohne Initialwert wird nicht unterstützt")
+                            })?;
+                        let Expression::ObjectExpression(obj) = unwrap_paren(init_expr) else {
+                            return Err(self.fail(
+                                "state",
+                                "useState mit Objekt-Bindung erwartet ein Objekt-Argument",
+                            ));
+                        };
+                        self.collect_object_state(obj, "useState")?;
+                    }
+                    _ => {
+                        return Err(self.fail(
+                            "state",
+                            "nicht abbildbares useState-Bindungsmuster wird nicht unterstützt",
+                        ));
+                    }
                 }
-                let init_expr = call
-                    .arguments
-                    .first()
-                    .and_then(|a| a.as_expression())
-                    .ok_or_else(|| {
-                        self.fail(&field, "useState ohne Initialwert wird nicht unterstützt")
-                    })?;
-                let code = self.print_expr(init_expr)?;
-                self.state.insert(state_name.clone(), code.clone());
-                self.state_json.insert(
-                    state_name,
-                    StateProperty {
-                        code,
-                        property_type: "normal".to_string(),
-                        r#type: "property".to_string(),
-                        extra: Map::new(),
-                    },
-                );
             } else if callee_name == "useStore" {
                 let Some(Expression::ObjectExpression(obj)) = call
                     .arguments
@@ -260,62 +289,73 @@ impl<'s> Ctx<'s> {
                         "useStore ohne Objekt-Argument wird nicht unterstützt",
                     ));
                 };
-                for prop in &obj.properties {
-                    match prop {
-                        ObjectPropertyKind::ObjectProperty(p) => {
-                            if matches!(p.key, PropertyKey::PrivateIdentifier(_)) {
-                                let key = self.print_property_key(&p.key)?;
-                                return Err(self.fail(
-                                    format!("state.{key}"),
-                                    "private Schlüssel im useStore-Objekt werden nicht unterstützt",
-                                ));
-                            }
-                            let key = self.print_property_key(&p.key)?;
-                            let code = self.print_expr(&p.value)?;
-                            self.state.insert(key.clone(), code.clone());
-                            self.state_json.insert(
-                                key,
-                                StateProperty {
-                                    code,
-                                    property_type: "normal".to_string(),
-                                    r#type: "property".to_string(),
-                                    extra: Map::new(),
-                                },
-                            );
-                        }
-                        ObjectPropertyKind::MethodProperty(m) => {
-                            let key = self.print_property_key(&m.key)?;
-                            if m.kind == ObjectMethodKind::Method && m.value.generator {
-                                return Err(self.fail(
-                                    format!("state.{key}"),
-                                    "Generator-Methoden im useStore-Objekt werden nicht unterstützt",
-                                ));
-                            }
-                            let raw = self.src(m.span)?.trim().to_string();
-                            let code = raw.replace("this.", "state.");
-                            self.state.insert(key.clone(), code.clone());
-                            let r#type = match m.kind {
-                                ObjectMethodKind::Get => "getter",
-                                ObjectMethodKind::Set => "setter",
-                                ObjectMethodKind::Method => "method",
-                            };
-                            self.state_json.insert(
-                                key,
-                                StateProperty {
-                                    code,
-                                    property_type: r#type.to_string(),
-                                    r#type: r#type.to_string(),
-                                    extra: Map::new(),
-                                },
-                            );
-                        }
-                        ObjectPropertyKind::SpreadProperty(_) => {
-                            return Err(self.fail(
-                                "state",
-                                "Spread-Eigenschaften im useStore-Objekt werden nicht unterstützt",
-                            ));
-                        }
+                self.collect_object_state(obj, "useStore")?;
+            }
+        }
+        Ok(())
+    }
+
+    fn collect_object_state(
+        &mut self,
+        obj: &ObjectExpression,
+        hook: &str,
+    ) -> Result<(), String> {
+        for prop in &obj.properties {
+            match prop {
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    if matches!(p.key, PropertyKey::PrivateIdentifier(_)) {
+                        let key = self.print_property_key(&p.key)?;
+                        return Err(self.fail(
+                            format!("state.{key}"),
+                            format!("private Schlüssel im {hook}-Objekt werden nicht unterstützt"),
+                        ));
                     }
+                    let key = self.print_property_key(&p.key)?;
+                    let code = self.print_expr(&p.value)?;
+                    self.state.insert(key.clone(), code.clone());
+                    self.state_json.insert(
+                        key,
+                        StateProperty {
+                            code,
+                            property_type: "normal".to_string(),
+                            r#type: "property".to_string(),
+                            extra: Map::new(),
+                        },
+                    );
+                }
+                ObjectPropertyKind::MethodProperty(m) => {
+                    let key = self.print_property_key(&m.key)?;
+                    if m.kind == ObjectMethodKind::Method && m.value.generator {
+                        return Err(self.fail(
+                            format!("state.{key}"),
+                            format!(
+                                "Generator-Methoden im {hook}-Objekt werden nicht unterstützt"
+                            ),
+                        ));
+                    }
+                    let raw = self.src(m.span)?.trim().to_string();
+                    let code = raw.replace("this.", "state.");
+                    self.state.insert(key.clone(), code.clone());
+                    let r#type = match m.kind {
+                        ObjectMethodKind::Get => "getter",
+                        ObjectMethodKind::Set => "setter",
+                        ObjectMethodKind::Method => "method",
+                    };
+                    self.state_json.insert(
+                        key,
+                        StateProperty {
+                            code,
+                            property_type: r#type.to_string(),
+                            r#type: r#type.to_string(),
+                            extra: Map::new(),
+                        },
+                    );
+                }
+                ObjectPropertyKind::SpreadProperty(_) => {
+                    return Err(self.fail(
+                        "state",
+                        format!("Spread-Eigenschaften im {hook}-Objekt werden nicht unterstützt"),
+                    ));
                 }
             }
         }
