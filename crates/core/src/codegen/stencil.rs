@@ -218,7 +218,7 @@ fn state_map(component: &Value) -> Option<&Map<String, Value>> {
     component.get("state").and_then(Value::as_object)
 }
 
-fn transform_code(code: &str, event_props: &[String]) -> String {
+fn transform_code(code: &str, event_props: &[String], contexts: &[String]) -> String {
     let mut out = normalize_quotes(code);
     for prop in event_props {
         let from = format!("props.{prop}");
@@ -227,6 +227,11 @@ fn transform_code(code: &str, event_props: &[String]) -> String {
     }
     out = out.replace("state.", "this.");
     out = out.replace("props.", "this.");
+    for key in contexts {
+        let from = format!("{key}.");
+        let to = format!("this.{key}.");
+        out = out.replace(&from, &to);
+    }
     out
 }
 
@@ -259,13 +264,28 @@ fn format_block(code: &str, base: usize) -> Vec<String> {
     lines
 }
 
-fn render_placeholder_node(node: &Value, indent: usize) -> String {
-    let prec = " ".repeat(indent);
-    let name = node_name(node);
-    let mut attrs = String::new();
+fn is_void(name: &str) -> bool {
+    matches!(
+        name,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
+            | "param" | "source" | "track" | "wbr"
+    )
+}
+
+fn text_like(node: &Value) -> bool {
+    binding_code(node, "_text").is_some()
+        || properties(node)
+            .and_then(|p| p.get("_text"))
+            .and_then(Value::as_str)
+            .is_some()
+}
+
+fn render_attrs(node: &Value, event_props: &[String], contexts: &[String]) -> Vec<String> {
+    let mut normal: Vec<String> = Vec::new();
+    let mut events: Vec<String> = Vec::new();
     if let Some(props) = properties(node) {
         for (key, value) in props {
-            if key == "_text" || key == "css" {
+            if key == "_text" || key == "css" || key.starts_with('$') {
                 continue;
             }
             let key = if key == "className" { "class" } else { key };
@@ -273,10 +293,218 @@ fn render_placeholder_node(node: &Value, indent: usize) -> String {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
-            attrs.push_str(&format!(" {key}=\"{s}\""));
+            normal.push(format!("{key}=\"{s}\""));
         }
     }
-    format!("{prec}<{name}{attrs}></{name}>")
+    if let Some(b) = bindings(node) {
+        for (key, val) in b {
+            if key == "_text" || key == "when" || key == "each" || key == "is" || key == "css" {
+                continue;
+            }
+            if val.get("type").and_then(Value::as_str) == Some("spread") {
+                continue;
+            }
+            let code = val.get("code").and_then(Value::as_str).unwrap_or("");
+            if code.is_empty() {
+                continue;
+            }
+            let transformed = transform_code(code, event_props, contexts);
+            if is_event_prop(key) {
+                let args: Vec<String> = val
+                    .get("arguments")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                    .unwrap_or_default();
+                let mut body = transformed.clone();
+                let trimmed = body.trim();
+                if trimmed.starts_with("this.") {
+                    if let Some(eq) = trimmed.find(" = ") {
+                        if !trimmed[eq + 3..].starts_with('=') {
+                            body = format!("({trimmed})");
+                        }
+                    } else if trimmed.contains(" += ") || trimmed.contains(" -= ") {
+                        body = format!("({trimmed})");
+                    }
+                }
+                let use_key = if key == "className" { "class" } else { key };
+                let arg_list = if args.is_empty() {
+                    "()".to_string()
+                } else {
+                    format!("({})", args.join(", "))
+                };
+                events.push(format!("{use_key}={{{arg_list} => {body}}}"));
+            } else {
+                let key = if key == "className" { "class" } else { key };
+                normal.push(format!("{key}={{{transformed}}}"));
+            }
+        }
+    }
+    normal.extend(events);
+    normal
+}
+
+fn render_open_tag(name: &str, attrs: &[String], indent: usize, void: bool) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let attr_join = if attrs.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", attrs.join(" "))
+    };
+    if void {
+        let one = format!("{prec}<{name}{attr_join} />");
+        if one.len() <= 80 {
+            return vec![one];
+        }
+        let mut lines = vec![format!("{prec}<{name}")];
+        for attr in attrs {
+            lines.push(format!("{prec}  {attr}"));
+        }
+        lines.push(format!("{prec}/>"));
+        return lines;
+    }
+    let open = format!("{prec}<{name}{attr_join}>");
+    if open.len() <= 80 {
+        return vec![open];
+    }
+    let mut lines = vec![format!("{prec}<{name}")];
+    for attr in attrs {
+        lines.push(format!("{prec}  {attr}"));
+    }
+    lines.push(format!("{prec}>"));
+    lines
+}
+
+fn render_text_token(node: &Value, event_props: &[String], contexts: &[String]) -> Option<(String, bool)> {
+    if let Some(code) = binding_code(node, "_text") {
+        if code.trim() == "props.children" {
+            return None;
+        }
+        let transformed = transform_code(code, event_props, contexts);
+        return Some((format!("{{{transformed}}}"), true));
+    }
+    if let Some(text) = properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+    {
+        return Some((text.trim().to_string(), false));
+    }
+    None
+}
+
+fn render_slot(node: &Value, event_props: &[String], contexts: &[String], indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let name_attr = properties(node)
+        .and_then(|p| p.get("name"))
+        .and_then(Value::as_str)
+        .map(|n| format!(" name=\"{n}\""))
+        .unwrap_or_default();
+    let children = node_children(node);
+    if children.is_empty() {
+        return vec![format!("{prec}<slot{name_attr}></slot>")];
+    }
+    let mut lines = vec![format!("{prec}<slot{name_attr}>")];
+    for child in children {
+        lines.extend(render_node(child, event_props, contexts, indent + 2));
+    }
+    lines.push(format!("{prec}</slot>"));
+    lines
+}
+
+fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let name = node_name(node);
+    if let Some(code) = binding_code(node, "_text") {
+        if code.trim() == "props.children" {
+            return vec![format!("{prec}<slot></slot>")];
+        }
+        if let Some((token, _)) = render_text_token(node, event_props, contexts) {
+            return vec![format!("{prec}{token}")];
+        }
+    }
+    if properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+        .is_some()
+    {
+        if let Some((token, _)) = render_text_token(node, event_props, contexts) {
+            return vec![format!("{prec}{token}")];
+        }
+    }
+    if name == "Slot" {
+        return render_slot(node, event_props, contexts, indent);
+    }
+    if name == "Show" || name == "For" {
+        return Vec::new();
+    }
+    let attrs = render_attrs(node, event_props, contexts);
+    let children = node_children(node);
+    if is_void(name) {
+        return render_open_tag(name, &attrs, indent, true);
+    }
+    if children.is_empty() {
+        let mut lines = render_open_tag(name, &attrs, indent, false);
+        if lines.len() == 1 {
+            lines[0].push_str(&format!("</{name}>"));
+            return lines;
+        }
+        lines.push(format!("{prec}</{name}>"));
+        return lines;
+    }
+    // Single plain text/expression child may stay inline.
+    let non_text = children.iter().filter(|c| !text_like(c) && !is_props_children(c)).count();
+    if children.len() == 1 && non_text == 0 && !is_props_children(&children[0]) {
+        if let Some((token, _)) = render_text_token(&children[0], event_props, contexts) {
+            let attr_join = if attrs.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", attrs.join(" "))
+            };
+            let one = format!("{prec}<{name}{attr_join}>{token}</{name}>");
+            if one.len() <= 80 {
+                return vec![one];
+            }
+            let mut lines = render_open_tag(name, &attrs, indent, false);
+            lines.push(format!("{prec}  {token}"));
+            lines.push(format!("{prec}</{name}>"));
+            return lines;
+        }
+    }
+    let mut lines = render_open_tag(name, &attrs, indent, false);
+    let mut current = String::new();
+    let mut last_expr = false;
+    let flush = |current: &mut String, last_expr: &mut bool, lines: &mut Vec<String>| {
+        if !current.is_empty() {
+            lines.push(format!("{prec}  {}", current.trim()));
+            current.clear();
+            *last_expr = false;
+        }
+    };
+    for child in children {
+        if is_props_children(child) {
+            flush(&mut current, &mut last_expr, &mut lines);
+            lines.push(format!("{prec}  <slot></slot>"));
+            continue;
+        }
+        if text_like(child) {
+            if let Some((token, is_expr)) = render_text_token(child, event_props, contexts) {
+                if is_expr && last_expr {
+                    flush(&mut current, &mut last_expr, &mut lines);
+                }
+                current.push_str(&token);
+                last_expr = is_expr;
+            }
+            continue;
+        }
+        flush(&mut current, &mut last_expr, &mut lines);
+        lines.extend(render_node(child, event_props, contexts, indent + 2));
+    }
+    flush(&mut current, &mut last_expr, &mut lines);
+    lines.push(format!("{prec}</{name}>"));
+    lines
+}
+
+fn is_props_children(node: &Value) -> bool {
+    binding_code(node, "_text").is_some_and(|c| c.trim() == "props.children")
 }
 
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> Result<String, String> {
@@ -286,6 +514,12 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         .unwrap_or("Component");
     let props = collect_props(component);
     let event_props: Vec<String> = props.iter().filter(|p| is_event_prop(p)).cloned().collect();
+    let contexts: Vec<String> = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object)
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
     let default_props = component.get("defaultProps").and_then(Value::as_object);
     let mut prop_lines = Vec::new();
     for prop in &props {
@@ -298,7 +532,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         {
             prop_lines.push(format!(
                 "  @Prop() {prop}: any = {};",
-                transform_code(code, &event_props)
+                transform_code(code, &event_props, &contexts)
             ));
         } else {
             prop_lines.push(format!("  @Prop() {prop}: any;"));
@@ -311,12 +545,12 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
             let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
             let code = val.get("code").and_then(Value::as_str).unwrap_or("");
             if kind == "getter" || kind == "method" {
-                let transformed = transform_code(code, &event_props);
+                let transformed = transform_code(code, &event_props, &contexts);
                 member_lines.extend(format_block(&transformed, 2));
             } else {
                 state_lines.push(format!(
                     "  @State() {key} = {};",
-                    transform_code(code, &event_props)
+                    transform_code(code, &event_props, &contexts)
                 ));
             }
         }
@@ -381,9 +615,17 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     if let Some(child) = children.first() {
-        out.push_str("    return (\n");
-        out.push_str(&render_placeholder_node(child, 6));
-        out.push_str("\n    );\n");
+        let lines = render_node(child, &event_props, &contexts, 6);
+        if lines.len() == 1 {
+            out.push_str(&format!("    return {};\n", lines[0].trim()));
+        } else {
+            out.push_str("    return (\n");
+            for line in lines {
+                out.push_str(&line);
+                out.push('\n');
+            }
+            out.push_str("    );\n");
+        }
     } else {
         out.push_str("    return null;\n");
     }
