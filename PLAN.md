@@ -124,8 +124,8 @@ diff <(target/debug/mitosis-rs --emit-ir x.lite.tsx) testdata/golden/x.json
 
 ## 7. Offene Entscheidungen (René)
 
-- **Repo**: eigenständig (`teamgroove/mitosis-rs`) oder als Ergänzung neben dem
-  Fork `teamgroove/mitosis`?
+- **Repo**: ✅ entschieden — `git@gitlab.com:rsx-gitlab/mitosis-rs.git`, privat.
+  Alle Lanes pushen dorthin (`git remote: gitlab`).
 - **Lizenz**: MIT wie Mitosis, oder eigene?
 - **Umfang**: die 5 Zielsprachen, die der JS-Build konnte, oder alle ~20 Targets
   von Mitosis (`angular`, `lit`, `qwik`, `stencil`, `marko`, `taro`, `swift` …)?
