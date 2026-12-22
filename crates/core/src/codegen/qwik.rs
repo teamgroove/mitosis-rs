@@ -262,6 +262,74 @@ fn is_text_like(node: &Value) -> bool {
     binding_code(node, "_text").is_some_and(|c| !c.is_empty() && c != "props.children")
 }
 
+fn render_branch(node: &Value, ctx: &Ctx, indent: usize) -> String {
+    let prec = " ".repeat(indent);
+    if let Some(text) = properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+        && !text.is_empty()
+    {
+        return format!("<>{}</>", collapse_ws(text).trim());
+    }
+    if let Some(code) = binding_code(node, "_text")
+        && !code.is_empty()
+    {
+        if code == "props.children" {
+            return "<Slot></Slot>".to_string();
+        }
+        return format!("{{{}}}", transform_expr(code, ctx));
+    }
+    let lines = render_node(node, ctx, indent);
+    if lines.len() == 1 {
+        lines[0].trim().to_string()
+    } else {
+        let mut out = String::new();
+        for (i, line) in lines.iter().enumerate() {
+            if i == 0 {
+                out.push_str(line.trim_start());
+            } else {
+                out.push('\n');
+                out.push_str(line);
+            }
+        }
+        let _ = prec;
+        out
+    }
+}
+
+fn render_show(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let when = transform_expr(binding_code(node, "when").unwrap_or(""), ctx);
+    let children = node_children(node);
+    let true_branch = if children.len() == 1 {
+        render_branch(&children[0], ctx, indent + 2)
+    } else if children.is_empty() {
+        "null".to_string()
+    } else {
+        let mut inner = String::from("<>");
+        for child in children {
+            inner.push_str(&render_branch(child, ctx, indent + 2));
+        }
+        inner.push_str("</>");
+        inner
+    };
+    let false_branch = if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
+        render_branch(alt, ctx, indent + 2)
+    } else {
+        "null".to_string()
+    };
+    let expr = format!("{{{when} ? {true_branch} : {false_branch}}}");
+    expr.lines()
+        .map(|l| {
+            if l.starts_with(&prec) {
+                l.to_string()
+            } else {
+                format!("{prec}{l}")
+            }
+        })
+        .collect()
+}
+
 fn render_children_inline(children: &[Value], ctx: &Ctx) -> String {
     let mut out = String::new();
     let mut prev_expr = false;
@@ -376,8 +444,11 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         return lines;
     }
 
-    if name == "Show" || name == "For" {
-        return vec![format!("{prec}<!-- {name} -->")];
+    if name == "Show" {
+        return render_show(node, ctx, indent);
+    }
+    if name == "For" {
+        return vec![format!("{prec}<!-- For -->")];
     }
 
     let attrs = attr_value(node, ctx);
@@ -398,6 +469,22 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
             return vec![format!("{}{}</{name}>", open[0], "")];
         }
         let mut lines = open;
+        lines.push(format!("{prec}</{name}>"));
+        return lines;
+    }
+
+    if children.len() == 1 && matches!(node_name(&children[0]), "Show" | "For") {
+        let child_lines = render_node(&children[0], ctx, indent);
+        let open_inline = format!("{prec}<{name}{}>", format_attrs(&attrs, indent));
+        if child_lines.len() == 1 {
+            let one_line = format!("{open_inline}{}</{name}>", child_lines[0].trim());
+            if one_line.len() <= 80 {
+                return vec![one_line];
+            }
+        }
+        let open = render_open_tag(name, &attrs, indent, false);
+        let mut lines = open;
+        lines.extend(child_lines);
         lines.push(format!("{prec}</{name}>"));
         return lines;
     }
