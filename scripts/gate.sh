@@ -78,7 +78,7 @@ if ! RA="$(find_rust_anything)"; then
 fi
 
 echo "[gate] Port bauen" >&2
-if ! cargo build >"$TMP/build.log" 2>&1; then
+if ! cargo build --workspace >"$TMP/build.log" 2>&1; then
     write_error_report "cargo build fehlgeschlagen" "$TMP/build.log"
     exit 1
 fi

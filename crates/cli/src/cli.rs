@@ -1,8 +1,8 @@
 //! CLI: Argumente, stdin, Dateien. Gehört Lane D.
 //!
-//! Die Naht zu den anderen Modulen ist bewusst klein:
-//!   crate::builder::build(&source) -> Result<serde_json::Value, String>
-//!   crate::codegen::generate(target, &component, path) -> Result<String, String>
+//! Die Naht zum Kern ist bewusst klein:
+//!   mitosis_rs_core::build(&source) -> Result<serde_json::Value, String>
+//!   mitosis_rs_core::codegen::generate(target, &component, path) -> Result<String, String>
 //!
 //! Aufrufe:
 //!   mitosis-rs <datei>                 Debug-Outline (M0)
@@ -12,9 +12,6 @@
 //!   mitosis-rs -t react --out-dir out a.lite.tsx b.lite.tsx
 use std::io::Read;
 use std::path::{Path, PathBuf};
-
-#[path = "build.rs"]
-mod build;
 
 const TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid"];
 
@@ -579,7 +576,7 @@ fn usage() -> String {
          \x20 mitosis-rs [OPTIONS] [FILE...]\n\
          \n\
          Options:\n\
-         \x20 mitosis-rs build [OPTIONS]  Projekt-Build (siehe docs/BUILD.md)\n\
+         \x20 mitosis-rs-build [OPTIONS]  Projekt-Build (siehe docs/BUILD.md)\n\
          \n\
          Options:\n\
          \x20 -t, --to <target>    Zielsprache: {}\n\
@@ -683,6 +680,22 @@ struct Source {
     name: String,
 }
 
+
+fn read_source(input: &str) -> std::io::Result<String> {
+    std::fs::read_to_string(input).or_else(|err| {
+        // WASI-preview1 hat kein sinnvolles CWD; bei `--volume $PWD:/w` liegt
+        // eine relative Angabe unter /w. Native Pfade bleiben unberührt.
+        let path = Path::new(input);
+        if path.is_relative() {
+            let mounted = Path::new("/w").join(path);
+            if mounted.is_file() {
+                return std::fs::read_to_string(mounted);
+            }
+        }
+        Err(err)
+    })
+}
+
 fn load_sources(inputs: &[String]) -> Vec<Source> {
     if inputs.is_empty() {
         let mut buf = String::new();
@@ -717,7 +730,7 @@ fn load_sources(inputs: &[String]) -> Vec<Source> {
                 name: "component.lite.tsx".to_string(),
             });
         } else {
-            let text = std::fs::read_to_string(input).unwrap_or_else(|e| {
+            let text = read_source(input).unwrap_or_else(|e| {
                 eprintln!("kann {input} nicht lesen: {e}");
                 std::process::exit(1);
             });
@@ -732,13 +745,6 @@ fn load_sources(inputs: &[String]) -> Vec<Source> {
 
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("build") {
-        let code = build::run(&args[1..]);
-        if code != 0 {
-            std::process::exit(code);
-        }
-        return;
-    }
     let opts = parse_args(&args);
 
     if opts.help {
@@ -775,7 +781,7 @@ pub fn run() {
 
     if opts.emit_ir {
         for source in &sources {
-            match crate::builder::build(&source.text) {
+            match mitosis_rs_core::build(&source.text) {
                 Ok(component) => {
                     let rendered = match serde_json::to_string_pretty(&component) {
                         Ok(text) => text,
@@ -803,14 +809,14 @@ pub fn run() {
                     std::process::exit(1);
                 });
                 for source in &sources {
-                    let component = match crate::builder::build(&source.text) {
+                    let component = match mitosis_rs_core::build(&source.text) {
                         Ok(c) => c,
                         Err(e) => {
                             eprintln!("builder: {e}");
                             std::process::exit(1);
                         }
                     };
-                    let code = match crate::codegen::generate(&t, &component, &source.name) {
+                    let code = match mitosis_rs_core::codegen::generate(&t, &component, &source.name) {
                         Ok(code) => code,
                         Err(e) => {
                             eprintln!("{e}");
@@ -829,14 +835,14 @@ pub fn run() {
                 }
             } else {
                 for source in &sources {
-                    let component = match crate::builder::build(&source.text) {
+                    let component = match mitosis_rs_core::build(&source.text) {
                         Ok(c) => c,
                         Err(e) => {
                             eprintln!("builder: {e}");
                             std::process::exit(1);
                         }
                     };
-                    match crate::codegen::generate(&t, &component, &source.name) {
+                    match mitosis_rs_core::codegen::generate(&t, &component, &source.name) {
                         // Die Original-CLI hängt beim Schreiben nach stdout immer genau ein Newline
                         // an (ihr `print`), zusätzlich zum Newline des Generators. Ein byte-genauer
                         // Ersatz muss das nachbilden — sonst weicht jeder einzelne Vergleich ab
@@ -852,7 +858,7 @@ pub fn run() {
         }
         None => {
             for source in &sources {
-                print!("{}", crate::parse::outline(&source.text, &source.name));
+                print!("{}", mitosis_rs_core::parse::outline(&source.text, &source.name));
             }
         }
     }

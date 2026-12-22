@@ -16,11 +16,11 @@ step() {
 }
 
 step "1/3 cargo test"
-if ! cargo test --quiet 2>&1 | grep -E "^test result|^error" | head -5; then
+if ! cargo test --workspace --quiet 2>&1 | grep -E "^test result|^error"; then
   echo "cargo test fehlgeschlagen"
   fail=1
 fi
-cargo test --quiet >/dev/null 2>&1 || fail=1
+cargo test --workspace --quiet >/dev/null 2>&1 || fail=1
 
 step "2/3 clippy -D warnings"
 if ./scripts/clippy.sh; then :; else fail=1; fi

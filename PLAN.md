@@ -144,3 +144,22 @@ $ mitosis-rs comp2.lite.tsx
 ```
 
 Parsen, Baum-Walk und das WASI-Ziel stehen. Alles Weitere ist Übersetzungsarbeit.
+
+## 9. Crate-Struktur (Split)
+
+Der Compiler ist in drei Workspace-Crates getrennt:
+
+```text
+crates/
+  core/    lib   parse.rs, ir.rs, builder/, codegen/   (byte-genaue Kette)
+  cli/     bin   mitosis-rs: -t, --emit-ir, stdin/Datei
+  build/   bin   mitosis-rs-build: Glob, Config, Projekt-Ausgabe; build.rs + transpile.rs
+```
+
+`crates/core` (`mitosis-rs-core`) enthält keine Prozess-/Datei-Logik; die
+öffentliche API ist klein (`build`, `codegen::generate`, `ir`-Typen,
+`parse::outline`). Die Binaries bleiben dünn: Argumente, Datei-Ein-/Ausgabe,
+Aufruf von `core`. Keine Feature-Flags — die Trennung ist der Crate-Schnitt.
+Das verteilbare cli-Artefakt bleibt `target/wasm32-wasip1/release/mitosis-rs.wasm`;
+der Projekt-Build liegt in `mitosis-rs-build` (`mitosis-rs-build.wasm`) und
+damit außerhalb des kleinen Compiler-Binaries.

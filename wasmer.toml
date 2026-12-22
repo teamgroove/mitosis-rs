@@ -10,7 +10,17 @@ name = "mitosis"
 source = "target/wasm32-wasip1/release/mitosis-rs.wasm"
 abi = "wasi"
 
+[[module]]
+name = "mitosis-build"
+source = "target/wasm32-wasip1/release/mitosis-rs-build.wasm"
+abi = "wasi"
+
 [[command]]
 name = "mitosis"
 module = "mitosis"
+runner = "https://webc.org/runner/wasi"
+
+[[command]]
+name = "mitosis-build"
+module = "mitosis-build"
 runner = "https://webc.org/runner/wasi"

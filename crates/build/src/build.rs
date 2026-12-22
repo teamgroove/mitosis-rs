@@ -64,10 +64,10 @@ struct BuildArgs {
 }
 
 fn build_usage() -> &'static str {
-    "mitosis-rs build — Projekt-Build für Mitosis-Komponenten\n\
+    "mitosis-rs-build — Projekt-Build für Mitosis-Komponenten\n\
      \n\
      Usage:\n\
-     \x20 mitosis-rs build [OPTIONS]\n\
+     \x20 mitosis-rs-build [OPTIONS]\n\
      \n\
      Options:\n\
      \x20 -c, --config <datei>     Konfigurationsdatei (Default: mitosis.config.json)\n\
@@ -463,7 +463,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                 continue;
             }
         };
-        let component = match crate::builder::build(&source) {
+        let component = match mitosis_rs_core::build(&source) {
             Ok(component) => component,
             Err(e) => {
                 failures.push(format!("{rel}: {e}"));
@@ -472,7 +472,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         };
 
         for target in &targets {
-            let code = match crate::codegen::generate(target, &component, rel) {
+            let code = match mitosis_rs_core::codegen::generate(target, &component, rel) {
                 Ok(code) => code,
                 Err(e) => {
                     failures.push(format!("{rel} ({target}): {e}"));

@@ -1,11 +1,11 @@
 //! IR → Zielcode. Dispatch gehört hierher, die Generatoren in die Nachbardateien.
 //!
 //! Naht: `generate(target, &component, path) -> Result<String, String>`
-pub mod html;
-pub mod react;
-pub mod solid;
-pub mod svelte;
-pub mod vue;
+mod html;
+mod react;
+mod solid;
+mod svelte;
+mod vue;
 
 use serde_json::Value;
 

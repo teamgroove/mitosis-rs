@@ -5,7 +5,7 @@
 //! kein Linux-ELF ausführbar). Der Weg in Rust ist dieselbe oxc-Kette, die auch
 //! der Parser benutzt: parse -> transform -> codegen.
 //!
-//! Gehört Lane `transpile`. Signatur bitte stabil halten — `src/build.rs` ruft sie auf:
+//! Gehört Lane `transpile`. Signatur bitte stabil halten — `crates/build/src/build.rs` ruft sie auf:
 //!
 //!   transpile(quelltext, dateipfad, ziel) -> Result<String, String>
 //!

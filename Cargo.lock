@@ -344,7 +344,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "mitosis-rs"
+name = "mitosis-rs-build"
+version = "0.1.0"
+dependencies = [
+ "mitosis-rs-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mitosis-rs-cli"
+version = "0.1.0"
+dependencies = [
+ "mitosis-rs-core",
+ "serde_json",
+]
+
+[[package]]
+name = "mitosis-rs-core"
 version = "0.1.0"
 dependencies = [
  "oxc_allocator",

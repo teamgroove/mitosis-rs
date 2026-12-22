@@ -1,5 +1,26 @@
 # Build & Paketierung
 
+## Crate-Struktur
+
+Der Code liegt im Workspace mit drei Crates:
+
+```text
+crates/
+  core/    lib  mitosis-rs-core   parse.rs, ir.rs, builder/, codegen/
+  cli/     bin  mitosis-rs        Argumente, stdin/Datei, -t, --emit-ir
+  build/   bin  mitosis-rs-build  Glob, Config, Projekt-Ausgabe; build.rs + transpile.rs
+```
+
+`crates/core` enthält die byte-genaue Compiler-Kette ohne Prozess- und
+Datei-Logik; öffentliche API sind `build`, `codegen::generate`, die `ir`-Typen
+und `parse::outline`. Beide Binaries sind dünn und rufen den Kern auf.
+
+Der Projekt-Build liegt im eigenen Binary `mitosis-rs-build` (gleiche Optionen
+wie unten mit `mitosis-rs build` beschrieben; `mitosis-rs-build [OPTIONS]`).
+Die wasm-Schnittstelle hat entsprechend zwei Module/Commands: `mitosis` (cli,
+`target/wasm32-wasip1/release/mitosis-rs.wasm`) und `mitosis-build` (build,
+`target/wasm32-wasip1/release/mitosis-rs-build.wasm`).
+
 ## Projekt-Build
 
 `mitosis-rs build` übersetzt ein ganzes Projekt mit mehreren Komponenten und

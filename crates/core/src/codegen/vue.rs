@@ -672,8 +672,8 @@ mod tests {
     #[test]
     fn goldens() {
         for name in ["button", "counter", "form", "list", "slots"] {
-            let ir_path = format!("{}/testdata/golden/{}.ir.json", env!("CARGO_MANIFEST_DIR"), name);
-            let golden_path = format!("{}/testdata/golden/{}.vue.txt", env!("CARGO_MANIFEST_DIR"), name);
+            let ir_path = format!("{}/../../testdata/golden/{}.ir.json", env!("CARGO_MANIFEST_DIR"), name);
+            let golden_path = format!("{}/../../testdata/golden/{}.vue.txt", env!("CARGO_MANIFEST_DIR"), name);
             let ir: Value = serde_json::from_str(&std::fs::read_to_string(&ir_path).unwrap()).unwrap();
             let golden = std::fs::read_to_string(&golden_path).unwrap();
             let path = format!("testdata/components/{}.lite.tsx", name);

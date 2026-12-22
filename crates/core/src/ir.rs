@@ -130,6 +130,7 @@ mod tests {
 
     fn roundtrip(file: &str) {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
             .join("testdata")
             .join("golden")
             .join(file);

@@ -819,28 +819,28 @@ mod tests {
         let cases: [(&str, &str, &str); 5] = [
             (
                 "button",
-                include_str!("../../testdata/golden/button.ir.json"),
-                include_str!("../../testdata/golden/button.react.txt"),
+                include_str!("../../../../testdata/golden/button.ir.json"),
+                include_str!("../../../../testdata/golden/button.react.txt"),
             ),
             (
                 "counter",
-                include_str!("../../testdata/golden/counter.ir.json"),
-                include_str!("../../testdata/golden/counter.react.txt"),
+                include_str!("../../../../testdata/golden/counter.ir.json"),
+                include_str!("../../../../testdata/golden/counter.react.txt"),
             ),
             (
                 "form",
-                include_str!("../../testdata/golden/form.ir.json"),
-                include_str!("../../testdata/golden/form.react.txt"),
+                include_str!("../../../../testdata/golden/form.ir.json"),
+                include_str!("../../../../testdata/golden/form.react.txt"),
             ),
             (
                 "list",
-                include_str!("../../testdata/golden/list.ir.json"),
-                include_str!("../../testdata/golden/list.react.txt"),
+                include_str!("../../../../testdata/golden/list.ir.json"),
+                include_str!("../../../../testdata/golden/list.react.txt"),
             ),
             (
                 "slots",
-                include_str!("../../testdata/golden/slots.ir.json"),
-                include_str!("../../testdata/golden/slots.react.txt"),
+                include_str!("../../../../testdata/golden/slots.ir.json"),
+                include_str!("../../../../testdata/golden/slots.react.txt"),
             ),
         ];
 

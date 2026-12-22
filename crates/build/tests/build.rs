@@ -3,11 +3,22 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_mitosis-rs")
+    env!("CARGO_BIN_EXE_mitosis-rs-build")
+}
+
+fn cli_bin() -> PathBuf {
+    let mut path = std::env::current_exe().expect("current exe");
+    path.pop();
+    if path.file_name().and_then(|name| name.to_str()) == Some("deps") {
+        path.pop();
+    }
+    path.join(format!("mitosis-rs{}", std::env::consts::EXE_SUFFIX))
 }
 
 fn project_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/project")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("testdata/project")
 }
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -40,7 +51,7 @@ fn project_build_matches_layout_and_single_invocation() {
     let project = project_dir();
     let out = temp_dir("project");
     let output = Command::new(bin())
-        .args(["build", "--out-dir", out.to_str().expect("utf8")])
+        .args(["--out-dir", out.to_str().expect("utf8")])
         .current_dir(&project)
         .output()
         .expect("build starten");
@@ -81,7 +92,7 @@ fn project_build_matches_layout_and_single_invocation() {
         ),
     ] {
         for (target, out_rel) in [("react", react_out), ("svelte", svelte_out)] {
-            let single = Command::new(bin())
+            let single = Command::new(cli_bin())
                 .args(["-t", target, source])
                 .current_dir(&project)
                 .output()
@@ -110,7 +121,6 @@ fn dry_run_prints_paths_and_writes_nothing() {
     let _ = fs::remove_dir_all(&out);
     let output = Command::new(bin())
         .args([
-            "build",
             "--dry-run",
             "--out-dir",
             out.to_str().expect("utf8"),
@@ -138,7 +148,6 @@ fn js_only_config_aborts_with_json_hint() {
     )
     .expect("config schreiben");
     let output = Command::new(bin())
-        .arg("build")
         .current_dir(&dir)
         .output()
         .expect("build starten");
@@ -170,7 +179,6 @@ fn non_component_js_ts_is_skipped_with_warning() {
     .expect("helper schreiben");
 
     let output = Command::new(bin())
-        .arg("build")
         .current_dir(&dir)
         .output()
         .expect("build starten");
@@ -209,7 +217,6 @@ fn compile_failure_exits_1_and_lists_file() {
     .expect("broken schreiben");
 
     let output = Command::new(bin())
-        .arg("build")
         .current_dir(&dir)
         .output()
         .expect("build starten");
