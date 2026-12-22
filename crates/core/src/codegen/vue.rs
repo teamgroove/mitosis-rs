@@ -322,6 +322,36 @@ fn count_refs(code: &str, props: &mut Vec<String>, noise: &mut usize) {
     }
 }
 
+fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+fn hook_object<'a>(component: &'a Value, key: &str) -> Option<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .filter(|v| {
+            v.get("code")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+        })
+}
+
+fn hook_code_lines(code: &str) -> Vec<String> {
+    let mut trimmed = normalize_quotes(code).trim_end().to_string();
+    if !trimmed.is_empty() && !trimmed.ends_with(';') && !trimmed.ends_with('}') {
+        trimmed.push(';');
+    }
+    trimmed.lines().map(str::to_string).collect()
+}
+
 fn is_slot_binding(code: &str) -> bool {
     code == "props.children" || code == "$slots.default"
 }
@@ -578,6 +608,24 @@ pub fn generate(component: &Value, _path: &str) -> String {
             scan_refs(child, &mut props, &mut noise);
         }
     }
+    let on_mount = hook_array(&comp, "onMount");
+    let on_update = hook_array(&comp, "onUpdate");
+    let on_unmount = hook_object(&comp, "onUnMount");
+    for hook in &on_mount {
+        if let Some(code) = hook.get("code").and_then(Value::as_str) {
+            count_refs(code, &mut props, &mut noise);
+        }
+    }
+    for hook in &on_update {
+        if let Some(code) = hook.get("code").and_then(Value::as_str) {
+            count_refs(code, &mut props, &mut noise);
+        }
+    }
+    if let Some(hook) = on_unmount
+        && let Some(code) = hook.get("code").and_then(Value::as_str)
+    {
+        count_refs(code, &mut props, &mut noise);
+    }
 
     let mut template_lines: Vec<String> = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
@@ -633,6 +681,41 @@ pub fn generate(component: &Value, _path: &str) -> String {
                 "  },".to_string(),
             ]);
         }
+
+    for hook in &on_mount {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let mut section = vec!["  mounted() {".to_string()];
+        for line in hook_code_lines(code) {
+            section.push(format!("    {line}"));
+        }
+        section.push("  },".to_string());
+        sections.push(section);
+    }
+    for (idx, hook) in on_update.iter().enumerate() {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let mut section = vec![
+            "  watch: {".to_string(),
+            format!("    onUpdateHook{idx}: {{"),
+            "      handler() {".to_string(),
+        ];
+        for line in hook_code_lines(code) {
+            section.push(format!("        {line}"));
+        }
+        section.push("      },".to_string());
+        section.push("      immediate: true,".to_string());
+        section.push("    },".to_string());
+        section.push("  },".to_string());
+        sections.push(section);
+    }
+    if let Some(hook) = on_unmount {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let mut section = vec!["  unmounted() {".to_string()];
+        for line in hook_code_lines(code) {
+            section.push(format!("    {line}"));
+        }
+        section.push("  },".to_string());
+        sections.push(section);
+    }
 
     lines.push(format!("  name: {},", json_key(&kebab_component(name))));
     if !sections.is_empty() {

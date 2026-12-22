@@ -139,6 +139,60 @@ fn transform_code(code: &str, keys: &[String]) -> String {
     replace_state_getters(trimmed, keys)
 }
 
+fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+fn transform_hook_code(code: &str, keys: &[String]) -> String {
+    let normalized = normalize_quotes(code);
+    let raw_lines: Vec<&str> = normalized.lines().collect();
+    let mut out_lines = Vec::new();
+    for raw in &raw_lines {
+        let raw = *raw;
+        let leading: String = raw.chars().take_while(|c| *c == ' ').collect();
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let (body, has_semi) = match trimmed.strip_suffix(';') {
+            Some(b) => (b, true),
+            None => (trimmed, false),
+        };
+        let mut transformed = transform_code(body, keys);
+        let ends_block = transformed.ends_with('{') || transformed.ends_with('}');
+        let is_last = raw_lines
+            .iter()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .is_some_and(|l| l.trim() == trimmed);
+        if has_semi || (!ends_block && is_last) {
+            transformed.push(';');
+        }
+        out_lines.push(format!("{leading}{transformed}"));
+    }
+    out_lines.join("\n")
+}
+
+fn dep_name(dep: &str) -> String {
+    let trimmed = dep.trim();
+    let base = trimmed.strip_prefix("state.").unwrap_or(trimmed);
+    base.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 fn has_node_name(node: &Value, name: &str) -> bool {
     if node_name(node) == name {
         return true;
@@ -371,6 +425,9 @@ pub fn generate(component: &Value, _path: &str) -> String {
         .and_then(Value::as_array)
         .is_some_and(|ch| ch.iter().any(|c| has_node_name(c, "For")));
 
+    let on_mount = hook_array(component, "onMount");
+    let on_update = hook_array(component, "onUpdate");
+
     let mut imports: Vec<&str> = Vec::new();
     if has_show {
         imports.push("Show");
@@ -378,9 +435,21 @@ pub fn generate(component: &Value, _path: &str) -> String {
     if has_for {
         imports.push("For");
     }
+    if !on_mount.is_empty() {
+        imports.push("onMount");
+    }
+    if !on_update.is_empty() {
+        imports.push("on");
+        imports.push("createEffect");
+    }
     if !keys.is_empty() {
-        imports.push("createSignal");
-        imports.push("createMemo");
+        if !on_update.is_empty() {
+            imports.push("createMemo");
+            imports.push("createSignal");
+        } else {
+            imports.push("createSignal");
+            imports.push("createMemo");
+        }
     }
 
     let mut out = String::new();
@@ -397,6 +466,50 @@ pub fn generate(component: &Value, _path: &str) -> String {
                 capitalize(key)
             ));
         }
+    }
+    for hook in &on_mount {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        out.push_str("  onMount(() => {\n");
+        for line in transform_hook_code(code, &keys).lines() {
+            out.push_str(&format!("    {line}\n"));
+        }
+        out.push_str("  });\n\n");
+    }
+    for (idx, hook) in on_update.iter().enumerate() {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let deps: Vec<String> = hook
+            .get("depsArray")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut memo_names = Vec::new();
+        for dep in &deps {
+            let name = dep_name(dep);
+            let memo = format!("onUpdateFn_{idx}_{name}__");
+            let getter = transform_code(dep, &keys);
+            out.push_str(&format!(
+                "  const {memo} = createMemo(() => {getter});\n"
+            ));
+            memo_names.push(memo);
+        }
+        out.push_str(&format!("  function onUpdateFn_{idx}() {{\n"));
+        for line in transform_hook_code(code, &keys).lines() {
+            out.push_str(&format!("    {line}\n"));
+        }
+        out.push_str("  }\n");
+        let memo_refs = memo_names
+            .iter()
+            .map(|n| format!("{n}()"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!(
+            "  createEffect(on(() => [{memo_refs}], onUpdateFn_{idx}));\n\n"
+        ));
     }
     if state_only(component) {
         // blank line already added after declarations

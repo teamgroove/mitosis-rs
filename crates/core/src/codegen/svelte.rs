@@ -273,64 +273,100 @@ fn transform_code(code: &str) -> String {
     strip_props(code)
 }
 
+fn scan_props_code(code: &str, props: &mut Vec<String>) {
+    let chars: Vec<char> = code.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let is_start = chars[i].is_ascii_alphabetic() || chars[i] == '_' || chars[i] == '$';
+        let prev_ok = i == 0
+            || !(chars[i - 1].is_ascii_alphanumeric()
+                || chars[i - 1] == '_'
+                || chars[i - 1] == '$');
+        if is_start
+            && prev_ok
+            && chars[i..].starts_with(&['p', 'r', 'o', 'p', 's'])
+            && (i + 5 >= chars.len()
+                || !(chars[i + 5].is_ascii_alphanumeric()
+                    || chars[i + 5] == '_'
+                    || chars[i + 5] == '$'))
+        {
+            let mut j = i + 5;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '.' {
+                j += 1;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                let start = j;
+                while j < chars.len()
+                    && (chars[j].is_ascii_alphanumeric()
+                        || chars[j] == '_'
+                        || chars[j] == '$')
+                {
+                    j += 1;
+                }
+                if j > start {
+                    let prop: String = chars[start..j].iter().collect();
+                    if prop != "children"
+                        && !prop.starts_with("slot")
+                        && !props.contains(&prop)
+                    {
+                        props.push(prop);
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
 fn scan_props(node: &Value, props: &mut Vec<String>) {
     if let Some(b) = bindings(node) {
         for (_key, val) in b {
             if let Some(code) = val.get("code").and_then(Value::as_str) {
-                let chars: Vec<char> = code.chars().collect();
-                let mut i = 0;
-                while i < chars.len() {
-                    let is_start = chars[i].is_ascii_alphabetic() || chars[i] == '_' || chars[i] == '$';
-                    let prev_ok = i == 0
-                        || !(chars[i - 1].is_ascii_alphanumeric()
-                            || chars[i - 1] == '_'
-                            || chars[i - 1] == '$');
-                    if is_start
-                        && prev_ok
-                        && chars[i..].starts_with(&['p', 'r', 'o', 'p', 's'])
-                        && (i + 5 >= chars.len()
-                            || !(chars[i + 5].is_ascii_alphanumeric()
-                                || chars[i + 5] == '_'
-                                || chars[i + 5] == '$'))
-                    {
-                        let mut j = i + 5;
-                        while j < chars.len() && chars[j] == ' ' {
-                            j += 1;
-                        }
-                        if j < chars.len() && chars[j] == '.' {
-                            j += 1;
-                            while j < chars.len() && chars[j] == ' ' {
-                                j += 1;
-                            }
-                            let start = j;
-                            while j < chars.len()
-                                && (chars[j].is_ascii_alphanumeric()
-                                    || chars[j] == '_'
-                                    || chars[j] == '$')
-                            {
-                                j += 1;
-                            }
-                            if j > start {
-                                let prop: String = chars[start..j].iter().collect();
-                                if prop != "children"
-                                    && !prop.starts_with("slot")
-                                    && !props.contains(&prop)
-                                {
-                                    props.push(prop);
-                                }
-                                i = j;
-                                continue;
-                            }
-                        }
-                    }
-                    i += 1;
-                }
+                scan_props_code(code, props);
             }
         }
     }
     for child in node_children(node) {
         scan_props(child, props);
     }
+}
+
+fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+fn hook_object<'a>(component: &'a Value, key: &str) -> Option<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .filter(|v| {
+            v.get("code")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+        })
+}
+
+fn hook_lines(code: &str) -> Vec<String> {
+    let mut trimmed = normalize_quotes(&transform_code(code));
+    let trimmed_str = trimmed.trim_end().to_string();
+    trimmed = trimmed_str;
+    if !trimmed.is_empty() && !trimmed.ends_with(';') && !trimmed.ends_with('}') {
+        trimmed.push(';');
+    }
+    trimmed.lines().map(str::to_string).collect()
 }
 
 fn is_slot_code(code: &str) -> bool {
@@ -557,27 +593,131 @@ pub fn generate(component: &Value, _path: &str) -> String {
     }
     let state = comp.get("state").and_then(Value::as_object);
     let has_state = state.is_some_and(|s| !s.is_empty());
+    let on_mount = hook_array(&comp, "onMount");
+    let on_update = hook_array(&comp, "onUpdate");
+    let on_unmount = hook_object(&comp, "onUnMount");
+    for hook in &on_mount {
+        if let Some(code) = hook.get("code").and_then(Value::as_str) {
+            scan_props_code(code, &mut props);
+        }
+    }
+    for hook in &on_update {
+        if let Some(code) = hook.get("code").and_then(Value::as_str) {
+            scan_props_code(code, &mut props);
+        }
+    }
+    if let Some(hook) = on_unmount
+        && let Some(code) = hook.get("code").and_then(Value::as_str)
+    {
+        scan_props_code(code, &mut props);
+    }
+    let has_update_without_deps = on_update.iter().any(|h| {
+        h.get("depsArray")
+            .and_then(Value::as_array)
+            .map(|a| a.is_empty())
+            .unwrap_or(true)
+    });
+    let has_hooks =
+        !on_mount.is_empty() || !on_update.is_empty() || on_unmount.is_some();
 
     let mut out = String::new();
-    if has_state || !props.is_empty() {
+    if has_state || !props.is_empty() || has_hooks {
         out.push_str("<script>\n");
+        let mut need_svelte_import = false;
+        if !on_mount.is_empty() {
+            need_svelte_import = true;
+        }
+        if on_unmount.is_some() {
+            need_svelte_import = true;
+        }
+        if has_update_without_deps {
+            need_svelte_import = true;
+        }
         if has_state {
             out.push_str("  import onChange from \"on-change\";\n");
-            if let Some(state) = state {
-                out.push('\n');
-                for (key, val) in state {
-                    let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
-                    out.push_str(&format!("  {key} = {};\n", normalize_quotes(code)));
-                }
+        }
+        if need_svelte_import {
+            let mut names: Vec<&str> = Vec::new();
+            if !on_mount.is_empty() {
+                names.push("onMount");
             }
+            if on_unmount.is_some() {
+                names.push("onDestroy");
+            }
+            if has_update_without_deps {
+                names.push("afterUpdate");
+            }
+            out.push_str(&format!(
+                "  import {{ {} }} from \"svelte\";\n",
+                names.join(", ")
+            ));
+        }
+        if has_state || need_svelte_import {
+            out.push('\n');
+        }
+        if let Some(state) = state
+            && !state.is_empty()
+        {
+            for (key, val) in state {
+                let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
+                out.push_str(&format!("  {key} = {};\n", normalize_quotes(code)));
+            }
+            out.push('\n');
         }
         if !props.is_empty() {
-            if has_state {
-                out.push('\n');
-            }
             for p in &props {
                 out.push_str(&format!("  export let {p};\n"));
             }
+            out.push('\n');
+        }
+        for hook in &on_mount {
+            let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+            out.push_str("  onMount(() => {\n");
+            for line in hook_lines(code) {
+                out.push_str(&format!("    {line}\n"));
+            }
+            out.push_str("  });\n\n");
+        }
+        for (idx, hook) in on_update.iter().enumerate() {
+            let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+            let deps_array = hook
+                .get("depsArray")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(|d| normalize_quotes(&transform_code(d)))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if deps_array.is_empty() {
+                out.push_str("  afterUpdate(() => {\n");
+                for line in hook_lines(code) {
+                    out.push_str(&format!("    {line}\n"));
+                }
+                out.push_str("  });\n\n");
+            } else {
+                out.push_str(&format!("  function onUpdateFn_{idx}(..._args) {{\n"));
+                for line in hook_lines(code) {
+                    out.push_str(&format!("    {line}\n"));
+                }
+                out.push_str("  }\n\n");
+                out.push_str(&format!(
+                    "  $: onUpdateFn_{idx}(...[{}]);\n\n",
+                    deps_array.join(", ")
+                ));
+            }
+        }
+        if let Some(hook) = on_unmount {
+            let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+            out.push_str("  onDestroy(() => {\n");
+            for line in hook_lines(code) {
+                out.push_str(&format!("    {line}\n"));
+            }
+            out.push_str("  });\n\n");
+        }
+        if out.ends_with("\n\n") {
+            out.pop();
         }
         out.push_str("</script>\n\n");
     }

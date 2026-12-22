@@ -306,6 +306,38 @@ fn css_to_string(styles: &[(String, Vec<(String, String)>)]) -> String {
     out
 }
 
+fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+fn format_hook_code(code: &str, inject_updates: bool) -> String {
+    let normalized = normalize_quotes(code);
+    let mut out = Vec::new();
+    for raw in normalized.lines() {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let mut stmt = t.to_string();
+        let ends_open_or_close = stmt.ends_with('{') || stmt.ends_with('}');
+        if !stmt.ends_with(';') && !ends_open_or_close {
+            stmt.push(';');
+        }
+        let inject = inject_updates && is_state_assignment(stmt.trim_end_matches(';'));
+        out.push(stmt);
+        if inject {
+            out.push("update();".to_string());
+        }
+    }
+    out.join("\n")
+}
+
 fn value_has_props(v: &Value) -> bool {
     match v {
         Value::String(s) => s.contains("props.") || s.contains("props ."),
@@ -874,6 +906,8 @@ fn build_script(
     has_show: bool,
     has_text: bool,
 ) -> String {
+    let on_mount = hook_array(component, "onMount");
+    let on_update = hook_array(component, "onUpdate");
     let mut lines: Vec<String> = Vec::new();
     let state = component.get("state").and_then(Value::as_object);
     let mut state_parts = Vec::new();
@@ -928,6 +962,14 @@ fn build_script(
         }
         lines.push(String::new());
         lines.push("      destroyAnyNodes();".to_string());
+        for hook in &on_update {
+            let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+            let formatted = format_hook_code(code, true);
+            if !formatted.is_empty() {
+                lines.push(String::new());
+                emit_code_block(&mut lines, &formatted, 6);
+            }
+        }
         lines.push(String::new());
         lines.push("      pendingUpdate = false;".to_string());
         lines.push("    }".to_string());
@@ -942,6 +984,16 @@ fn build_script(
         for block in &opts.js {
             lines.push(String::new());
             emit_handler(&mut lines, block);
+        }
+    }
+
+    for hook in &on_mount {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let formatted = format_hook_code(code, false);
+        if !formatted.is_empty() {
+            lines.push(String::new());
+            lines.push("    // onMount".to_string());
+            emit_code_block(&mut lines, &formatted, 4);
         }
     }
 
@@ -1096,7 +1148,12 @@ pub fn generate(component: &Value, _path: &str) -> String {
         .and_then(|h| h.get("onMount"))
         .and_then(Value::as_array)
         .is_some_and(|a| !a.is_empty());
-    if changes_exist || js_exist || hooks_mount || has_loop {
+    let hooks_update = component
+        .get("hooks")
+        .and_then(|h| h.get("onUpdate"))
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    if changes_exist || js_exist || hooks_mount || hooks_update || has_loop {
         let script = build_script(
             &comp,
             &opts,

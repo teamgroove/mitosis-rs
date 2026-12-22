@@ -17,7 +17,15 @@ pub fn generate(component: &Value, _path: &str) -> String {
     if is_client_component(component) {
         out.push_str("\"use client\";\n");
     }
-    out.push_str("import * as React from \"react\";\n\n");
+    out.push_str("import * as React from \"react\";\n");
+    let on_mount = hook_array(component, "onMount");
+    let on_update = hook_array(component, "onUpdate");
+    let on_unmount = hook_object(component, "onUnMount");
+    let has_hooks = !on_mount.is_empty() || !on_update.is_empty() || on_unmount.is_some();
+    if has_hooks {
+        out.push_str("import { useEffect } from \"react\";\n");
+    }
+    out.push('\n');
 
     out.push_str(&format!("function {name}(props) {{\n"));
 
@@ -28,6 +36,24 @@ pub fn generate(component: &Value, _path: &str) -> String {
             "  const state = useLocalProxy({});\n\n",
             render_state_object(state)
         ));
+    }
+
+    for hook in &on_mount {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        emit_effect(&mut out, &hook_body_lines(code), "[]");
+    }
+    for hook in &on_update {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let deps = hook.get("deps").and_then(Value::as_str).unwrap_or("[]");
+        emit_effect(&mut out, &hook_body_lines(code), &convert_quotes(deps));
+    }
+    if let Some(hook) = on_unmount {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        out.push_str("  useEffect(() => {\n    return () => {\n");
+        for line in hook_body_lines(code) {
+            out.push_str(&format!("      {line}\n"));
+        }
+        out.push_str("    };\n  }, []);\n\n");
     }
 
     let children = component
@@ -72,6 +98,45 @@ pub fn generate(component: &Value, _path: &str) -> String {
     out.push_str("}\n\n");
     out.push_str(&format!("export default {name};\n"));
     out
+}
+
+fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+fn hook_object<'a>(component: &'a Value, key: &str) -> Option<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .filter(|v| {
+            v.get("code")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+        })
+}
+
+fn hook_body_lines(code: &str) -> Vec<String> {
+    let converted = convert_quotes(code);
+    let mut trimmed = converted.trim_end().to_string();
+    if !trimmed.is_empty() && !trimmed.ends_with(';') && !trimmed.ends_with('}') {
+        trimmed.push(';');
+    }
+    trimmed.lines().map(str::to_string).collect()
+}
+
+fn emit_effect(out: &mut String, lines: &[String], deps: &str) {
+    out.push_str("  useEffect(() => {\n");
+    for line in lines {
+        out.push_str(&format!("    {line}\n"));
+    }
+    out.push_str(&format!("  }}, {deps});\n\n"));
 }
 
 fn render_node_single_root(children: &[Value]) -> String {

@@ -43,6 +43,7 @@ pub fn build(source: &str) -> Result<Value, String> {
     for stmt in &body.statements {
         ctx.collect_state(stmt);
     }
+    let hooks = ctx.collect_hooks(&body.statements);
 
     let mut children = Vec::new();
     let mut found_return = false;
@@ -71,11 +72,7 @@ pub fn build(source: &str) -> Result<Value, String> {
             set: BTreeMap::new(),
             extra: Map::new(),
         },
-        hooks: Hooks {
-            on_event: Vec::new(),
-            on_mount: Vec::new(),
-            extra: Map::new(),
-        },
+        hooks,
         inputs: Vec::new(),
         children,
         sub_components: Vec::new(),
@@ -183,6 +180,155 @@ impl<'s> Ctx<'s> {
                     );
                 }
             }
+        }
+    }
+
+    fn collect_hooks(&self, statements: &[Statement]) -> Hooks {
+        let mut hooks = Hooks {
+            on_event: Vec::new(),
+            on_mount: Vec::new(),
+            on_update: Vec::new(),
+            on_un_mount: None,
+            extra: Map::new(),
+        };
+        for stmt in statements {
+            let Statement::ExpressionStatement(expr_stmt) = stmt else {
+                continue;
+            };
+            let Expression::CallExpression(call) = unwrap_paren(&expr_stmt.expression) else {
+                continue;
+            };
+            let Expression::Identifier(callee) = &call.callee else {
+                continue;
+            };
+            let callee = callee.name.as_str();
+            if callee != "onMount" && callee != "onUpdate" && callee != "onUnMount" {
+                continue;
+            }
+            let Some(callback) = call.arguments.first().and_then(|a| a.as_expression()) else {
+                continue;
+            };
+            let code = self.hook_callback_code(callback);
+            match callee {
+                "onMount" => {
+                    let mut on_ssr = false;
+                    if let Some(arg) = call.arguments.get(1).and_then(|a| a.as_expression())
+                        && let Expression::ObjectExpression(obj) = unwrap_paren(arg)
+                    {
+                        for prop in &obj.properties {
+                            if let ObjectPropertyKind::ObjectProperty(p) = prop
+                                && let PropertyKey::StaticIdentifier(key) = &p.key
+                                && key.name == "onSSR"
+                                && let Expression::BooleanLiteral(b) = unwrap_paren(&p.value)
+                            {
+                                on_ssr = b.value;
+                            }
+                        }
+                    }
+                    hooks.on_mount.push(serde_json::json!({
+                        "code": code,
+                        "onSSR": on_ssr
+                    }));
+                }
+                "onUpdate" => {
+                    let mut deps_array = Vec::new();
+                    if let Some(arg) = call.arguments.get(1).and_then(|a| a.as_expression())
+                        && let Expression::ArrayExpression(arr) = unwrap_paren(arg)
+                    {
+                        for el in &arr.elements {
+                            if let Some(e) = el.as_expression() {
+                                deps_array.push(Value::String(self.print_expr(e)));
+                            }
+                        }
+                    }
+                    if !deps_array.is_empty() {
+                        let deps_joined = deps_array
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        hooks.on_update.push(serde_json::json!({
+                            "code": code,
+                            "deps": format!("[{deps_joined}]"),
+                            "depsArray": deps_array
+                        }));
+                    }
+                }
+                "onUnMount" => {
+                    hooks.on_un_mount = Some(serde_json::json!({ "code": code }));
+                }
+                _ => {}
+            }
+        }
+        hooks
+    }
+
+    fn hook_callback_code(&self, callback: &Expression) -> String {
+        let body = match unwrap_paren(callback) {
+            Expression::ArrowFunctionExpression(arrow) => {
+                if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
+                    Some(&body.statements[..])
+                } else if let Some(expr) = arrow.body.as_expression() {
+                    return self.print_expr(expr);
+                } else {
+                    None
+                }
+            }
+            Expression::FunctionExpression(f) => {
+                f.body.as_ref().map(|b| &b.statements[..])
+            }
+            _ => None,
+        };
+        match body {
+            Some(statements) => self.print_hook_statements(statements),
+            None => String::new(),
+        }
+    }
+
+    fn print_hook_statements(&self, statements: &[Statement]) -> String {
+        let mut lines = Vec::new();
+        for stmt in statements {
+            if let Some(line) = self.hook_statement(stmt) {
+                lines.push(line);
+            }
+        }
+        let joined = lines.join("\n");
+        joined
+            .strip_suffix(';')
+            .map(str::to_string)
+            .unwrap_or(joined)
+    }
+
+    fn hook_statement(&self, stmt: &Statement) -> Option<String> {
+        match stmt {
+            Statement::ExpressionStatement(expr) => {
+                Some(format!("{};", self.print_expr(&expr.expression)))
+            }
+            Statement::IfStatement(if_stmt) => {
+                let test = self.print_expr(&if_stmt.test);
+                let block = match &if_stmt.consequent {
+                    Statement::BlockStatement(block) => {
+                        let inner = block
+                            .body
+                            .iter()
+                            .filter_map(|s| self.hook_statement(s))
+                            .map(|line| {
+                                line.lines()
+                                    .map(|l| format!("  {l}"))
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        format!("{{\n{inner}\n}}")
+                    }
+                    other => self
+                        .hook_statement(other)
+                        .unwrap_or_else(|| "{}".to_string()),
+                };
+                Some(format!("if ({test}) {block}"))
+            }
+            _ => None,
         }
     }
 

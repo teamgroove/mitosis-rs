@@ -117,6 +117,10 @@ pub struct Hooks {
     pub on_event: Vec<Value>,
     #[serde(default)]
     pub on_mount: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_update: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_un_mount: Option<Value>,
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
