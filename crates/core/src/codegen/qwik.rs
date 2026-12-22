@@ -67,14 +67,6 @@ fn is_event_key(key: &str) -> bool {
     key.starts_with("on") && key.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase())
 }
 
-fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
 fn state_entries(component: &Value) -> Vec<(String, String, String)> {
     let mut entries = Vec::new();
     if let Some(state) = component.get("state").and_then(Value::as_object) {
@@ -99,13 +91,6 @@ fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
         .and_then(Value::as_array)
         .map(|a| a.iter().collect())
         .unwrap_or_default()
-}
-
-fn has_node_name(node: &Value, name: &str) -> bool {
-    if node_name(node) == name {
-        return true;
-    }
-    node_children(node).iter().any(|c| has_node_name(c, name))
 }
 
 fn has_slot(component: &Value) -> bool {
@@ -139,10 +124,30 @@ fn has_event(component: &Value) -> bool {
 
 struct Ctx {
     component_name: String,
+    getters: Vec<String>,
+    methods: Vec<String>,
 }
 
-fn transform_expr(code: &str, _ctx: &Ctx) -> String {
-    normalize_quotes(code)
+fn transform_expr(code: &str, ctx: &Ctx) -> String {
+    let mut out = normalize_quotes(code);
+    for getter in &ctx.getters {
+        out = out.replace(
+            &format!("state.{getter}"),
+            &format!("{getter}.value"),
+        );
+    }
+    for method in &ctx.methods {
+        let prefix = format!("state.{method}(");
+        if out.contains(&prefix) {
+            let mut params = vec!["props".to_string(), "state".to_string()];
+            params.extend(ctx.getters.iter().cloned());
+            let no_args = format!("state.{method}()");
+            out = out.replace(&no_args, &format!("{method}({})", params.join(", ")));
+            let args_prefix = format!("{}, ", params.join(", "));
+            out = out.replace(&prefix, &format!("{method}({args_prefix}"));
+        }
+    }
+    out
 }
 
 fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
@@ -160,6 +165,10 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
             let out_key = if key == "className" { "class" } else { key.as_str() };
             normal.push((out_key.to_string(), format!("\"{s}\"")));
         }
+    }
+    if binding_code(node, "css").is_some_and(|c| !c.is_empty()) {
+        let class = format!("{}-{}", node_name(node), ctx.component_name);
+        normal.push(("class".to_string(), format!("\"{class}\"")));
     }
     if let Some(b) = bindings(node) {
         for (key, val) in b {
@@ -279,7 +288,20 @@ fn render_branch(node: &Value, ctx: &Ctx, indent: usize) -> String {
         }
         return format!("{{{}}}", transform_expr(code, ctx));
     }
-    let lines = render_node(node, ctx, indent);
+    let mut lines = render_node(node, ctx, indent);
+    if matches!(node_name(node), "Show" | "For") {
+        if let Some(first) = lines.first_mut() {
+            let trimmed = first.trim_start();
+            if let Some(rest) = trimmed.strip_prefix('{') {
+                *first = rest.to_string();
+            }
+        }
+        if let Some(last) = lines.last_mut()
+            && let Some(stripped) = last.strip_suffix('}')
+        {
+            *last = stripped.to_string();
+        }
+    }
     if lines.len() == 1 {
         lines[0].trim().to_string()
     } else {
@@ -360,7 +382,7 @@ fn render_children_inline(children: &[Value], ctx: &Ctx) -> String {
     out
 }
 
-fn format_attrs(attrs: &[(String, String)], indent: usize) -> String {
+fn format_attrs(attrs: &[(String, String)]) -> String {
     if attrs.is_empty() {
         return String::new();
     }
@@ -379,7 +401,7 @@ fn render_open_tag(
     self_closing: bool,
 ) -> Vec<String> {
     let prec = " ".repeat(indent);
-    let inline_attrs = format_attrs(attrs, indent);
+    let inline_attrs = format_attrs(attrs);
     if self_closing {
         return vec![format!("{prec}<{name}{inline_attrs} />")];
     }
@@ -392,13 +414,14 @@ fn render_open_tag(
         let attr_line = format!("{}  {k}={v}", prec);
         if attr_line.len() <= 80 {
             lines.push(attr_line);
-        } else if let Some(rest) = v.strip_prefix("{$(")
-            && let Some(pos) = rest.find(" => ")
+        } else if let Some(inner) = v
+            .strip_prefix("{$(")
+            .and_then(|s| s.strip_suffix(")}"))
+            && let Some(pos) = inner.find(" => ")
         {
-            let head = &rest[..pos + 4];
-            let body = &rest[pos + 4..];
-            let body = body.strip_suffix(")}").unwrap_or(body);
-            lines.push(format!("{}  {k}={{{}$(", prec, &head[1..]));
+            let head = &inner[..pos];
+            let body = &inner[pos + 4..];
+            lines.push(format!("{}  {k}={{$({head} =>", prec));
             lines.push(format!("{}    {body}", prec));
             lines.push(format!("{}  )}}", prec));
         } else {
@@ -487,7 +510,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
 
     if name == "Slot" {
         let attrs = attr_value(node, ctx);
-        let attr_join = format_attrs(&attrs, indent);
+        let attr_join = format_attrs(&attrs);
         let children = node_children(node);
         if children.is_empty() {
             return vec![format!("{prec}<Slot{attr_join}></Slot>")];
@@ -531,7 +554,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
 
     if children.len() == 1 && matches!(node_name(&children[0]), "Show" | "For") {
         let child_lines = render_node(&children[0], ctx, indent);
-        let open_inline = format!("{prec}<{name}{}>", format_attrs(&attrs, indent));
+        let open_inline = format!("{prec}<{name}{}>", format_attrs(&attrs));
         if child_lines.len() == 1 {
             let one_line = format!("{open_inline}{}</{name}>", child_lines[0].trim());
             if one_line.len() <= 80 {
@@ -549,10 +572,10 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         let content = render_children_inline(children, ctx);
         let open_inline = format!(
             "{prec}<{name}{}>",
-            format_attrs(&attrs, indent)
+            format_attrs(&attrs)
         );
         let one_line = format!("{open_inline}{content}</{name}>");
-        if one_line.len() <= 80 && !content.is_empty() {
+        if children.len() == 1 && one_line.len() <= 80 && !content.is_empty() {
             return vec![one_line];
         }
         let open = render_open_tag(name, &attrs, indent, false);
@@ -660,6 +683,134 @@ fn format_import(symbols: &[String]) -> Vec<String> {
     lines
 }
 
+fn parse_css_decls(code: &str) -> Vec<(String, String)> {
+    let start = code.find('{').map(|i| i + 1).unwrap_or(0);
+    let end = code.rfind('}').unwrap_or(code.len());
+    let body = if end > start { &code[start..end] } else { code };
+    let mut decls = Vec::new();
+    for part in body.split(',') {
+        let piece = part.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        if let Some((key, value)) = piece.split_once(':') {
+            let key = key.trim().trim_matches(|c| c == '\'' || c == '"');
+            let value = value
+                .trim()
+                .trim_matches(|c| c == '\'' || c == '"')
+                .trim();
+            decls.push((key.to_string(), value.to_string()));
+        }
+    }
+    decls
+}
+
+fn collect_css(component: &Value, component_name: &str) -> Vec<(String, String)> {
+    fn walk(
+        node: &Value,
+        component_name: &str,
+        out: &mut Vec<(String, String)>,
+    ) {
+        if let Some(code) = binding_code(node, "css")
+            && !code.is_empty()
+        {
+            let class = format!("{}-{}", node_name(node), component_name);
+            out.push((class, code.to_string()));
+        }
+        for child in node_children(node) {
+            walk(child, component_name, out);
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(children) = component.get("children").and_then(Value::as_array) {
+        for child in children {
+            walk(child, component_name, &mut out);
+        }
+    }
+    out
+}
+
+fn render_css(rules: &[(String, String)]) -> String {
+    let mut out = String::from("export const STYLES = `\n");
+    for (class, code) in rules {
+        out.push_str(&format!(".{class} {{\n"));
+        for (prop, value) in parse_css_decls(code) {
+            out.push_str(&format!("  {prop}: {value};\n"));
+        }
+        out.push_str("}\n");
+    }
+    out.push_str("`;\n");
+    out
+}
+
+fn context_gets(component: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(get) = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object)
+    {
+        for (var, info) in get {
+            let name = info
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("Context");
+            out.push((var.clone(), normalize_quotes(name)));
+        }
+    }
+    out
+}
+
+fn context_set(component: &Value) -> Option<(String, Vec<(String, String)>)> {
+    let set = component
+        .get("context")
+        .and_then(|c| c.get("set"))
+        .and_then(Value::as_object)?;
+    let entry = set.values().next()?;
+    let name = entry.get("name").and_then(Value::as_str)?.to_string();
+    let value = entry.get("value").and_then(Value::as_object)?;
+    let mut fields = Vec::new();
+    for (key, val) in value {
+        let code = val.get("code").and_then(Value::as_str).unwrap_or("undefined");
+        fields.push((key.clone(), normalize_quotes(code)));
+    }
+    Some((name, fields))
+}
+
+fn method_parts(code: &str) -> (String, String, String) {
+    let start = code.find('{').unwrap_or(code.len());
+    let header = code[..start].trim();
+    let open = header.find('(').unwrap_or(header.len());
+    let name = header[..open].trim().to_string();
+    let params = header[open..]
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches(')')
+        .trim()
+        .to_string();
+    let end = code.rfind('}').unwrap_or(code.len());
+    let body = if end > start { &code[start + 1..end] } else { "" };
+    (name, params, body.to_string())
+}
+
+fn format_method(code: &str, ctx: &Ctx) -> Vec<String> {
+    let (name, params, body) = method_parts(code);
+    let mut all_params = vec!["props".to_string(), "state".to_string()];
+    all_params.extend(ctx.getters.iter().cloned());
+    if !params.is_empty() {
+        all_params.push(params);
+    }
+    let body = normalize_quotes(&body).replace("this.", "state.");
+    let body = transform_expr(&body, ctx);
+    let mut lines = vec![format!(
+        "export const {name} = function {name}({}) {{",
+        all_params.join(", ")
+    )];
+    lines.extend(reindent_code(&body, 2));
+    lines.push("};".to_string());
+    lines
+}
+
 pub fn generate(
     component: &Value,
     _path: &str,
@@ -669,18 +820,33 @@ pub fn generate(
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or("Component");
+    let state = state_entries(component);
+    let getters: Vec<String> = state
+        .iter()
+        .filter(|(_, kind, _)| kind == "getter")
+        .map(|(key, _, _)| key.clone())
+        .collect();
+    let methods: Vec<String> = state
+        .iter()
+        .filter(|(_, kind, _)| kind == "method" || kind == "setter")
+        .map(|(key, _, _)| key.clone())
+        .collect();
     let ctx = Ctx {
         component_name: name.to_string(),
+        getters: getters.clone(),
+        methods: methods.clone(),
     };
-    let state = state_entries(component);
     let has_state = state
         .iter()
         .any(|(_, kind, _)| kind == "property" || kind == "normal");
-    let has_getter = state.iter().any(|(_, kind, _)| kind == "getter");
+    let has_getter = !getters.is_empty();
     let on_mount = hook_array(component, "onMount");
     let on_update = hook_array(component, "onUpdate");
     let has_slot = has_slot(component);
     let has_event = has_event(component);
+    let css_rules = collect_css(component, name);
+    let ctx_gets = context_gets(component);
+    let ctx_set = context_set(component);
 
     let mut symbols: Vec<&str> = vec!["Fragment", "component$", "h"];
     if has_event {
@@ -689,14 +855,26 @@ pub fn generate(
     if has_slot {
         symbols.push("Slot");
     }
-    if has_state || has_getter {
+    if has_state || has_getter || ctx_set.is_some() {
         symbols.push("useStore");
     }
     if has_getter {
         symbols.push("useComputed$");
     }
+    if !ctx_gets.is_empty() {
+        symbols.push("useContext");
+    }
+    if ctx_set.is_some() {
+        symbols.push("useContextProvider");
+    }
+    if !css_rules.is_empty() {
+        symbols.push("useStylesScoped$");
+    }
     if !on_mount.is_empty() {
-        if on_mount.iter().any(|h| h.get("onSSR").and_then(Value::as_bool) == Some(true)) {
+        if on_mount
+            .iter()
+            .any(|h| h.get("onSSR").and_then(Value::as_bool) == Some(true))
+        {
             symbols.push("useTask$");
         } else {
             symbols.push("useVisibleTask$");
@@ -722,10 +900,35 @@ pub fn generate(
         out.push('\n');
     }
     out.push('\n');
+    for (_, kind, code) in &state {
+        if kind == "method" || kind == "setter" {
+            for line in format_method(code, &ctx) {
+                out.push_str(&line);
+                out.push('\n');
+            }
+        }
+    }
     out.push_str(&format!(
         "export const {name} = component$((props) => {{\n"
     ));
 
+    if !css_rules.is_empty() {
+        out.push_str("  useStylesScoped$(STYLES);\n\n");
+    }
+    for (key, kind, code) in &state {
+        if kind == "getter" {
+            let start = code.find('{').map(|i| i + 1).unwrap_or(0);
+            let end = code.rfind('}').unwrap_or(code.len());
+            let body = if end > start { &code[start..end] } else { code };
+            let body = transform_expr(body, &ctx);
+            out.push_str(&format!("  const {key} = useComputed$(() => {{\n"));
+            for line in reindent_code(&body, 4) {
+                out.push_str(&line);
+                out.push('\n');
+            }
+            out.push_str("  });\n");
+        }
+    }
     if has_state {
         let props: Vec<String> = state
             .iter()
@@ -736,6 +939,28 @@ pub fn generate(
             "  const state = useStore({{ {} }});\n",
             props.join(", ")
         ));
+    }
+    for (var, ctx_name) in &ctx_gets {
+        out.push_str(&format!("  const {var} = useContext({ctx_name});\n"));
+    }
+    if let Some((ctx_name, fields)) = &ctx_set {
+        let fields_str = fields
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let single = format!(
+            "  useContextProvider({ctx_name}, useStore({{ {fields_str} }}));"
+        );
+        if single.len() <= 80 {
+            out.push_str(&single);
+            out.push('\n');
+        } else {
+            out.push_str("  useContextProvider(\n");
+            out.push_str(&format!("    {ctx_name},\n"));
+            out.push_str(&format!("    useStore({{ {fields_str} }})\n"));
+            out.push_str("  );\n");
+        }
     }
     for hook in &on_mount {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
@@ -773,7 +998,13 @@ pub fn generate(
         }
         out.push_str("  });\n");
     }
-    if !state.is_empty() || !on_mount.is_empty() || !on_update.is_empty() {
+    if !state.is_empty()
+        || !on_mount.is_empty()
+        || !on_update.is_empty()
+        || !ctx_gets.is_empty()
+        || ctx_set.is_some()
+        || !css_rules.is_empty()
+    {
         out.push('\n');
     }
 
@@ -820,7 +1051,9 @@ pub fn generate(
     }
     out.push_str("});\n\n");
     out.push_str(&format!("export default {name};\n"));
-    let _ = ctx.component_name;
-    let _ = capitalize;
+    if !css_rules.is_empty() {
+        out.push('\n');
+        out.push_str(&render_css(&css_rules));
+    }
     Ok(out)
 }
