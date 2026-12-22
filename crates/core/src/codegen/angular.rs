@@ -3,6 +3,7 @@
 //! `options.modern == false` bildet die Original-CLI byte-genau nach; `modern`
 //! ist die aufgeräumte Variante.
 use serde_json::{Map, Value};
+use std::cell::RefCell;
 
 fn node_name(node: &Value) -> &str {
     node.get("name").and_then(Value::as_str).unwrap_or("div")
@@ -349,10 +350,105 @@ fn collect_props(component: &Value) -> (Vec<String>, Vec<String>) {
 }
 
 struct Ctx<'a> {
+    #[allow(dead_code)]
     inputs: &'a [String],
     outputs: &'a [String],
+    trackby_idx: RefCell<usize>,
+    trackby_methods: RefCell<Vec<String>>,
     #[allow(dead_code)]
     modern: bool,
+}
+
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn find_key_code(node: &Value, depth: usize) -> Option<String> {
+    if depth > 100 {
+        return None;
+    }
+    if let Some(code) = binding_code(node, "key") {
+        if !code.trim().is_empty() {
+            return Some(code.to_string());
+        }
+    }
+    for child in node_children(node) {
+        if let Some(found) = find_key_code(child, depth + 1) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn render_ng_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let for_name = node
+        .get("scope")
+        .and_then(|s| s.get("forName"))
+        .and_then(Value::as_str)
+        .unwrap_or("item");
+    let index_name = node
+        .get("scope")
+        .and_then(|s| s.get("indexName"))
+        .and_then(Value::as_str);
+    let each = template_code(binding_code(node, "each").unwrap_or(""), ctx.outputs);
+    let mut spec = format!("let {for_name} of {each}");
+    if let Some(index) = index_name {
+        spec.push_str(&format!("; index as {index}"));
+    }
+    let children = node_children(node);
+    let key = children.iter().find_map(|c| find_key_code(c, 0));
+    let mut track_by = None;
+    if let Some(key_code) = key {
+        let idx = *ctx.trackby_idx.borrow();
+        *ctx.trackby_idx.borrow_mut() = idx + 1;
+        let method = format!("trackBy{}{}", capitalize(for_name), idx);
+        let ret = template_code(&key_code, ctx.outputs);
+        ctx.trackby_methods.borrow_mut().push(format!(
+            "  {method}(index, {for_name}) {{\n    return {ret};\n  }}"
+        ));
+        spec.push_str(&format!("; trackBy: {method}"));
+        track_by = Some(method);
+    }
+    let _ = track_by;
+    if children.is_empty() {
+        return vec![format!("{prec}<ng-container *ngFor=\"{spec}\"></ng-container>")];
+    }
+    let text_like = children.iter().all(|c| {
+        render_text_node(c).is_some()
+            || binding_code(c, "_text").is_some_and(|s| !s.trim().is_empty())
+    });
+    if text_like {
+        let mut parts = Vec::new();
+        for child in children {
+            if let Some(text) = render_text_node(child) {
+                parts.push(text);
+            } else if let Some(code) = binding_code(child, "_text") {
+                let trimmed = code.trim();
+                if trimmed == "props.children" {
+                    parts.push("<ng-content></ng-content>".to_string());
+                } else {
+                    parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
+                }
+            }
+        }
+        return vec![format!(
+            "{prec}<ng-container *ngFor=\"{spec}\">{}</ng-container>",
+            parts.join(" ")
+        )];
+    }
+    let mut inner = Vec::new();
+    for child in children {
+        inner.extend(render_node(child, ctx, indent + 2));
+    }
+    let mut lines = vec![format!("{prec}<ng-container *ngFor=\"{spec}\">")];
+    lines.extend(inner);
+    lines.push(format!("{prec}</ng-container>"));
+    lines
 }
 
 fn render_text_node(node: &Value) -> Option<String> {
@@ -497,6 +593,9 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         }
         return lines;
     }
+    if name == "For" {
+        return render_ng_for(node, ctx, indent);
+    }
     if name == "Slot" {
         let slot_name = properties(node)
             .and_then(|p| p.get("name"))
@@ -639,6 +738,8 @@ pub fn generate(
     let ctx = Ctx {
         inputs: &inputs,
         outputs: &outputs,
+        trackby_idx: RefCell::new(0),
+        trackby_methods: RefCell::new(Vec::new()),
         modern: options.modern,
     };
     let name = component.get("name").and_then(Value::as_str).unwrap_or("Component");
@@ -727,6 +828,10 @@ pub fn generate(
     }
     for line in state_lines(component) {
         out.push_str(&line);
+        out.push('\n');
+    }
+    for method in ctx.trackby_methods.borrow().iter() {
+        out.push_str(method);
         out.push('\n');
     }
     out.push_str("}\n\n");
