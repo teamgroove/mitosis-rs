@@ -15,6 +15,531 @@ use std::path::{Path, PathBuf};
 
 const TARGETS: &[&str] = &["react", "svelte", "vue", "html", "solid"];
 
+const ORIGINAL_TARGETS: &[&str] = &[
+    "alpine", "angular", "customElement", "html", "liquid", "lit", "marko", "mitosis",
+    "preact", "qwik", "react", "reactNative", "rsc", "solid", "stencil", "svelte",
+    "swift", "taro", "template", "vue", "webcomponent",
+];
+
+fn deburr_letter(c: char) -> Option<&'static str> {
+    let mapped = match c {
+        '\u{00c0}' => "A",
+        '\u{00c1}' => "A",
+        '\u{00c2}' => "A",
+        '\u{00c3}' => "A",
+        '\u{00c4}' => "A",
+        '\u{00c5}' => "A",
+        '\u{00c6}' => "Ae",
+        '\u{00c7}' => "C",
+        '\u{00c8}' => "E",
+        '\u{00c9}' => "E",
+        '\u{00ca}' => "E",
+        '\u{00cb}' => "E",
+        '\u{00cc}' => "I",
+        '\u{00cd}' => "I",
+        '\u{00ce}' => "I",
+        '\u{00cf}' => "I",
+        '\u{00d0}' => "D",
+        '\u{00d1}' => "N",
+        '\u{00d2}' => "O",
+        '\u{00d3}' => "O",
+        '\u{00d4}' => "O",
+        '\u{00d5}' => "O",
+        '\u{00d6}' => "O",
+        '\u{00d8}' => "O",
+        '\u{00d9}' => "U",
+        '\u{00da}' => "U",
+        '\u{00db}' => "U",
+        '\u{00dc}' => "U",
+        '\u{00dd}' => "Y",
+        '\u{00de}' => "Th",
+        '\u{00df}' => "ss",
+        '\u{00e0}' => "a",
+        '\u{00e1}' => "a",
+        '\u{00e2}' => "a",
+        '\u{00e3}' => "a",
+        '\u{00e4}' => "a",
+        '\u{00e5}' => "a",
+        '\u{00e6}' => "ae",
+        '\u{00e7}' => "c",
+        '\u{00e8}' => "e",
+        '\u{00e9}' => "e",
+        '\u{00ea}' => "e",
+        '\u{00eb}' => "e",
+        '\u{00ec}' => "i",
+        '\u{00ed}' => "i",
+        '\u{00ee}' => "i",
+        '\u{00ef}' => "i",
+        '\u{00f0}' => "d",
+        '\u{00f1}' => "n",
+        '\u{00f2}' => "o",
+        '\u{00f3}' => "o",
+        '\u{00f4}' => "o",
+        '\u{00f5}' => "o",
+        '\u{00f6}' => "o",
+        '\u{00f8}' => "o",
+        '\u{00f9}' => "u",
+        '\u{00fa}' => "u",
+        '\u{00fb}' => "u",
+        '\u{00fc}' => "u",
+        '\u{00fd}' => "y",
+        '\u{00fe}' => "th",
+        '\u{00ff}' => "y",
+        '\u{0100}' => "A",
+        '\u{0101}' => "a",
+        '\u{0102}' => "A",
+        '\u{0103}' => "a",
+        '\u{0104}' => "A",
+        '\u{0105}' => "a",
+        '\u{0106}' => "C",
+        '\u{0107}' => "c",
+        '\u{0108}' => "C",
+        '\u{0109}' => "c",
+        '\u{010a}' => "C",
+        '\u{010b}' => "c",
+        '\u{010c}' => "C",
+        '\u{010d}' => "c",
+        '\u{010e}' => "D",
+        '\u{010f}' => "d",
+        '\u{0110}' => "D",
+        '\u{0111}' => "d",
+        '\u{0112}' => "E",
+        '\u{0113}' => "e",
+        '\u{0114}' => "E",
+        '\u{0115}' => "e",
+        '\u{0116}' => "E",
+        '\u{0117}' => "e",
+        '\u{0118}' => "E",
+        '\u{0119}' => "e",
+        '\u{011a}' => "E",
+        '\u{011b}' => "e",
+        '\u{011c}' => "G",
+        '\u{011d}' => "g",
+        '\u{011e}' => "G",
+        '\u{011f}' => "g",
+        '\u{0120}' => "G",
+        '\u{0121}' => "g",
+        '\u{0122}' => "G",
+        '\u{0123}' => "g",
+        '\u{0124}' => "H",
+        '\u{0125}' => "h",
+        '\u{0126}' => "H",
+        '\u{0127}' => "h",
+        '\u{0128}' => "I",
+        '\u{0129}' => "i",
+        '\u{012a}' => "I",
+        '\u{012b}' => "i",
+        '\u{012c}' => "I",
+        '\u{012d}' => "i",
+        '\u{012e}' => "I",
+        '\u{012f}' => "i",
+        '\u{0130}' => "I",
+        '\u{0131}' => "i",
+        '\u{0132}' => "IJ",
+        '\u{0133}' => "ij",
+        '\u{0134}' => "J",
+        '\u{0135}' => "j",
+        '\u{0136}' => "K",
+        '\u{0137}' => "k",
+        '\u{0138}' => "k",
+        '\u{0139}' => "L",
+        '\u{013a}' => "l",
+        '\u{013b}' => "L",
+        '\u{013c}' => "l",
+        '\u{013d}' => "L",
+        '\u{013e}' => "l",
+        '\u{013f}' => "L",
+        '\u{0140}' => "l",
+        '\u{0141}' => "L",
+        '\u{0142}' => "l",
+        '\u{0143}' => "N",
+        '\u{0144}' => "n",
+        '\u{0145}' => "N",
+        '\u{0146}' => "n",
+        '\u{0147}' => "N",
+        '\u{0148}' => "n",
+        '\u{0149}' => "'n",
+        '\u{014a}' => "N",
+        '\u{014b}' => "n",
+        '\u{014c}' => "O",
+        '\u{014d}' => "o",
+        '\u{014e}' => "O",
+        '\u{014f}' => "o",
+        '\u{0150}' => "O",
+        '\u{0151}' => "o",
+        '\u{0152}' => "Oe",
+        '\u{0153}' => "oe",
+        '\u{0154}' => "R",
+        '\u{0155}' => "r",
+        '\u{0156}' => "R",
+        '\u{0157}' => "r",
+        '\u{0158}' => "R",
+        '\u{0159}' => "r",
+        '\u{015a}' => "S",
+        '\u{015b}' => "s",
+        '\u{015c}' => "S",
+        '\u{015d}' => "s",
+        '\u{015e}' => "S",
+        '\u{015f}' => "s",
+        '\u{0160}' => "S",
+        '\u{0161}' => "s",
+        '\u{0162}' => "T",
+        '\u{0163}' => "t",
+        '\u{0164}' => "T",
+        '\u{0165}' => "t",
+        '\u{0166}' => "T",
+        '\u{0167}' => "t",
+        '\u{0168}' => "U",
+        '\u{0169}' => "u",
+        '\u{016a}' => "U",
+        '\u{016b}' => "u",
+        '\u{016c}' => "U",
+        '\u{016d}' => "u",
+        '\u{016e}' => "U",
+        '\u{016f}' => "u",
+        '\u{0170}' => "U",
+        '\u{0171}' => "u",
+        '\u{0172}' => "U",
+        '\u{0173}' => "u",
+        '\u{0174}' => "W",
+        '\u{0175}' => "w",
+        '\u{0176}' => "Y",
+        '\u{0177}' => "y",
+        '\u{0178}' => "Y",
+        '\u{0179}' => "Z",
+        '\u{017a}' => "z",
+        '\u{017b}' => "Z",
+        '\u{017c}' => "z",
+        '\u{017d}' => "Z",
+        '\u{017e}' => "z",
+        '\u{017f}' => "s",
+        _ => return None,
+    };
+    Some(mapped)
+}
+
+fn deburr(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        if matches!(
+            c,
+            '\u{00C0}'..='\u{00D6}'
+                | '\u{00D8}'..='\u{00F6}'
+                | '\u{00F8}'..='\u{00FF}'
+                | '\u{0100}'..='\u{017F}'
+        ) {
+            if let Some(mapped) = deburr_letter(c) {
+                out.push_str(mapped);
+            }
+            continue;
+        }
+        if matches!(
+            c,
+            '\u{0300}'..='\u{036F}' | '\u{FE20}'..='\u{FE2F}' | '\u{20D0}'..='\u{20FF}'
+        ) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn is_lower_char(c: char) -> bool {
+    matches!(c, 'a'..='z' | '\u{00DF}'..='\u{00F6}' | '\u{00F8}'..='\u{00FF}')
+}
+
+fn is_upper_char(c: char) -> bool {
+    matches!(c, 'A'..='Z' | '\u{00C0}'..='\u{00D6}' | '\u{00D8}'..='\u{00DE}')
+}
+
+fn is_digit_char(c: char) -> bool {
+    c.is_ascii_digit()
+}
+
+fn is_math_op(c: char) -> bool {
+    matches!(c, '\u{00AC}' | '\u{00B1}' | '\u{00D7}' | '\u{00F7}')
+}
+
+fn is_non_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0000}'..='\u{002F}'
+            | '\u{003A}'..='\u{0040}'
+            | '\u{005B}'..='\u{0060}'
+            | '\u{007B}'..='\u{00BF}'
+    )
+}
+
+fn is_break_char(c: char) -> bool {
+    is_math_op(c)
+        || is_non_char(c)
+        || matches!(c, '\u{2000}'..='\u{206F}')
+        || matches!(
+            c,
+            ' ' | '\t'
+                | '\u{000B}'
+                | '\u{000C}'
+                | '\u{00A0}'
+                | '\u{FEFF}'
+                | '\n'
+                | '\r'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{1680}'
+                | '\u{180E}'
+                | '\u{2000}'..='\u{200A}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+        )
+}
+
+fn is_dingbat(c: char) -> bool {
+    matches!(c, '\u{2700}'..='\u{27BF}')
+}
+
+fn is_astral(c: char) -> bool {
+    (c as u32) > 0xFFFF
+}
+
+fn is_misc(c: char) -> bool {
+    !is_astral(c)
+        && !is_break_char(c)
+        && !is_digit_char(c)
+        && !is_dingbat(c)
+        && !is_lower_char(c)
+        && !is_upper_char(c)
+}
+
+fn is_misc_lower(c: char) -> bool {
+    is_lower_char(c) || is_misc(c)
+}
+
+fn is_misc_upper(c: char) -> bool {
+    is_upper_char(c) || is_misc(c)
+}
+
+fn match_alt1(chars: &[char], pos: usize) -> Option<usize> {
+    let mut i = pos;
+    if i < chars.len() && is_upper_char(chars[i]) {
+        i += 1;
+    }
+    let start = i;
+    while i < chars.len() && is_lower_char(chars[i]) {
+        i += 1;
+    }
+    if i == start {
+        return None;
+    }
+    if i == chars.len() || is_break_char(chars[i]) || is_upper_char(chars[i]) {
+        Some(i)
+    } else {
+        None
+    }
+}
+
+fn alt2_lookahead(chars: &[char], i: usize) -> bool {
+    i == chars.len()
+        || is_break_char(chars[i])
+        || (is_upper_char(chars[i])
+            && i + 1 < chars.len()
+            && is_misc_lower(chars[i + 1]))
+}
+
+fn match_alt2(chars: &[char], pos: usize) -> Option<usize> {
+    let mut i = pos;
+    while i < chars.len() && is_misc_upper(chars[i]) {
+        i += 1;
+    }
+    if i == pos {
+        return None;
+    }
+    let mut j = i;
+    while j > pos {
+        if alt2_lookahead(chars, j) {
+            return Some(j);
+        }
+        j -= 1;
+    }
+    None
+}
+
+fn match_alt3(chars: &[char], pos: usize) -> Option<usize> {
+    let mut i = pos;
+    if i < chars.len() && is_upper_char(chars[i]) {
+        i += 1;
+    }
+    let start = i;
+    while i < chars.len() && is_misc_lower(chars[i]) {
+        i += 1;
+    }
+    if i == start { None } else { Some(i) }
+}
+
+fn match_alt4(chars: &[char], pos: usize) -> Option<usize> {
+    let mut i = pos;
+    while i < chars.len() && is_upper_char(chars[i]) {
+        i += 1;
+    }
+    if i == pos { None } else { Some(i) }
+}
+
+fn is_ascii_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn ordinal_lookahead(chars: &[char], i: usize, upper: bool) -> bool {
+    if i == chars.len() || !is_ascii_word(chars[i]) {
+        return true;
+    }
+    if upper {
+        matches!(chars[i], 'a'..='z' | '_')
+    } else {
+        matches!(chars[i], 'A'..='Z' | '_')
+    }
+}
+
+fn match_suffix(chars: &[char], start: usize, suffix: &[char]) -> Option<usize> {
+    let end = start + suffix.len();
+    if end <= chars.len() && chars[start..end] == *suffix {
+        Some(end)
+    } else {
+        None
+    }
+}
+
+fn match_ordinal(chars: &[char], pos: usize, upper: bool) -> Option<usize> {
+    let mut d_end = pos;
+    while d_end < chars.len() && is_digit_char(chars[d_end]) {
+        d_end += 1;
+    }
+    if d_end == pos {
+        return None;
+    }
+    let digits = d_end - pos;
+    let patterns: [&str; 3] = if upper {
+        ["1ST", "2ND", "3RD"]
+    } else {
+        ["1st", "2nd", "3rd"]
+    };
+    for k in (0..=digits).rev() {
+        let start = pos + k;
+        for pat in patterns {
+            let pat_chars: Vec<char> = pat.chars().collect();
+            if let Some(end) = match_suffix(chars, start, &pat_chars)
+                && ordinal_lookahead(chars, end, upper)
+            {
+                return Some(end);
+            }
+        }
+        if start < chars.len()
+            && !matches!(chars[start], '1' | '2' | '3')
+            && is_digit_char(chars[start])
+            && start + 1 < chars.len()
+        {
+            let th: [char; 2] = if upper { ['T', 'H'] } else { ['t', 'h'] };
+            if let Some(end) = match_suffix(chars, start + 1, &th)
+                && ordinal_lookahead(chars, end, upper)
+            {
+                return Some(end);
+            }
+        }
+    }
+    None
+}
+
+fn match_emoji(chars: &[char], pos: usize) -> Option<usize> {
+    let c = *chars.get(pos)?;
+    let mut i = if is_dingbat(c) {
+        pos + 1
+    } else if is_astral(c) {
+        if matches!(c, '\u{1F1E6}'..='\u{1F1FF}')
+            && pos + 1 < chars.len()
+            && matches!(chars[pos + 1], '\u{1F1E6}'..='\u{1F1FF}')
+        {
+            pos + 2
+        } else {
+            pos + 1
+        }
+    } else {
+        return None;
+    };
+    if i < chars.len() && matches!(chars[i], '\u{FE0E}' | '\u{FE0F}') {
+        i += 1;
+    }
+    if i < chars.len() && is_modifier(chars[i]) {
+        i += 1;
+    }
+    while i + 1 < chars.len() && chars[i] == '\u{200D}' {
+        i += 2;
+        if i < chars.len() && matches!(chars[i], '\u{FE0E}' | '\u{FE0F}') {
+            i += 1;
+        }
+        if i < chars.len() && is_modifier(chars[i]) {
+            i += 1;
+        }
+    }
+    Some(i)
+}
+
+fn is_modifier(c: char) -> bool {
+    matches!(c, '\u{0300}'..='\u{036F}' | '\u{FE20}'..='\u{FE2F}' | '\u{20D0}'..='\u{20FF}')
+        || matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
+}
+
+fn unicode_words(chars: &[char]) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut pos = 0;
+    while pos < chars.len() {
+        let end = match_alt1(chars, pos)
+            .or_else(|| match_alt2(chars, pos))
+            .or_else(|| match_alt3(chars, pos))
+            .or_else(|| match_alt4(chars, pos))
+            .or_else(|| match_ordinal(chars, pos, true))
+            .or_else(|| match_ordinal(chars, pos, false))
+            .or_else(|| {
+                let mut i = pos;
+                while i < chars.len() && is_digit_char(chars[i]) {
+                    i += 1;
+                }
+                if i == pos { None } else { Some(i) }
+            })
+            .or_else(|| match_emoji(chars, pos));
+        if let Some(end) = end
+            && end > pos
+        {
+            words.push(chars[pos..end].iter().collect());
+            pos = end;
+        } else {
+            pos += 1;
+        }
+    }
+    words
+}
+
+fn camel_case(input: &str) -> String {
+    let deburred = deburr(input);
+    let chars: Vec<char> = deburred
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '\u{2019}'))
+        .collect();
+    let mut out = String::new();
+    for (index, word) in unicode_words(&chars).into_iter().enumerate() {
+        let lower = word.to_lowercase();
+        if index == 0 {
+            out.push_str(&lower);
+        } else {
+            let mut chars = lower.chars();
+            if let Some(first) = chars.next() {
+                out.extend(first.to_uppercase());
+                out.push_str(chars.as_str());
+            }
+        }
+    }
+    out
+}
+
+
 fn target_extension(target: &str) -> &'static str {
     match target {
         "react" => ".jsx",
@@ -111,8 +636,8 @@ fn parse_args(args: &[String]) -> Options {
             "-t" | "--to" => {
                 i += 1;
                 match args.get(i) {
-                    Some(t) if !t.is_empty() => opts.target = Some(t.clone()),
-                    _ => usage_error(&format!("fehlendes Ziel für {a}")),
+                    Some(t) => opts.target = Some(t.clone()),
+                    None => usage_error(&format!("fehlendes Ziel für {a}")),
                 }
             }
             "--out-dir" => {
@@ -124,18 +649,10 @@ fn parse_args(args: &[String]) -> Options {
             }
             "-" => opts.inputs.push("-".to_string()),
             s if s.starts_with("--to=") => {
-                let value = &s[5..];
-                if value.is_empty() {
-                    usage_error("fehlendes Ziel für --to");
-                }
-                opts.target = Some(value.to_string());
+                opts.target = Some(s[5..].to_string());
             }
             s if s.starts_with("-t=") => {
-                let value = &s[3..];
-                if value.is_empty() {
-                    usage_error("fehlendes Ziel für -t");
-                }
-                opts.target = Some(value.to_string());
+                opts.target = Some(s[3..].to_string());
             }
             s if s.starts_with("--out-dir=") => {
                 let value = &s[10..];
@@ -150,15 +667,6 @@ fn parse_args(args: &[String]) -> Options {
             s => opts.inputs.push(s.to_string()),
         }
         i += 1;
-    }
-
-    if let Some(t) = &opts.target
-        && !TARGETS.contains(&t.as_str())
-    {
-        usage_error(&format!(
-            "unbekanntes Ziel: {t} (bekannt: {})",
-            TARGETS.join(", ")
-        ));
     }
 
     opts
@@ -235,6 +743,21 @@ pub fn run() {
         return;
     }
 
+    let target = opts.target.as_deref().map(|raw| {
+        let to = camel_case(raw);
+        if TARGETS.contains(&to.as_str()) {
+            return to;
+        }
+        if ORIGINAL_TARGETS.contains(&to.as_str()) {
+            usage_error(&format!(
+                "unbekanntes Ziel: {raw} (bekannt: {})",
+                TARGETS.join(", ")
+            ));
+        }
+        eprintln!("no matching output target for \"{to}\"");
+        std::process::exit(1);
+    });
+
     let sources = load_sources(&opts.inputs);
 
     if opts.emit_ir {
@@ -259,7 +782,7 @@ pub fn run() {
         return;
     }
 
-    match opts.target {
+    match target {
         Some(t) => {
             if let Some(out_dir) = &opts.out_dir {
                 std::fs::create_dir_all(out_dir).unwrap_or_else(|e| {
