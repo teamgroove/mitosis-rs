@@ -355,6 +355,7 @@ struct Ctx<'a> {
     outputs: &'a [String],
     trackby_idx: RefCell<usize>,
     trackby_methods: RefCell<Vec<String>>,
+    css_blocks: RefCell<Vec<(String, String)>>,
     #[allow(dead_code)]
     modern: bool,
 }
@@ -464,8 +465,72 @@ fn render_text_node(node: &Value) -> Option<String> {
     None
 }
 
+
+fn css_class_name(node: &Value) -> String {
+    properties(node)
+        .and_then(|p| p.get("class"))
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| node_name(node))
+        .to_string()
+}
+
+fn css_declarations(code: &str) -> String {
+    let start = code.find('{').map(|i| i + 1).unwrap_or(0);
+    let end = code.rfind('}').unwrap_or(code.len());
+    let body = if end > start { &code[start..end] } else { code };
+    let mut lines = Vec::new();
+    for raw in body.lines() {
+        let line = raw.trim().trim_end_matches(',');
+        if line.is_empty() {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim();
+            let key = key
+                .chars()
+                .enumerate()
+                .fold(String::new(), |mut acc, (i, c)| {
+                    if c.is_ascii_uppercase() {
+                        if i > 0 {
+                            acc.push('-');
+                        }
+                        acc.push(c.to_ascii_lowercase());
+                    } else {
+                        acc.push(c);
+                    }
+                    acc
+                });
+            let value = value.trim().trim_matches('\'').trim_matches('"');
+            lines.push(format!("{key}: {value};"));
+        }
+    }
+    lines.join("\n")
+}
+
+fn register_css(node: &Value, ctx: &Ctx) -> Option<String> {
+    let code = binding_code(node, "css")?;
+    let class = css_class_name(node);
+    let decls = css_declarations(code);
+    let block = format!(".{class} {{\n{}\n}}", decls
+        .lines()
+        .map(|l| format!("  {l}"))
+        .collect::<Vec<_>>()
+        .join("\n"));
+    let mut blocks = ctx.css_blocks.borrow_mut();
+    if !blocks.iter().any(|(name, _)| name == &class) {
+        blocks.push((class.clone(), block));
+    }
+    Some(class)
+}
+
 fn render_attrs(node: &Value, ctx: &Ctx) -> Vec<String> {
     let mut attrs: Vec<String> = Vec::new();
+    if let Some(class) = register_css(node, ctx) {
+        let has_class = properties(node).is_some_and(|p| p.contains_key("class"));
+        if !has_class {
+            attrs.push(format!("class=\"{class}\""));
+        }
+    }
     if let Some(props) = properties(node) {
         for (key, value) in props {
             if key == "_text" || key.starts_with('$') {
@@ -729,6 +794,88 @@ fn default_props_lines(component: &Value) -> Vec<String> {
     }
 }
 
+
+fn transform_hook_lines(code: &str) -> Vec<String> {
+    let normalized = class_code(code);
+    let lines: Vec<&str> = normalized.lines().collect();
+    let mut out = Vec::new();
+    for raw in lines {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut transformed = trimmed.to_string();
+        if !transformed.ends_with(';')
+            && !transformed.ends_with('{')
+            && !transformed.ends_with('}')
+        {
+            transformed.push(';');
+        }
+        out.push(transformed);
+    }
+    out
+}
+
+fn hook_entries<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
+    let Some(v) = component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+    else {
+        return Vec::new();
+    };
+    match v {
+        Value::Array(a) => a.iter().collect(),
+        Value::Object(_) => vec![v],
+        _ => Vec::new(),
+    }
+}
+
+fn hook_methods(component: &Value) -> Vec<Vec<String>> {
+    let mut methods = Vec::new();
+    let on_mount = hook_entries(component, "onMount");
+    if !on_mount.is_empty() {
+        let mut lines = vec!["  ngOnInit() {".to_string()];
+        lines.push("    if (typeof window !== \"undefined\") {".to_string());
+        for hook in on_mount {
+            let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+            for line in transform_hook_lines(code) {
+                lines.push(format!("      {line}"));
+            }
+        }
+        lines.push("    }".to_string());
+        lines.push("  }".to_string());
+        methods.push(lines);
+    }
+    let on_unmount = hook_entries(component, "onUnMount");
+    if !on_unmount.is_empty() {
+        let mut lines = vec!["  ngOnDestroy() {".to_string()];
+        for hook in on_unmount {
+            let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+            for line in transform_hook_lines(code) {
+                lines.push(format!("    {line}"));
+            }
+        }
+        lines.push("  }".to_string());
+        methods.push(lines);
+    }
+    let on_update = hook_entries(component, "onUpdate");
+    if !on_update.is_empty() {
+        let mut lines = vec!["  ngOnChanges(changes) {".to_string()];
+        lines.push("    if (typeof window !== \"undefined\") {".to_string());
+        for hook in on_update {
+            let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+            for line in transform_hook_lines(code) {
+                lines.push(format!("      {line}"));
+            }
+        }
+        lines.push("    }".to_string());
+        lines.push("  }".to_string());
+        methods.push(lines);
+    }
+    methods
+}
+
 pub fn generate(
     component: &Value,
     _path: &str,
@@ -740,6 +887,7 @@ pub fn generate(
         outputs: &outputs,
         trackby_idx: RefCell::new(0),
         trackby_methods: RefCell::new(Vec::new()),
+        css_blocks: RefCell::new(Vec::new()),
         modern: options.modern,
     };
     let name = component.get("name").and_then(Value::as_str).unwrap_or("Component");
@@ -808,10 +956,37 @@ pub fn generate(
     out.push_str("      :host {\n");
     out.push_str("        display: contents;\n");
     out.push_str("      }\n");
+    for (_, block) in ctx.css_blocks.borrow().iter() {
+        for line in block.lines() {
+            out.push_str("      ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
     out.push_str("    `,\n");
     out.push_str("  ],\n");
     out.push_str("})\n");
     out.push_str(&format!("export default class {name} {{\n"));
+    if let Some(get) = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object)
+    {
+        if !get.is_empty() {
+            let params = get
+                .iter()
+                .map(|(var, info)| {
+                    let ty = info
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("any");
+                    format!("public {var}: {}", normalize_quotes(ty))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!("  constructor({params}) {{}}\n"));
+        }
+    }
     for input in &inputs {
         if default_map.contains_key(input) {
             out.push_str(&format!(
@@ -833,6 +1008,12 @@ pub fn generate(
     for method in ctx.trackby_methods.borrow().iter() {
         out.push_str(method);
         out.push('\n');
+    }
+    for method in hook_methods(component) {
+        for line in method {
+            out.push_str(&line);
+            out.push('\n');
+        }
     }
     out.push_str("}\n\n");
     out.push_str("@NgModule({\n");
