@@ -269,8 +269,58 @@ fn strip_props(code: &str) -> String {
     out
 }
 
-fn transform_code(code: &str) -> String {
-    strip_props(code)
+fn replace_getter_refs(code: &str, getters: &[String]) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let is_start = chars[i].is_ascii_alphabetic() || chars[i] == '_' || chars[i] == '$';
+        let prev_ok = i == 0
+            || !(chars[i - 1].is_ascii_alphanumeric()
+                || chars[i - 1] == '_'
+                || chars[i - 1] == '$');
+        if is_start
+            && prev_ok
+            && chars[i..].starts_with(&['s', 't', 'a', 't', 'e'])
+            && (i + 5 >= chars.len()
+                || !(chars[i + 5].is_ascii_alphanumeric()
+                    || chars[i + 5] == '_'
+                    || chars[i + 5] == '$'))
+        {
+            let mut j = i + 5;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '.' {
+                j += 1;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                let start = j;
+                while j < chars.len()
+                    && (chars[j].is_ascii_alphanumeric()
+                        || chars[j] == '_'
+                        || chars[j] == '$')
+                {
+                    j += 1;
+                }
+                let prop: String = chars[start..j].iter().collect();
+                if getters.contains(&prop) {
+                    out.push_str(&prop);
+                    out.push_str("()");
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn transform_code(code: &str, getters: &[String]) -> String {
+    normalize_quotes(&replace_getter_refs(&strip_props(code), getters))
 }
 
 fn scan_props(node: &Value, props: &mut Vec<String>) {
@@ -341,13 +391,45 @@ fn pad(level: usize) -> String {
     "  ".repeat(level)
 }
 
-fn render_node(node: &Value, level: usize) -> Vec<String> {
+fn is_void_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
+            | "param" | "source" | "track" | "wbr"
+    )
+}
+
+fn is_block_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "li" | "form"
+            | "section" | "article" | "header" | "footer" | "nav" | "main" | "table" | "thead"
+            | "tbody" | "tr" | "td" | "th" | "blockquote" | "pre"
+    )
+}
+
+fn is_text_node(node: &Value) -> bool {
+    properties(node)
+        .and_then(|p| p.get("_text"))
+        .is_some_and(Value::is_string)
+        || bindings(node).is_some_and(|b| b.contains_key("_text"))
+}
+
+fn is_block_child(node: &Value) -> bool {
+    if is_text_node(node) {
+        return false;
+    }
+    let name = node_name(node);
+    is_block_tag(name) || matches!(name, "Show" | "For")
+}
+
+fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
     let p = pad(level);
     let name = node_name(node);
     if name == "Fragment" {
         let mut lines = Vec::new();
         for child in node_children(node) {
-            lines.extend(render_node(child, level));
+            lines.extend(render_node(child, level, getters));
         }
         return lines;
     }
@@ -355,7 +437,7 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         return vec![format!("{p}<slot />")];
     }
     if name == "For" {
-        let each = transform_code(binding_code(node, "each").unwrap_or(""));
+        let each = transform_code(binding_code(node, "each").unwrap_or(""), getters);
         let for_name = node
             .get("scope")
             .and_then(|s| s.get("forName"))
@@ -372,16 +454,20 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         };
         let mut lines = vec![format!("{p}{{#each {each} as {args}}}")];
         for child in node_children(node) {
-            lines.extend(render_node(child, level + 1));
+            lines.extend(render_node(child, level + 1, getters));
         }
         lines.push(format!("{p}{{/each}}"));
         return lines;
     }
     if name == "Show" {
-        let when = transform_code(binding_code(node, "when").unwrap_or(""));
+        let when = transform_code(binding_code(node, "when").unwrap_or(""), getters);
         let mut lines = vec![format!("{p}{{#if {when}}}")];
         for child in node_children(node) {
-            lines.extend(render_node(child, level + 1));
+            lines.extend(render_node(child, level + 1, getters));
+        }
+        if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
+            lines.push(format!("{p}{{:else}}"));
+            lines.extend(render_node(alt, level + 1, getters));
         }
         lines.push(format!("{p}{{/if}}"));
         return lines;
@@ -399,17 +485,17 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         if is_slot_code(code) {
             return vec![format!("{p}<slot />")];
         }
-        return vec![format!("{p}{{{}}}", transform_code(code))];
+        return vec![format!("{p}{{{}}}", transform_code(code, getters))];
     }
 
     // Detect simple input bind value pattern.
     let mut bind_value: Option<String> = None;
     if bindings(node).is_some_and(|b| b.contains_key("value") && b.contains_key("onChange")) {
         let value_code = binding_code(node, "value").unwrap_or("");
-        bind_value = Some(transform_code(value_code));
+        bind_value = Some(transform_code(value_code, getters));
     }
 
-    let mut attrs: Vec<String> = Vec::new();
+    let mut props_attrs: Vec<String> = Vec::new();
     if let Some(p) = properties(node) {
         for (key, value) in p {
             if key == "_text" || key == "className" || key.starts_with('$') {
@@ -419,11 +505,11 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
-            attrs.push(format!("{key}=\"{s}\""));
+            props_attrs.push(format!("{key}=\"{s}\""));
         }
     }
 
-    let mut event_attr: Option<(String, String, Vec<String>)> = None;
+    let mut event_data: Option<(String, String, Vec<String>)> = None;
     let mut other_bindings: Vec<String> = Vec::new();
     if let Some(b) = bindings(node) {
         for (key, val) in b {
@@ -440,7 +526,7 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
             }
             if key == "bind:value" {
                 let code = val.get("code").and_then(Value::as_str).unwrap_or("");
-                other_bindings.push(format!("bind:value={{{}}}", transform_code(code)));
+                other_bindings.push(format!("bind:value={{{}}}", transform_code(code, getters)));
                 continue;
             }
             if is_event_key(key) {
@@ -457,14 +543,14 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
                     })
                     .filter(|v: &Vec<String>| !v.is_empty())
                     .unwrap_or_else(|| vec!["event".to_string()]);
-                let mut body = transform_code(code);
-                if !body.trim_end().ends_with(';') {
+                let mut body = transform_code(code, getters).trim().to_string();
+                if !body.ends_with(';') {
                     body.push(';');
                 }
-                event_attr = Some((event, format!("({}) => {{", args.join(", ")), vec![body]));
+                event_data = Some((event, format!("({}) => {{", args.join(", ")), vec![body]));
             } else {
                 let code = val.get("code").and_then(Value::as_str).unwrap_or("");
-                other_bindings.push(format!("{key}={{{}}}", transform_code(code)));
+                other_bindings.push(format!("{key}={{{}}}", transform_code(code, getters)));
             }
         }
     }
@@ -472,25 +558,61 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         other_bindings.insert(0, format!("bind:value={{{v}}}"));
     }
 
-    if let Some((event, header, body_lines)) = event_attr {
-        let inline_children: String = node_children(node)
-            .iter()
-            .map(|c| render_node(c, 0).join(""))
-            .collect();
+    if let Some((event, header, body_lines)) = event_data {
         let mut lines = vec![format!("{p}<{name}")];
+        for attr in props_attrs.iter().chain(other_bindings.iter()) {
+            lines.push(format!("{}{}", pad(level + 1), attr));
+        }
         lines.push(format!("{}on:{event}={{{header}", pad(level + 1)));
-        for body in body_lines {
+        for body in &body_lines {
             for body_line in body.lines() {
-                lines.push(format!("{}{}", pad(level + 2), body_line));
+                lines.push(format!("{}{}", pad(level + 2), body_line.trim()));
             }
         }
-        let close = format!("}}}}>{}{}</{name}", inline_children, "");
-        lines.push(format!("{}{}", pad(level + 1), close));
+        let children = node_children(node);
+        if is_void_tag(name) {
+            lines.push(format!("{}{}", pad(level + 1), "}}"));
+            lines.push(format!("{}/>", p));
+            return lines;
+        }
+        let multiline_text = children.len() == 1
+            && properties(&children[0])
+                .and_then(|p| p.get("_text"))
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.contains('\n'));
+        if multiline_text {
+            let text = properties(&children[0])
+                .and_then(|p| p.get("_text"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            lines.push(format!("{}{}", pad(level + 1), "}}"));
+            lines.push(format!("{p}>"));
+            for tl in text.lines() {
+                lines.push(format!("{}{}", pad(level + 1), tl.trim()));
+            }
+            lines.push(format!("{p}</{name}>"));
+            return lines;
+        }
+        let mut content = String::new();
+        for child in children {
+            let block = render_node(child, level + 1, getters);
+            let child_pad = pad(level + 1);
+            for (idx, line) in block.iter().enumerate() {
+                if idx == 0 {
+                    content.push_str(line.strip_prefix(&child_pad).unwrap_or(line));
+                } else {
+                    content.push(' ');
+                    content.push_str(line.trim());
+                }
+            }
+        }
+        lines.push(format!("{}{}>{}</{}", pad(level + 1), "}}", content, name));
         lines.push(format!("{p}>"));
         return lines;
     }
 
-    let mut all_attrs: Vec<String> = attrs;
+    let mut all_attrs: Vec<String> = props_attrs;
     all_attrs.extend(other_bindings);
     let attr_join = if all_attrs.is_empty() {
         String::new()
@@ -498,11 +620,7 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
         format!(" {}", all_attrs.join(" "))
     };
 
-    if matches!(
-        name,
-        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
-            | "param" | "source" | "track" | "wbr"
-    ) {
+    if is_void_tag(name) {
         return vec![format!("{p}<{name}{attr_join} />")];
     }
 
@@ -512,31 +630,92 @@ fn render_node(node: &Value, level: usize) -> Vec<String> {
     }
     let child_blocks: Vec<Vec<String>> = children
         .iter()
-        .map(|child| render_node(child, 0))
+        .map(|child| render_node(child, level + 1, getters))
         .collect();
-    let has_special = children
-        .iter()
-        .any(|c| matches!(node_name(c), "For" | "Show"));
-    if !has_special && child_blocks.iter().all(|b| b.len() == 1) {
-        let joined: String = child_blocks.iter().map(|b| b[0].as_str()).collect();
+    let all_inline_single = children.iter().all(|c| !is_block_child(c))
+        && child_blocks.iter().all(|b| b.len() == 1);
+    if all_inline_single {
+        let child_pad = pad(level + 1);
+        let mut joined = String::new();
+        for block in &child_blocks {
+            joined.push_str(block[0].strip_prefix(&child_pad).unwrap_or(&block[0]));
+        }
         let one = format!("{p}<{name}{attr_join}>{joined}</{name}>");
         if one.len() <= 90 {
             return vec![one];
         }
     }
-    let mut lines = vec![format!("{p}<{name}{attr_join}>")];
-    let child_pad = pad(level + 1);
-    for block in child_blocks {
-        for line in block {
-            if line.is_empty() {
-                lines.push(String::new());
+    let has_direct_special = children
+        .iter()
+        .any(|c| matches!(node_name(c), "Show" | "For"));
+    if !is_block_tag(name) && has_direct_special {
+        let mut lines = vec![format!("{p}<{name}{attr_join}>")];
+        for block in child_blocks {
+            lines.extend(block);
+        }
+        if let Some(last) = lines.last_mut() {
+            last.push_str(&format!("</{name}"));
+        }
+        lines.push(format!("{p}>"));
+        return lines;
+    }
+    if !is_block_tag(name) {
+        let mut lines = vec![format!("{p}<{name}{attr_join}")];
+        let child_pad = pad(level + 1);
+        let mut first_child = true;
+        for block in child_blocks {
+            if block.is_empty() {
+                continue;
+            }
+            if first_child {
+                let first = block[0].strip_prefix(&child_pad).unwrap_or(&block[0]);
+                lines.push(format!("{}>{}", child_pad, first));
+                for l in block.iter().skip(1) {
+                    lines.push(l.clone());
+                }
+                first_child = false;
             } else {
-                lines.push(format!("{child_pad}{line}"));
+                let first = block[0].strip_prefix(&child_pad).unwrap_or(&block[0]);
+                if let Some(last) = lines.last_mut() {
+                    last.push_str(first);
+                }
+                for l in block.iter().skip(1) {
+                    lines.push(l.clone());
+                }
             }
         }
+        if let Some(last) = lines.last_mut() {
+            last.push_str(&format!("</{name}"));
+        }
+        lines.push(format!("{p}>"));
+        return lines;
+    }
+    let mut lines = vec![format!("{p}<{name}{attr_join}>")];
+    let child_pad = pad(level + 1);
+    let mut prev_inline = false;
+    for (child, block) in children.iter().zip(child_blocks.into_iter()) {
+        let inline = !is_block_child(child);
+        if inline && prev_inline {
+            if !block.is_empty() {
+                let first = block[0].strip_prefix(&child_pad).unwrap_or(&block[0]);
+                if let Some(last) = lines.last_mut() {
+                    last.push_str(first);
+                }
+                for l in block.iter().skip(1) {
+                    lines.push(l.clone());
+                }
+            }
+        } else {
+            lines.extend(block);
+        }
+        prev_inline = inline;
     }
     lines.push(format!("{p}</{name}>"));
     lines
+}
+
+fn state_kind(val: &Value) -> &str {
+    val.get("type").and_then(Value::as_str).unwrap_or("property")
 }
 
 pub fn generate(component: &Value, _path: &str) -> String {
@@ -557,26 +736,85 @@ pub fn generate(component: &Value, _path: &str) -> String {
     }
     let state = comp.get("state").and_then(Value::as_object);
     let has_state = state.is_some_and(|s| !s.is_empty());
+    let getters: Vec<String> = state
+        .map(|s| {
+            s.iter()
+                .filter(|(_, v)| state_kind(v) == "getter")
+                .map(|(k, _)| k.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let default_props = comp.get("defaultProps").and_then(Value::as_object);
 
     let mut out = String::new();
     if has_state || !props.is_empty() {
         out.push_str("<script>\n");
         if has_state {
             out.push_str("  import onChange from \"on-change\";\n");
-            if let Some(state) = state {
-                out.push('\n');
-                for (key, val) in state {
-                    let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
-                    out.push_str(&format!("  {key} = {};\n", normalize_quotes(code)));
+        }
+        if !props.is_empty() {
+            for p in &props {
+                if let Some(code) = default_props
+                    .and_then(|d| d.get(p))
+                    .and_then(|v| v.get("code"))
+                    .and_then(Value::as_str)
+                {
+                    out.push_str(&format!(
+                        "  export let {p} = {};\n",
+                        normalize_quotes(code)
+                    ));
+                } else {
+                    out.push_str(&format!("  export let {p};\n"));
                 }
             }
         }
-        if !props.is_empty() {
-            if has_state {
+        if has_state && let Some(state) = state {
+            out.push('\n');
+            let mut special_lines: Vec<String> = Vec::new();
+            let mut property_lines: Vec<String> = Vec::new();
+            let mut entries: Vec<(u8, String, Value)> = Vec::new();
+            for (key, val) in state {
+                let kind = state_kind(val);
+                let rank = match kind {
+                    "getter" => 1u8,
+                    "method" | "setter" => 0u8,
+                    "property" | "normal" => 2u8,
+                    _ => 3u8,
+                };
+                entries.push((rank, key.clone(), val.clone()));
+            }
+            entries.sort_by_key(|(rank, _, _)| *rank);
+            for (_rank, key, val) in entries {
+                let kind = state_kind(&val);
+                let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
+                if kind == "getter" {
+                    let cleaned = code.trim().strip_prefix("get ").unwrap_or(code.trim());
+                    let body = match cleaned.find('{') {
+                        Some(idx) => &cleaned[idx..],
+                        None => cleaned,
+                    };
+                    special_lines.push(format!(
+                        "  $: {key} = () => {};",
+                        normalize_quotes(body)
+                    ));
+                } else if kind == "method" || kind == "setter" {
+                    special_lines.push(format!("  function {}", normalize_quotes(code.trim())));
+                } else if kind == "function" {
+                    special_lines.push(format!("  const {key} = {};", normalize_quotes(code)));
+                } else {
+                    property_lines.push(format!("  {key} = {};", normalize_quotes(code)));
+                }
+            }
+            for line in special_lines {
+                out.push_str(&line);
                 out.push('\n');
             }
-            for p in &props {
-                out.push_str(&format!("  export let {p};\n"));
+            if !property_lines.is_empty() {
+                out.push('\n');
+                for line in property_lines {
+                    out.push_str(&line);
+                    out.push('\n');
+                }
             }
         }
         out.push_str("</script>\n\n");
@@ -584,7 +822,7 @@ pub fn generate(component: &Value, _path: &str) -> String {
 
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
         for child in children {
-            for l in render_node(child, 0) {
+            for l in render_node(child, 0, &getters) {
                 out.push_str(&l);
                 out.push('\n');
             }
