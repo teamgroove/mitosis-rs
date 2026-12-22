@@ -581,6 +581,7 @@ fn render_node(node: &Value, indent: usize) -> String {
         || (is_self_closing && attrs.len() > 1 && open_inline_len > 80)
         || (!is_self_closing && attrs.len() > 1 && open_inline_len > 80);
     let mut out = String::new();
+    let mut closed_own_line = false;
     if attrs.is_empty() {
         out.push_str(&format!("{pad}<{name}"));
     } else if !attrs_multiline {
@@ -593,10 +594,11 @@ fn render_node(node: &Value, indent: usize) -> String {
         }
         out.push('\n');
         out.push_str(&pad);
+        closed_own_line = true;
     }
 
     if is_self_closing {
-        out.push_str(" />");
+        out.push_str(if closed_own_line { "/>" } else { " />" });
         return out;
     }
 
