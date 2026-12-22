@@ -1,0 +1,48 @@
+{
+  "@type": "@builder.io/mitosis/component",
+  "children": [
+    {
+      "@type": "@builder.io/mitosis/node",
+      "bindings": {},
+      "children": [
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "_text": {
+              "bindingType": "expression",
+              "code": "props.children",
+              "type": "single"
+            }
+          },
+          "children": [],
+          "meta": {},
+          "name": "div",
+          "properties": {},
+          "scope": {}
+        }
+      ],
+      "meta": {},
+      "name": "div",
+      "properties": {
+        "class": "wrapper"
+      },
+      "scope": {}
+    }
+  ],
+  "context": {
+    "get": {},
+    "set": {}
+  },
+  "exports": {},
+  "hooks": {
+    "onEvent": [],
+    "onMount": []
+  },
+  "imports": [],
+  "inputs": [],
+  "meta": {},
+  "name": "Slots",
+  "refs": {},
+  "state": {},
+  "subComponents": []
+}

@@ -1,0 +1,17 @@
+import * as React from "react";
+
+function List(props) {
+  return (
+    <ul>
+      {props.items?.map((item) => (
+        <li>
+          <strong>{item.name}</strong>
+          <span>{item.description}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default List;
+

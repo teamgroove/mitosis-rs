@@ -1,0 +1,1 @@
+Hier liegen die Testvektoren (Goldens) aus dem echten Mitosis: die IR jeder Komponente als JSON sowie der kompilierte Zielcode für react, svelte, vue, html und solid. Neu erzeugen mit `node scripts/goldens.mjs`.

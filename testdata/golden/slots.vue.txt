@@ -1,0 +1,12 @@
+Could not replace node.
+<template>
+  <div class="wrapper"><slot /></div>
+</template>
+
+<script>
+export default defineComponent({
+  name: "slots",
+
+  props: [],
+});
+</script>

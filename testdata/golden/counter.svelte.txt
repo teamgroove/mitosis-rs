@@ -1,0 +1,27 @@
+<script>
+  import onChange from "on-change";
+
+  count = 0;
+  items = ["a", "b"];
+</script>
+
+<div class="div">
+  <button
+    on:click={(event) => {
+      state.count = state.count + 1;
+    }}>+</button
+  >
+  {#if state.count > 0}
+    <span>{state.count}</span>
+  {/if}
+  {#each state.items as item}
+    <p>{item}</p>
+  {/each}
+</div>
+
+<style>
+  .div {
+    color: red;
+    padding: 8px;
+  }
+</style>

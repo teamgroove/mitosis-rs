@@ -1,0 +1,10 @@
+<script>
+  export let onClick;
+  export let label;
+</script>
+
+<button
+  on:click={(event) => {
+    onClick && onClick(event);
+  }}>{label}</button
+>

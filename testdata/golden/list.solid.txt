@@ -1,0 +1,22 @@
+import { For } from "solid-js";
+
+function List(props) {
+  return (
+    <ul>
+      <For each={props.items}>
+        {(item, _index) => {
+          const index = _index();
+          return (
+            <li>
+              <strong>{item.name}</strong>
+              <span>{item.description}</span>
+            </li>
+          );
+        }}
+      </For>
+    </ul>
+  );
+}
+
+export default List;
+

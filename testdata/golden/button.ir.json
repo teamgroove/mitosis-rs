@@ -1,0 +1,55 @@
+{
+  "@type": "@builder.io/mitosis/component",
+  "children": [
+    {
+      "@type": "@builder.io/mitosis/node",
+      "bindings": {
+        "onClick": {
+          "arguments": [
+            "event"
+          ],
+          "bindingType": "function",
+          "code": "props.onClick && props.onClick(event)",
+          "type": "single"
+        }
+      },
+      "children": [
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "_text": {
+              "bindingType": "expression",
+              "code": "props.label",
+              "type": "single"
+            }
+          },
+          "children": [],
+          "meta": {},
+          "name": "div",
+          "properties": {},
+          "scope": {}
+        }
+      ],
+      "meta": {},
+      "name": "button",
+      "properties": {},
+      "scope": {}
+    }
+  ],
+  "context": {
+    "get": {},
+    "set": {}
+  },
+  "exports": {},
+  "hooks": {
+    "onEvent": [],
+    "onMount": []
+  },
+  "imports": [],
+  "inputs": [],
+  "meta": {},
+  "name": "Button",
+  "refs": {},
+  "state": {},
+  "subComponents": []
+}

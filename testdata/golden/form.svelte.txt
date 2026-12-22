@@ -1,0 +1,7 @@
+<script>
+  import onChange from "on-change";
+
+  value = "";
+</script>
+
+<form><input bind:value={state.value} /></form>

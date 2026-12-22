@@ -1,0 +1,8 @@
+import * as React from "react";
+
+function Slots(props) {
+  return <div className="wrapper">{props.children}</div>;
+}
+
+export default Slots;
+
