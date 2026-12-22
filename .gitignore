@@ -1,0 +1,5 @@
+/target
+node_modules/
+agent.log
+.agent-prompt.txt
+*.log

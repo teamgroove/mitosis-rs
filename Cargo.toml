@@ -1,0 +1,12 @@
+[package]
+name = "mitosis-rs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+oxc_allocator = "0.164.0"
+oxc_ast = "0.164.0"
+oxc_parser = "0.164.0"
+oxc_span = "0.164.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
