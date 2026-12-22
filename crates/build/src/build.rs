@@ -523,13 +523,42 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         }
     }
 
-    if !skipped_non_component.is_empty() {
-        eprintln!(
-            "Warnung: {} Nicht-Mitosis-JS/TS-Datei(en) übersprungen (esbuild-Transpilierung wird von mitosis-rs nicht unterstützt):",
-            skipped_non_component.len()
-        );
-        for rel in &skipped_non_component {
-            eprintln!("  {rel}");
+    // Nicht-Mitosis-JS/TS: durch dieselbe oxc-Kette wie der Parser (transpile.rs),
+    // pro Ziel eine Datei — wie das Original, das sie an esbuild gibt.
+    for rel in &skipped_non_component {
+        let source_path = root.join(rel);
+        let source = match fs::read_to_string(&source_path) {
+            Ok(source) => source,
+            Err(e) => {
+                failures.push(format!("{rel}: kann nicht lesen: {e}"));
+                continue;
+            }
+        };
+        for target in &targets {
+            let code = match crate::transpile::transpile(&source, rel, target) {
+                Ok(code) => code,
+                Err(e) => {
+                    failures.push(format!("{rel} ({target}): {e}"));
+                    continue;
+                }
+            };
+            let output_path = dest_root.join(target).join(to_js_extension(rel));
+            if args.dry_run {
+                println!("{}", output_path.display());
+                continue;
+            }
+            if let Some(parent) = output_path.parent()
+                && let Err(e) = fs::create_dir_all(parent)
+            {
+                failures.push(format!(
+                    "{}: kann Verzeichnis nicht anlegen: {e}",
+                    output_path.display()
+                ));
+                continue;
+            }
+            if let Err(e) = fs::write(&output_path, code) {
+                failures.push(format!("{}: {e}", output_path.display()));
+            }
         }
     }
 
@@ -545,6 +574,15 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
     }
 
     Ok(true)
+}
+
+/// `.ts`/`.tsx`/`.jsx` werden zu `.js`; die Endung bestimmt die Ausgabedatei.
+fn to_js_extension(rel: &str) -> String {
+    let path = Path::new(rel);
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("ts" | "tsx" | "jsx" | "js") => path.with_extension("js").to_string_lossy().into_owned(),
+        _ => rel.to_string(),
+    }
 }
 
 pub fn run(args: &[String]) -> i32 {
