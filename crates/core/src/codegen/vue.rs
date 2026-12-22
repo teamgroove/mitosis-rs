@@ -263,6 +263,175 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, Str
     }
 }
 
+fn css_namespace(component: &Value) -> Option<String> {
+    let candidates = [
+        component.get("cssNamespace"),
+        component
+            .get("meta")
+            .and_then(|m| m.get("cssNamespace")),
+        component
+            .get("meta")
+            .and_then(|m| m.get("css-namespace")),
+    ];
+    for value in candidates.into_iter().flatten() {
+        if let Some(s) = value.as_str() {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn unique_class_name(
+    base: &str,
+    styles: &[(String, Vec<(String, String)>)],
+    parsed: &[(String, String)],
+) -> String {
+    if let Some((_, existing)) = styles.iter().find(|(c, _)| c == base) {
+        if existing == parsed {
+            return base.to_string();
+        }
+        let mut index = 2usize;
+        loop {
+            let candidate = format!("{base}-{index}");
+            match styles.iter().find(|(c, _)| *c == candidate) {
+                Some((_, existing)) if existing == parsed => return candidate,
+                Some(_) => index += 1,
+                None => return candidate,
+            }
+        }
+    }
+    base.to_string()
+}
+
+fn collect_css_node_modern(
+    node: &mut Value,
+    styles: &mut Vec<(String, Vec<(String, String)>)>,
+    namespace: &str,
+    explicit_namespace: bool,
+) {
+    let raw_name = node_name(node).to_string();
+    let css_code = node
+        .get("bindings")
+        .and_then(Value::as_object)
+        .and_then(|b| b.get("css"))
+        .and_then(|b| b.get("code"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if let Some(code) = css_code {
+        let parsed = parse_css_object(&code);
+        let custom = node
+            .get("properties")
+            .and_then(Value::as_object)
+            .and_then(|p| p.get("$name"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let norm = normalize_name(custom.as_deref().unwrap_or(&raw_name));
+        let base = dash_case(if norm.is_empty() { &raw_name } else { &norm });
+        let base = if base.is_empty() { "div".to_string() } else { base };
+        let has_decls = !parsed.is_empty();
+        if has_decls {
+            let class_name = if explicit_namespace || custom.is_none() {
+                format!("{base}-{namespace}")
+            } else {
+                base
+            };
+            let class_name = unique_class_name(&class_name, styles, &parsed);
+            let existing = node
+                .get("properties")
+                .and_then(Value::as_object)
+                .and_then(|p| p.get("class"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let class_value = format!("{existing} {class_name}")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if let Some(obj) = node.as_object_mut() {
+                if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+                    props.insert("class".to_string(), Value::String(class_value));
+                }
+                if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                    b.remove("css");
+                }
+                if let Some(children) = obj.get_mut("children").and_then(Value::as_array_mut) {
+                    for child in children.iter_mut() {
+                        collect_css_node_modern(child, styles, namespace, explicit_namespace);
+                    }
+                }
+            }
+            if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == class_name) {
+                existing_style.1 = parsed;
+            } else {
+                styles.push((class_name, parsed));
+            }
+        } else if let Some(b) = node.get_mut("bindings").and_then(Value::as_object_mut) {
+            b.remove("css");
+        }
+        if !has_decls
+            && let Some(children) = node.get_mut("children").and_then(Value::as_array_mut)
+        {
+            for child in children.iter_mut() {
+                collect_css_node_modern(child, styles, namespace, explicit_namespace);
+            }
+        }
+        return;
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            collect_css_node_modern(child, styles, namespace, explicit_namespace);
+        }
+    }
+}
+
+fn generated_element_names(node: &Value) -> Vec<String> {
+    let raw = node_name(node);
+    let norm = normalize_name(raw);
+    let base = dash_case(if norm.is_empty() { "div" } else { &norm });
+    let mut names = vec![raw.to_string()];
+    if !norm.is_empty() {
+        names.push(norm);
+    }
+    if !base.is_empty() {
+        names.push(base);
+    }
+    names
+}
+
+fn strip_unbacked_generated_classes(
+    node: &mut Value,
+    styles: &[(String, Vec<(String, String)>)],
+) {
+    let generated = generated_element_names(node);
+    if let Some(props) = node.get_mut("properties").and_then(Value::as_object_mut) {
+        if let Some(Value::String(class)) = props.get("class") {
+            let kept: Vec<&str> = class
+                .split_whitespace()
+                .filter(|token| {
+                    !generated.iter().any(|g| g == token)
+                        || styles.iter().any(|(c, _)| c == token)
+                })
+                .collect();
+            if kept.is_empty() {
+                props.remove("class");
+            } else {
+                props.insert(
+                    "class".to_string(),
+                    Value::String(kept.join(" ")),
+                );
+            }
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            strip_unbacked_generated_classes(child, styles);
+        }
+    }
+}
+
 fn scan_refs(node: &Value, props: &mut Vec<String>, noise: &mut usize) {
     if let Some(b) = bindings(node) {
         for (_key, val) in b {
@@ -902,12 +1071,39 @@ fn kebab_component(name: &str) -> String {
     out
 }
 
-pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
+pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let mut comp = component.clone();
     let mut styles: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let modern = options.modern;
+    let explicit_ns = css_namespace(component);
+    let component_ns = component
+        .get("name")
+        .and_then(Value::as_str)
+        .map(kebab_component)
+        .filter(|s| !s.is_empty());
+    let modern_ns = explicit_ns
+        .clone()
+        .or(component_ns)
+        .unwrap_or_else(|| "css".to_string());
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
-            collect_css_node(child, &mut styles);
+            if modern {
+                collect_css_node_modern(
+                    child,
+                    &mut styles,
+                    &modern_ns,
+                    explicit_ns.is_some(),
+                );
+            } else {
+                collect_css_node(child, &mut styles);
+            }
+        }
+    }
+    if modern
+        && let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut)
+    {
+        for child in children.iter_mut() {
+            strip_unbacked_generated_classes(child, &styles);
         }
     }
     let css = css_to_string(&styles);
