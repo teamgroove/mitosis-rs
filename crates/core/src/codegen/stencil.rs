@@ -286,6 +286,9 @@ fn text_like(node: &Value) -> bool {
 fn render_attrs(node: &Value, event_props: &[String], contexts: &[String]) -> Vec<String> {
     let mut normal: Vec<String> = Vec::new();
     let mut events: Vec<String> = Vec::new();
+    if bindings(node).is_some_and(|b| b.contains_key("css")) {
+        normal.push(format!("class=\"{}\"", node_name(node)));
+    }
     if let Some(props) = properties(node) {
         for (key, value) in props {
             if key == "_text" || key == "css" || key.starts_with('$') {
@@ -609,7 +612,40 @@ fn render_show(node: &Value, event_props: &[String], contexts: &[String], indent
         .and_then(|m| m.get("else"))
         .map(|alt| render_branch_nodes(std::slice::from_ref(alt), event_props, contexts))
         .unwrap_or_else(|| "null".to_string());
-    vec![format!("{prec}{{{when} ? {truthy} : {else_value}}}")]
+    let one = format!("{prec}{{{when} ? {truthy} : {else_value}}}");
+    if one.len() <= 80 {
+        return vec![one];
+    }
+    let child = node_children(node);
+    let single_child = if child.len() == 1 { Some(&child[0]) } else { None };
+    let mut lines = vec![format!("{prec}{{{when}")];
+    let nested = single_child.filter(|c| node_name(c) == "For").and_then(|c| {
+        let rendered = render_node(c, event_props, contexts, prec.len() + 4);
+        if rendered.len() > 1 {
+            Some(rendered)
+        } else {
+            None
+        }
+    });
+    if let Some(rendered) = nested {
+        let qprec = " ".repeat(indent + 2);
+        let first = rendered[0]
+            .trim()
+            .strip_prefix('{')
+            .unwrap_or(rendered[0].trim())
+            .to_string();
+        lines.push(format!("{qprec}? {first}"));
+        for line in &rendered[1..rendered.len() - 1] {
+            lines.push(line.clone());
+        }
+        let last = rendered.last().unwrap().trim();
+        let last = last.strip_suffix('}').unwrap_or(last);
+        lines.push(format!("{}{}", " ".repeat(indent + 4), last));
+    } else {
+        lines.push(format!("{}? {}", " ".repeat(indent + 2), truthy));
+    }
+    lines.push(format!("{}: {}}}", " ".repeat(indent + 2), else_value));
+    lines
 }
 
 fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent: usize) -> Vec<String> {
@@ -727,6 +763,124 @@ fn is_props_children(node: &Value) -> bool {
     binding_code(node, "_text").is_some_and(|c| c.trim() == "props.children")
 }
 
+fn find_css_node<'a>(node: &'a Value) -> Option<&'a Value> {
+    if binding_code(node, "css").is_some() {
+        return Some(node);
+    }
+    for child in node_children(node) {
+        if let Some(found) = find_css_node(child) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn parse_css_object(code: &str) -> Vec<(String, String)> {
+    let trimmed = code.trim();
+    let inner = if trimmed.starts_with('{') && trimmed.ends_with('}') {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    };
+    let mut entries: Vec<(String, String)> = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    for c in inner.chars() {
+        if let Some(q) = quote {
+            current.push(c);
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' => {
+                quote = Some(c);
+                current.push(c);
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                current.push(c);
+            }
+            ')' | ']' | '}' => {
+                depth -= 1;
+                current.push(c);
+            }
+            ',' if depth == 0 => {
+                parts.push(std::mem::take(&mut current));
+            }
+            _ => current.push(c),
+        }
+    }
+    if !current.trim().is_empty() {
+        parts.push(current);
+    }
+    for part in parts {
+        let part = part.trim().trim_end_matches(|c| c == ';' || c == ',');
+        if part.is_empty() {
+            continue;
+        }
+        let Some(colon) = part.find(':') else { continue };
+        let key = part[..colon].trim().trim_matches('"').trim_matches('\'').to_string();
+        let mut value = part[colon + 1..].trim().to_string();
+        value = value.trim_matches('\'').trim_matches('"').to_string();
+        // Remove quotes around quoted segments like '8px' inside longer values.
+        value = normalize_quotes(&value);
+        value = value.trim_matches('"').to_string();
+        if !key.is_empty() {
+            entries.push((key, value));
+        }
+    }
+    entries
+}
+
+fn hook_lines(code: &str, event_props: &[String], contexts: &[String], base: usize) -> Vec<String> {
+    let transformed = transform_code(code, event_props, contexts);
+    let mut prepared = String::new();
+    for raw in transformed.lines() {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let mut line = t.to_string();
+        if !(line.ends_with(';') || line.ends_with('{') || line.ends_with('}') || line.ends_with(',')) {
+            line.push(';');
+        }
+        prepared.push_str(&line);
+        prepared.push('\n');
+    }
+    format_block(&prepared, base)
+}
+
+fn dep_name(dep: &str) -> String {
+    let trimmed = dep.trim();
+    let base = trimmed
+        .strip_prefix("state.")
+        .or_else(|| trimmed.strip_prefix("props."))
+        .unwrap_or(trimmed);
+    base.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
+    component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get(key))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> Result<String, String> {
     let name = component
         .get("name")
@@ -775,17 +929,28 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
             }
         }
     }
+    let on_mount = hook_array(component, "onMount");
+    let on_update = hook_array(component, "onUpdate");
+    let on_unmount = component
+        .get("hooks")
+        .and_then(Value::as_object)
+        .and_then(|h| h.get("onUnMount"))
+        .and_then(|v| v.get("code"))
+        .and_then(Value::as_str);
     let has_events = props.iter().any(|p| is_event_prop(p));
     let has_props = props.iter().any(|p| !is_event_prop(p));
-    let has_state = !state_lines.is_empty();
-    let root_is_show = component
+    let root_node = component
         .get("children")
         .and_then(Value::as_array)
-        .and_then(|c| c.first())
-        .is_some_and(|c| node_name(c) == "Show");
+        .and_then(|c| c.first());
+    let root_is_show = root_node.is_some_and(|c| node_name(c) == "Show");
+    let has_state = !state_lines.is_empty();
     let mut imports = vec!["Component", "h", "Fragment"];
     if root_is_show {
         imports.push("Host");
+    }
+    if !on_update.is_empty() {
+        imports.push("Watch");
     }
     if has_events {
         imports.push("Event");
@@ -819,6 +984,20 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
     }
     out.push_str("\n@Component({\n");
     out.push_str(&format!("  tag: \"{}\",\n", dash_case(name)));
+    if let Some(css_node) = root_node.and_then(find_css_node) {
+        if let Some(code) = binding_code(css_node, "css") {
+            let entries = parse_css_object(code);
+            if !entries.is_empty() {
+                let selector = node_name(css_node);
+                out.push_str("\n  styles: `\n");
+                out.push_str(&format!("          .{selector} {{\n"));
+                for (key, value) in entries {
+                    out.push_str(&format!("          {key}: {value};\n"));
+                }
+                out.push_str("        }\n`,\n");
+            }
+        }
+    }
     out.push_str("})\n");
     out.push_str(&format!("export class {name} {{\n"));
     for line in prop_lines.iter().chain(state_lines.iter()) {
@@ -835,8 +1014,50 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         }
         out.push('\n');
     }
-    out.push_str("  componentDidLoad() {}\n\n");
-    out.push_str("  render() {\n");
+    for (i, hook) in on_update.iter().enumerate() {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let body = hook_lines(code, &event_props, &contexts, 4);
+        out.push_str(&format!("  watch{i}Fn() {{\n"));
+        for line in &body {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("  }\n\n");
+        if let Some(deps) = hook.get("depsArray").and_then(Value::as_array) {
+            for dep in deps.iter().filter_map(Value::as_str).map(dep_name) {
+                out.push_str(&format!("  @Watch(\"{dep}\")\n"));
+            }
+        }
+        out.push_str(&format!("  watch{i}() {{\n    this.watch{i}Fn();\n  }}\n\n"));
+    }
+    let mut did_load_body: Vec<String> = Vec::new();
+    for hook in &on_mount {
+        let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        did_load_body.extend(hook_lines(code, &event_props, &contexts, 4));
+    }
+    for i in 0..on_update.len() {
+        did_load_body.push(format!("    this.watch{i}Fn();"));
+    }
+    if did_load_body.is_empty() {
+        out.push_str("  componentDidLoad() {}\n");
+    } else {
+        out.push_str("  componentDidLoad() {\n");
+        for line in &did_load_body {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("  }\n");
+    }
+    if let Some(code) = on_unmount {
+        let body = hook_lines(code, &event_props, &contexts, 4);
+        out.push_str("  disconnectedCallback() {\n");
+        for line in &body {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("  }\n");
+    }
+    out.push_str("\n  render() {\n");
     let children = component
         .get("children")
         .and_then(Value::as_array)
