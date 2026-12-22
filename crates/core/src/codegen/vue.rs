@@ -792,7 +792,7 @@ fn inline_fragment(node: &Value) -> Option<String> {
         return None;
     }
     if name == "Slot" {
-        return Some("<slot />".to_string());
+        return render_slot_inline(node);
     }
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
@@ -819,7 +819,7 @@ fn inline_fragment(node: &Value) -> Option<String> {
         if is_slot_binding(code) {
             return Some("<slot />".to_string());
         }
-        return Some(format!("{{{{ {code} }}}}"));
+        return Some(format!("{{{{ {} }}}}", normalize_quotes(code)));
     }
     let (_, attr_str) = node_attrs(node);
     if is_self_closing_tag(name) {
@@ -828,6 +828,27 @@ fn inline_fragment(node: &Value) -> Option<String> {
     let children = node_children(node);
     if children.is_empty() {
         return Some(format!("<{name}{attr_str}></{name}>"));
+    }
+    if children.len() == 1
+        && node_name(&children[0]) == "div"
+        && !is_text_node(&children[0])
+    {
+        return None;
+    }
+    if children.len() > 1 && children.iter().any(node_is_block_like) {
+        return None;
+    }
+    if children.iter().any(|child| {
+        !is_text_node(child) && child_has_dynamic_text(child)
+    }) {
+        return None;
+    }
+    if children.iter().any(|child| {
+        node_name(child) != "Slot"
+            && !node_children(child).is_empty()
+            && has_slot_descendant(child)
+    }) {
+        return None;
     }
     let mut inner = String::new();
     for child in children {
@@ -839,6 +860,78 @@ fn inline_fragment(node: &Value) -> Option<String> {
         inner
     };
     Some(format!("<{name}{attr_str}>{inner}</{name}>"))
+}
+
+fn child_has_dynamic_text(node: &Value) -> bool {
+    if binding_code(node, "_text").is_some_and(|c| !c.is_empty()) {
+        return true;
+    }
+    node_children(node).iter().any(child_has_dynamic_text)
+}
+
+fn has_slot_descendant(node: &Value) -> bool {
+    if node_name(node) == "Slot" {
+        return true;
+    }
+    node_children(node).iter().any(has_slot_descendant)
+}
+
+fn slot_name_value(node: &Value) -> Option<String> {
+    binding_code(node, "name")
+        .map(str::to_string)
+        .or_else(|| {
+            properties(node)
+                .and_then(|p| p.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+}
+
+fn slot_inner_html(node: &Value, inline: bool) -> String {
+    let children = node_children(node);
+    let mut inner = String::new();
+    for child in children {
+        if inline {
+            if let Some(frag) = inline_fragment(child) {
+                inner.push_str(&frag);
+            } else {
+                inner.push_str(&render_node(child, 0).join(""));
+            }
+        } else {
+            inner.push_str(&render_node(child, 0).join(""));
+        }
+    }
+    inner
+}
+
+fn render_slot_inline(node: &Value) -> Option<String> {
+    let name = slot_name_value(node);
+    let inner = slot_inner_html(node, true);
+    match name.as_deref() {
+        Some("default") | None => {
+            if inner.is_empty() {
+                Some("<slot />".to_string())
+            } else {
+                Some(format!("<slot>{inner}</slot>"))
+            }
+        }
+        Some(slot) => Some(format!("<slot name=\"{slot}\">{inner}</slot>")),
+    }
+}
+
+fn render_slot(node: &Value, pad: &str) -> Vec<String> {
+    let name = slot_name_value(node);
+    let inner = slot_inner_html(node, false);
+    match name.as_deref() {
+        Some("default") | None => {
+            if inner.is_empty() {
+                vec![format!("{pad}<slot />")]
+            } else {
+                vec![format!("{pad}<slot>{inner}</slot>")]
+            }
+        }
+        Some(slot) => vec![format!("{pad}<slot name=\"{slot}\">{inner}</slot>")],
+    }
 }
 
 fn render_show_branch(directive: &str, children: &[Value], indent: usize) -> Vec<String> {
@@ -861,7 +954,7 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
         return render_children(node_children(node), indent);
     }
     if name == "Slot" {
-        return vec![format!("{pad}<slot />")];
+        return render_slot(node, &pad);
     }
     if name == "For" {
         let each = binding_code(node, "each").unwrap_or("");
@@ -944,7 +1037,8 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
         if is_slot_binding(code) {
             return vec![format!("{pad}<slot />")];
         }
-        return vec![format!("{pad}{{{{ {code} }}}}")];
+        let normalized = normalize_quotes(code);
+        return vec![format!("{pad}{{{{ {normalized} }}}}")];
     }
 
     let (attrs, attr_str) = node_attrs(node);
@@ -1070,6 +1164,80 @@ fn kebab_component(name: &str) -> String {
     out
 }
 
+fn render_user_imports(component: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let Some(imports) = component.get("imports").and_then(Value::as_array) else {
+        return lines;
+    };
+    for import in imports {
+        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let Some(map) = import.get("imports").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut defaults = Vec::new();
+        let mut named = Vec::new();
+        let mut namespace = None;
+        for (local, imported) in map {
+            match imported.as_str() {
+                Some("default") => defaults.push(local.clone()),
+                Some("*") => namespace = Some(local.clone()),
+                Some(imported) => {
+                    if local == imported {
+                        named.push(local.clone());
+                    } else {
+                        named.push(format!("{imported} as {local}"));
+                    }
+                }
+                None => {}
+            }
+        }
+        if let Some(ns) = namespace {
+            lines.push(format!("import * as {ns} from \"{path}\";"));
+        } else if !defaults.is_empty() {
+            let default = defaults[0].clone();
+            if named.is_empty() {
+                lines.push(format!("import {default} from \"{path}\";"));
+            } else {
+                lines.push(format!(
+                    "import {default}, {{ {} }} from \"{path}\";",
+                    named.join(", ")
+                ));
+            }
+        } else if !named.is_empty() {
+            lines.push(format!("import {{ {} }} from \"{path}\";", named.join(", ")));
+        }
+    }
+    lines
+}
+
+fn context_key(context: &Value) -> Option<String> {
+    let name = context.get("name").and_then(Value::as_str)?;
+    if name.starts_with('\'') || name.starts_with('"') {
+        Some(normalize_quotes(name))
+    } else {
+        Some(format!("{name}.key"))
+    }
+}
+
+fn render_context_value(value: &Value) -> Option<String> {
+    let obj = value.as_object()?;
+    if let Some(code) = obj.get("code").and_then(Value::as_str) {
+        return Some(normalize_quotes(code));
+    }
+    if let Some(r) = obj.get("ref").and_then(Value::as_str) {
+        return Some(normalize_quotes(r));
+    }
+    let mut parts = Vec::new();
+    for (key, val) in obj {
+        parts.push(format!("{key}: {}", render_context_value(val)?));
+    }
+    if parts.is_empty() {
+        Some("{}".to_string())
+    } else {
+        Some(format!("{{ {} }}", parts.join(", ")))
+    }
+}
+
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let mut comp = component.clone();
     let mut styles: Vec<(String, Vec<(String, String)>)> = Vec::new();
@@ -1159,6 +1327,13 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     lines.push("</template>".to_string());
     lines.push(String::new());
     lines.push("<script>".to_string());
+    let user_imports = render_user_imports(&comp);
+    for line in &user_imports {
+        lines.push(line.clone());
+    }
+    if !user_imports.is_empty() {
+        lines.push(String::new());
+    }
     lines.push("export default defineComponent({".to_string());
 
     let name = comp.get("name").and_then(Value::as_str).unwrap_or("");
@@ -1214,6 +1389,49 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
                 .join(", ");
             sections.push(vec![format!("  props: [{items}],")]);
         }
+    }
+
+    let context_set = comp
+        .get("context")
+        .and_then(|c| c.get("set"))
+        .and_then(Value::as_object);
+    let context_get = comp
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object);
+    let has_set = context_set.is_some_and(|m| !m.is_empty());
+    let has_get = context_get.is_some_and(|m| !m.is_empty());
+    if has_set || has_get {
+        let mut section = Vec::new();
+        if let Some(set) = context_set
+            && !set.is_empty()
+        {
+            section.push("  provide() {".to_string());
+            section.push("    const _this = this;".to_string());
+            section.push("    return {".to_string());
+            for entry in set.values() {
+                if let (Some(key), Some(value)) = (
+                    context_key(entry),
+                    entry.get("value").and_then(render_context_value),
+                ) {
+                    section.push(format!("      [{key}]: {value},"));
+                }
+            }
+            section.push("    };".to_string());
+            section.push("  },".to_string());
+        }
+        if let Some(get) = context_get
+            && !get.is_empty()
+        {
+            section.push("  inject: {".to_string());
+            for (var, entry) in get {
+                if let Some(key) = context_key(entry) {
+                    section.push(format!("    {var}: {key},"));
+                }
+            }
+            section.push("  },".to_string());
+        }
+        sections.push(section);
     }
 
     if let Some(state) = comp.get("state").and_then(Value::as_object)

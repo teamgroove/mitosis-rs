@@ -35,6 +35,17 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if has_hooks {
         out.push_str("import { useEffect } from \"react\";\n");
     }
+    let context_get = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object);
+    if context_get.is_some_and(|m| !m.is_empty()) {
+        out.push_str("import { useContext } from \"react\";\n");
+    }
+    for line in render_user_imports(component) {
+        out.push_str(&line);
+        out.push('\n');
+    }
     out.push('\n');
 
     out.push_str(&format!("function {name}(props) {{\n"));
@@ -85,6 +96,20 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         ));
     }
 
+    if let Some(get) = context_get {
+        for (var, info) in get {
+            let ctx_name = info
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("Context");
+            let ctx_name = convert_quotes(ctx_name);
+            out.push_str(&format!("  const {var} = useContext({ctx_name});\n"));
+        }
+        if !get.is_empty() {
+            out.push('\n');
+        }
+    }
+
     for hook in &on_mount {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
         emit_effect(&mut out, &hook_body_lines(code), "[]");
@@ -109,6 +134,35 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         .map(|v| v.as_slice())
         .unwrap_or(&[]);
 
+    if let Some((pname, provider_value)) = context_provider(component) {
+        out.push_str("  return (\n");
+        out.push_str(&format!("    <{pname}.Provider\n"));
+        match provider_value {
+            ContextProviderValue::Object(lines) => {
+                out.push_str("      value={{\n");
+                for line in &lines {
+                    out.push_str(&format!("        {line},\n"));
+                }
+                out.push_str("      }}\n");
+            }
+            ContextProviderValue::Expr(expr) => {
+                out.push_str(&format!("      value={{{expr}}}\n"));
+            }
+        }
+        out.push_str("    >\n");
+        if children.len() == 1 {
+            out.push_str(&render_node_ex(&children[0], 6, true));
+        } else {
+            out.push_str(
+                &children
+                    .iter()
+                    .map(|child| render_node_ex(child, 6, true))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
+        out.push_str(&format!("\n    </{pname}.Provider>\n  );\n"));
+    } else {
     let root_text = children.len() == 1 && child_text_inline(&children[0]).is_some();
     let root_special = children.len() == 1
         && matches!(
@@ -154,10 +208,104 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         out.push_str(&rendered);
         out.push_str("\n  );\n");
     }
+    }
 
     out.push_str("}\n\n");
     out.push_str(&format!("export default {name};\n"));
     out
+}
+
+fn render_user_imports(component: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let Some(imports) = component.get("imports").and_then(Value::as_array) else {
+        return lines;
+    };
+    for import in imports {
+        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let Some(map) = import.get("imports").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut defaults = Vec::new();
+        let mut named = Vec::new();
+        let mut namespace = None;
+        for (local, imported) in map {
+            match imported.as_str() {
+                Some("default") => defaults.push(local.clone()),
+                Some("*") => namespace = Some(local.clone()),
+                Some(imported) => {
+                    if local == imported {
+                        named.push(local.clone());
+                    } else {
+                        named.push(format!("{imported} as {local}"));
+                    }
+                }
+                None => {}
+            }
+        }
+        if let Some(ns) = namespace {
+            lines.push(format!("import * as {ns} from \"{path}\";"));
+        } else if !defaults.is_empty() {
+            let default = defaults[0].clone();
+            if named.is_empty() {
+                lines.push(format!("import {default} from \"{path}\";"));
+            } else {
+                lines.push(format!(
+                    "import {default}, {{ {} }} from \"{path}\";",
+                    named.join(", ")
+                ));
+            }
+        } else if !named.is_empty() {
+            lines.push(format!("import {{ {} }} from \"{path}\";", named.join(", ")));
+        }
+    }
+    lines
+}
+
+enum ContextProviderValue {
+    Object(Vec<String>),
+    Expr(String),
+}
+
+fn context_provider(component: &Value) -> Option<(String, ContextProviderValue)> {
+    let set = component
+        .get("context")
+        .and_then(|c| c.get("set"))
+        .and_then(Value::as_object)?;
+    let entry = set.values().next()?;
+    let name = entry.get("name").and_then(Value::as_str)?.to_string();
+    let value = entry.get("value")?;
+    let obj = value.as_object()?;
+    if let Some(code) = obj.get("code").and_then(Value::as_str) {
+        return Some((name, ContextProviderValue::Expr(convert_quotes(code))));
+    }
+    if let Some(r) = obj.get("ref").and_then(Value::as_str) {
+        return Some((name, ContextProviderValue::Expr(convert_quotes(r))));
+    }
+    let mut lines = Vec::new();
+    for (key, val) in obj {
+        let rendered = render_context_scalar(val)?;
+        lines.push(format!("{key}: {rendered}"));
+    }
+    Some((name, ContextProviderValue::Object(lines)))
+}
+
+fn render_context_scalar(value: &Value) -> Option<String> {
+    let obj = value.as_object()?;
+    if let Some(code) = obj.get("code").and_then(Value::as_str) {
+        return Some(convert_quotes(code));
+    }
+    if let Some(r) = obj.get("ref").and_then(Value::as_str) {
+        return Some(convert_quotes(r));
+    }
+    let mut parts = Vec::new();
+    for (key, val) in obj {
+        parts.push(format!("{key}: {}", render_context_scalar(val)?));
+    }
+    if parts.is_empty() {
+        Some("{}".to_string())
+    } else {
+        Some(format!("{{ {}, }}", parts.join(", ")))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1165,6 +1313,7 @@ fn render_node_ex(node: &Value, indent: usize, is_root: bool) -> String {
     match name {
         "Show" => return render_show(node, indent, is_root),
         "For" => return render_for(node, indent),
+        "Slot" => return render_slot(node, indent),
         "Fragment" => {
             let mut parts = Vec::new();
             for child in children_of(node) {
@@ -1235,7 +1384,7 @@ fn render_node_ex(node: &Value, indent: usize, is_root: bool) -> String {
         inline_candidate = Some(open);
     } else if all_attrs_inline && children.len() == 1 && !child_is_text {
         let child_inline = render_node(&children[0], 0);
-        if !child_inline.contains('\n') {
+        if !child_inline.contains('\n') && child_inline.trim_start().starts_with('{') {
             let open = if attrs_inline_joined.is_empty() {
                 format!("<{name}>")
             } else {
@@ -1464,6 +1613,23 @@ fn collect_attrs(node: &Value) -> Vec<Attr> {
     attrs.extend(normal_bindings);
     attrs.extend(event_bindings);
     attrs
+}
+
+fn render_slot(node: &Value, indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    let prop = prop_str(node, "name")
+        .map(|name| format!("props.{name}"))
+        .unwrap_or_else(|| "props.children".to_string());
+    let children = children_of(node);
+    if children.is_empty() {
+        return format!("{pad}<>{{{prop}}}</>");
+    }
+    let fallback = children
+        .iter()
+        .map(|child| render_node(child, 0).trim().to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("{pad}<>{{{prop} || {fallback}}}</>")
 }
 
 fn render_show_branch(value: &Value, indent: usize) -> String {

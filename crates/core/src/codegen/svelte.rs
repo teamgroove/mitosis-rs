@@ -542,6 +542,110 @@ fn is_slot_code(code: &str) -> bool {
     code == "props.children" || code == "$$slots.default" || code == "children"
 }
 
+fn is_slot_node(node: &Value) -> bool {
+    node_name(node) == "Slot" || binding_code(node, "_text").is_some_and(is_slot_code)
+}
+
+fn render_slot(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
+    let p = pad(level);
+    let name_attr = properties(node)
+        .and_then(|p| p.get("name"))
+        .and_then(Value::as_str)
+        .or_else(|| binding_code(node, "name"));
+    let children = node_children(node);
+    if children.is_empty() {
+        return match name_attr {
+            Some(name) => vec![format!("{p}<slot name=\"{name}\" />")],
+            None => vec![format!("{p}<slot />")],
+        };
+    }
+    let inner: String = children
+        .iter()
+        .map(|child| render_node(child, 0, getters).join(""))
+        .collect();
+    match name_attr {
+        Some(name) => vec![format!("{p}<slot name=\"{name}\">{inner}</slot>")],
+        None => vec![format!("{p}<slot >{inner}</slot >")],
+    }
+}
+
+fn render_user_imports(component: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let Some(imports) = component.get("imports").and_then(Value::as_array) else {
+        return lines;
+    };
+    for import in imports {
+        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let Some(map) = import.get("imports").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut defaults = Vec::new();
+        let mut named = Vec::new();
+        let mut namespace = None;
+        for (local, imported) in map {
+            match imported.as_str() {
+                Some("default") => defaults.push(local.clone()),
+                Some("*") => namespace = Some(local.clone()),
+                Some(imported) => {
+                    if local == imported {
+                        named.push(local.clone());
+                    } else {
+                        named.push(format!("{imported} as {local}"));
+                    }
+                }
+                None => {}
+            }
+        }
+        if let Some(ns) = namespace {
+            lines.push(format!("import * as {ns} from \"{path}\";"));
+        } else if !defaults.is_empty() {
+            let default = defaults[0].clone();
+            if named.is_empty() {
+                lines.push(format!("import {default} from \"{path}\";"));
+            } else {
+                lines.push(format!(
+                    "import {default}, {{ {} }} from \"{path}\";",
+                    named.join(", ")
+                ));
+            }
+        } else if !named.is_empty() {
+            lines.push(format!("import {{ {} }} from \"{path}\";", named.join(", ")));
+        }
+    }
+    lines
+}
+
+fn render_context_scalar(value: &Value) -> Option<String> {
+    let obj = value.as_object()?;
+    if let Some(code) = obj.get("code").and_then(Value::as_str) {
+        return Some(normalize_quotes(code));
+    }
+    if let Some(r) = obj.get("ref").and_then(Value::as_str) {
+        return Some(normalize_quotes(r));
+    }
+    let mut parts = Vec::new();
+    for (key, val) in obj {
+        parts.push(format!("{key}: {}", render_context_scalar(val)?));
+    }
+    if parts.is_empty() {
+        Some("{}".to_string())
+    } else {
+        Some(format!("{{ {}, }}", parts.join(", ")))
+    }
+}
+
+fn context_value_entries(value: &Value) -> Option<Vec<String>> {
+    let obj = value.as_object()?;
+    if obj.contains_key("code") || obj.contains_key("ref") {
+        return None;
+    }
+    let mut lines = Vec::new();
+    for (key, val) in obj {
+        lines.push(format!("{key}: {}", render_context_scalar(val)?));
+    }
+    Some(lines)
+}
+
 fn pad(level: usize) -> String {
     "  ".repeat(level)
 }
@@ -589,7 +693,7 @@ fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
         return lines;
     }
     if name == "Slot" {
-        return vec![format!("{p}<slot />")];
+        return render_slot(node, level, getters);
     }
     if name == "For" {
         let each = transform_code(binding_code(node, "each").unwrap_or(""), getters);
@@ -644,7 +748,10 @@ fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
         if is_slot_code(code) {
             return vec![format!("{p}<slot />")];
         }
-        return vec![format!("{p}{{{}}}", transform_code(code, getters))];
+        return vec![format!(
+            "{p}{{{}}}",
+            normalize_quotes(&transform_code(code, getters))
+        )];
     }
 
     // Detect simple input bind value pattern.
@@ -808,7 +915,7 @@ fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
             joined.push_str(block[0].strip_prefix(&child_pad).unwrap_or(&block[0]));
         }
         let one = format!("{p}<{name}{attr_join}>{joined}</{name}>");
-        if one.len() <= 90 {
+        if one.len() <= 80 {
             return vec![one];
         }
     }
@@ -825,7 +932,7 @@ fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
             joined.push_str(block[0].strip_prefix(&child_pad).unwrap_or(&block[0]));
         }
         let one = format!("{p}<{name}{attr_join}>{joined}</{name}>");
-        if one.len() <= 90 {
+        if one.len() <= 80 {
             return vec![one];
         }
     }
@@ -874,9 +981,11 @@ fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
     let mut lines = vec![format!("{p}<{name}{attr_join}>")];
     let child_pad = pad(level + 1);
     let mut prev_inline = false;
+    let mut prev_show = false;
     for (child, block) in children.iter().zip(child_blocks) {
         let inline = !is_block_child(child);
-        if inline && prev_inline {
+        let slot_after_show = prev_show && is_slot_node(child);
+        if (inline && prev_inline) || slot_after_show {
             if !block.is_empty() {
                 let first = block[0].strip_prefix(&child_pad).unwrap_or(&block[0]);
                 if let Some(last) = lines.last_mut() {
@@ -890,6 +999,7 @@ fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
             lines.extend(block);
         }
         prev_inline = inline;
+        prev_show = node_name(child) == "Show";
     }
     lines.push(format!("{p}</{name}>"));
     lines
@@ -968,10 +1078,46 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     let has_hooks =
         !on_mount.is_empty() || !on_update.is_empty() || on_unmount.is_some();
     let default_props = comp.get("defaultProps").and_then(Value::as_object);
+    let context_get = comp
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object);
+    let context_set = comp
+        .get("context")
+        .and_then(|c| c.get("set"))
+        .and_then(Value::as_object);
+    let has_get = context_get.is_some_and(|m| !m.is_empty());
+    let has_set = context_set.is_some_and(|m| !m.is_empty());
+    let has_context = has_get || has_set;
+    let user_imports = render_user_imports(&comp);
 
     let mut out = String::new();
-    if has_state || !props.is_empty() || has_hooks {
+    if has_state || !props.is_empty() || has_hooks || has_context || !user_imports.is_empty() {
         out.push_str("<script>\n");
+        let mut wrote = false;
+        let mut context_names: Vec<&str> = Vec::new();
+        if has_get {
+            context_names.push("getContext");
+        }
+        if has_set {
+            context_names.push("setContext");
+        }
+        if !context_names.is_empty() {
+            out.push_str(&format!(
+                "  import {{ {} }} from \"svelte\";\n",
+                context_names.join(", ")
+            ));
+            wrote = true;
+        }
+        if !user_imports.is_empty() {
+            if wrote {
+                out.push('\n');
+            }
+            for line in &user_imports {
+                out.push_str(&format!("  {line}\n"));
+            }
+            wrote = true;
+        }
         let mut need_svelte_import = false;
         if !on_mount.is_empty() {
             need_svelte_import = true;
@@ -981,6 +1127,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         }
         if has_update_without_deps {
             need_svelte_import = true;
+        }
+        if wrote {
+            out.push('\n');
         }
         if has_state && !modern {
             out.push_str("  import onChange from \"on-change\";\n");
@@ -1069,6 +1218,50 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
                 }
             }
             out.push('\n');
+        }
+        if has_context {
+            if !out.ends_with("\n\n") && out != "<script>\n" {
+                out.push('\n');
+            }
+            if let Some(get) = context_get {
+                for (var, info) in get {
+                    let name = info.get("name").and_then(Value::as_str).unwrap_or("");
+                    out.push_str(&format!(
+                        "  let {var} = getContext({}.key);\n",
+                        normalize_quotes(name)
+                    ));
+                }
+            }
+            if has_get && has_set {
+                out.push('\n');
+            }
+            if let Some(set) = context_set {
+                for entry in set.values() {
+                    let name = entry.get("name").and_then(Value::as_str).unwrap_or("");
+                    let key_expr = if name.starts_with('\'') || name.starts_with('"') {
+                        normalize_quotes(name)
+                    } else {
+                        format!("{name}.key")
+                    };
+                    let value = entry.get("value");
+                    let entries = value.and_then(context_value_entries);
+                    match (entries, value) {
+                        (Some(entries), _) => {
+                            out.push_str(&format!("  setContext({key_expr}, {{\n"));
+                            for line in entries {
+                                out.push_str(&format!("    {line},\n"));
+                            }
+                            out.push_str("  });\n");
+                        }
+                        (None, Some(value)) => {
+                            let scalar = render_context_scalar(value)
+                                .unwrap_or_else(|| "{}".to_string());
+                            out.push_str(&format!("  setContext({key_expr}, {scalar});\n"));
+                        }
+                        (None, None) => {}
+                    }
+                }
+            }
         }
         for hook in &on_mount {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");

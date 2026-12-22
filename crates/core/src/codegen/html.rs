@@ -352,6 +352,13 @@ fn is_event_key(key: &str) -> bool {
     b.len() > 2 && key.starts_with("on") && b[2].is_ascii_uppercase()
 }
 
+fn is_text_node(node: &Value) -> bool {
+    properties(node)
+        .and_then(|p| p.get("_text"))
+        .is_some_and(Value::is_string)
+        || bindings(node).and_then(|b| b.get("_text")).is_some()
+}
+
 fn is_children_node(node: &Value) -> bool {
     let code = binding_code(node, "_text")
         .or_else(|| {
@@ -617,6 +624,21 @@ fn render_node(
     if name == "Fragment" {
         return render_children(node_children(node), opts, scope_vars, indent);
     }
+    if name == "Slot" {
+        let slot_name = properties(node)
+            .and_then(|p| p.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| binding_code(node, "name").map(str::to_string));
+        let inner: String = node_children(node)
+            .iter()
+            .map(|child| render_node(child, opts, scope_vars, 0).join(""))
+            .collect();
+        return match slot_name {
+            Some(name) => vec![format!("{prec}<slot name=\"{name}\">{inner}</slot>")],
+            None => vec![format!("{prec}<slot>{inner}</slot>")],
+        };
+    }
 
     let has_data = bindings(node).is_some_and(|b| !b.is_empty());
     let mut extra_attrs: Vec<(String, String)> = Vec::new();
@@ -643,19 +665,27 @@ fn render_node(
     if let Some(code) = binding_code(node, "_text")
         && !code.is_empty() {
             opts.has_text = true;
+            let js_code = normalize_quotes(code);
             let mut parts = Vec::new();
-            let sc = scope_lines(scope_vars, code, "el");
+            let sc = scope_lines(scope_vars, &js_code, "el");
             if !sc.is_empty() {
                 parts.push(sc);
             }
-            parts.push(format!("renderTextNode(el, {code});"));
+            parts.push(format!("renderTextNode(el, {js_code});"));
             opts.add_change(&el_id, &parts.join("\n"));
             let attr = opts.binding_attr();
-            return vec![if opts.modern {
-                format!("{prec}<template {attr}=\"{el_id}\"></template>")
-            } else {
-                format!("{prec}<template {attr}=\"{el_id}\"><!-- {code} --></template>")
-            }];
+            if opts.modern {
+                return vec![format!("{prec}<template {attr}=\"{el_id}\"></template>")];
+            }
+            let one_line = format!("{prec}<template {attr}=\"{el_id}\"><!-- {code} --></template>");
+            if one_line.chars().count() <= 80 {
+                return vec![one_line];
+            }
+            return vec![
+                format!("{prec}<template {attr}=\"{el_id}\">"),
+                format!("{prec}  <!-- {code} -->"),
+                format!("{prec}</template>"),
+            ];
         }
 
     if name == "For" {
@@ -861,7 +891,11 @@ fn render_node(
             .and_then(Value::as_str)
             .is_some();
         let is_special = matches!(node_name(child), "For");
-        !is_placeholder && !is_special && (is_text_static || child_blocks[0].len() == 1)
+        let is_div_child = name == "div" && node_name(child) == "div" && !is_text_node(child);
+        !is_placeholder
+            && !is_special
+            && !is_div_child
+            && (is_text_static || child_blocks[0].len() == 1)
     };
     if single_inline {
         let child_line = child_blocks.into_iter().next().unwrap().join("");
