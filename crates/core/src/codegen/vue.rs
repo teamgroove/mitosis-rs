@@ -1210,6 +1210,263 @@ fn render_user_imports(component: &Value) -> Vec<String> {
     lines
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum RefStyle {
+    Template,
+    Script,
+}
+
+fn is_js_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || c == '$'
+}
+
+fn is_js_ident_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+fn previous_non_ws_is_dot(out: &str) -> bool {
+    out.chars().rev().find(|c| !c.is_whitespace()) == Some('.')
+}
+
+fn rewrite_refs_range(
+    chars: &[char],
+    i: &mut usize,
+    out: &mut String,
+    style: RefStyle,
+    stop_at_closing_brace: bool,
+) {
+    let n = chars.len();
+    let mut brace_depth = 0i32;
+    while *i < n {
+        let c = chars[*i];
+        if stop_at_closing_brace {
+            if c == '{' {
+                brace_depth += 1;
+            } else if c == '}' {
+                if brace_depth == 0 {
+                    *i += 1;
+                    return;
+                }
+                brace_depth -= 1;
+            }
+        }
+        if c == '\'' || c == '"' {
+            let quote = c;
+            out.push(c);
+            *i += 1;
+            while *i < n {
+                let ch = chars[*i];
+                out.push(ch);
+                *i += 1;
+                if ch == '\\' && *i < n {
+                    out.push(chars[*i]);
+                    *i += 1;
+                } else if ch == quote {
+                    break;
+                }
+            }
+            continue;
+        }
+        if c == '`' {
+            out.push(c);
+            *i += 1;
+            while *i < n {
+                let ch = chars[*i];
+                if ch == '\\' && *i + 1 < n {
+                    out.push(ch);
+                    out.push(chars[*i + 1]);
+                    *i += 2;
+                } else if ch == '`' {
+                    out.push(ch);
+                    *i += 1;
+                    break;
+                } else if ch == '$' && *i + 1 < n && chars[*i + 1] == '{' {
+                    out.push('$');
+                    out.push('{');
+                    *i += 2;
+                    rewrite_refs_range(chars, i, out, style, true);
+                } else {
+                    out.push(ch);
+                    *i += 1;
+                }
+            }
+            continue;
+        }
+        if c == '/' && *i + 1 < n && chars[*i + 1] == '/' {
+            while *i < n {
+                let ch = chars[*i];
+                out.push(ch);
+                *i += 1;
+                if ch == '\n' {
+                    break;
+                }
+            }
+            continue;
+        }
+        if c == '/' && *i + 1 < n && chars[*i + 1] == '*' {
+            out.push('/');
+            out.push('*');
+            *i += 2;
+            while *i < n {
+                if *i + 1 < n && chars[*i] == '*' && chars[*i + 1] == '/' {
+                    out.push('*');
+                    out.push('/');
+                    *i += 2;
+                    break;
+                }
+                out.push(chars[*i]);
+                *i += 1;
+            }
+            continue;
+        }
+        if is_js_ident_start(c) {
+            let start = *i;
+            while *i < n && is_js_ident_char(chars[*i]) {
+                *i += 1;
+            }
+            let word: String = chars[start..*i].iter().collect();
+            if (word == "state" || word == "props")
+                && !previous_non_ws_is_dot(out)
+                && *i < n
+                && chars[*i] == '.'
+            {
+                let mut j = *i + 1;
+                while j < n && chars[j].is_whitespace() {
+                    j += 1;
+                }
+                if j < n && is_js_ident_start(chars[j]) {
+                    let mut k = j;
+                    while k < n && is_js_ident_char(chars[k]) {
+                        k += 1;
+                    }
+                    let member: String = chars[j..k].iter().collect();
+                    // `props.children` is emitted as `<slot />` by the template renderer.
+                    if style == RefStyle::Template && word == "props" && member == "children" {
+                        for ch in &chars[start..k] {
+                            out.push(*ch);
+                        }
+                    } else {
+                        match style {
+                            RefStyle::Template => out.push_str(&member),
+                            RefStyle::Script => {
+                                out.push_str("this.");
+                                out.push_str(&member);
+                            }
+                        }
+                    }
+                    *i = k;
+                    continue;
+                }
+            }
+            for ch in &chars[start..*i] {
+                out.push(*ch);
+            }
+            continue;
+        }
+        out.push(c);
+        *i += 1;
+    }
+}
+
+fn rewrite_refs(code: &str, style: RefStyle) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len());
+    let mut i = 0usize;
+    rewrite_refs_range(&chars, &mut i, &mut out, style, false);
+    out
+}
+
+fn modernize_template_node(node: &mut Value) {
+    if let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut) {
+        for val in bindings.values_mut() {
+            if let Some(obj) = val.as_object_mut()
+                && let Some(code) = obj.get("code").and_then(Value::as_str).map(str::to_string)
+            {
+                obj.insert(
+                    "code".to_string(),
+                    Value::String(rewrite_refs(&code, RefStyle::Template)),
+                );
+            }
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            modernize_template_node(child);
+        }
+    }
+    if let Some(else_val) = node.get_mut("meta").and_then(|m| m.get_mut("else")) {
+        match else_val {
+            Value::Array(items) => {
+                for item in items.iter_mut() {
+                    modernize_template_node(item);
+                }
+            }
+            Value::Object(_) => modernize_template_node(else_val),
+            _ => {}
+        }
+    }
+}
+
+fn modernize_script_value(value: &mut Value) {
+    match value {
+        Value::Object(obj) => {
+            if let Some(code) = obj.get("code").and_then(Value::as_str).map(str::to_string) {
+                obj.insert(
+                    "code".to_string(),
+                    Value::String(rewrite_refs(&code, RefStyle::Script)),
+                );
+            }
+            for child in obj.values_mut() {
+                modernize_script_value(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                modernize_script_value(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn modernize_component(component: &mut Value) {
+    if let Some(children) = component.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            modernize_template_node(child);
+        }
+    }
+    if let Some(state) = component.get_mut("state") {
+        modernize_script_value(state);
+    }
+    if let Some(hooks) = component.get_mut("hooks") {
+        modernize_script_value(hooks);
+    }
+    if let Some(set) = component
+        .get_mut("context")
+        .and_then(Value::as_object_mut)
+        .and_then(|c| c.get_mut("set"))
+    {
+        modernize_script_value(set);
+    }
+}
+
+fn has_define_component_import(component: &Value) -> bool {
+    component
+        .get("imports")
+        .and_then(Value::as_array)
+        .is_some_and(|imports| {
+            imports.iter().any(|import| {
+                import.get("path").and_then(Value::as_str) == Some("vue")
+                    && import
+                        .get("imports")
+                        .and_then(Value::as_object)
+                        .and_then(|map| map.get("defineComponent"))
+                        .and_then(Value::as_str)
+                        == Some("defineComponent")
+            })
+        })
+}
+
 fn context_key(context: &Value) -> Option<String> {
     let name = context.get("name").and_then(Value::as_str)?;
     if name.starts_with('\'') || name.starts_with('"') {
@@ -1287,20 +1544,17 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             scan_refs(child, &mut props, &mut noise);
         }
     }
-    let on_mount = hook_array(&comp, "onMount");
-    let on_update = hook_array(&comp, "onUpdate");
-    let on_unmount = hook_object(&comp, "onUnMount");
-    for hook in &on_mount {
+    for hook in hook_array(&comp, "onMount") {
         if let Some(code) = hook.get("code").and_then(Value::as_str) {
             count_refs(code, &mut props, &mut noise);
         }
     }
-    for hook in &on_update {
+    for hook in hook_array(&comp, "onUpdate") {
         if let Some(code) = hook.get("code").and_then(Value::as_str) {
             count_refs(code, &mut props, &mut noise);
         }
     }
-    if let Some(hook) = on_unmount
+    if let Some(hook) = hook_object(&comp, "onUnMount")
         && let Some(code) = hook.get("code").and_then(Value::as_str)
     {
         count_refs(code, &mut props, &mut noise);
@@ -1312,6 +1566,13 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             }
         }
     }
+
+    if modern {
+        modernize_component(&mut comp);
+    }
+    let on_mount = hook_array(&comp, "onMount");
+    let on_update = hook_array(&comp, "onUpdate");
+    let on_unmount = hook_object(&comp, "onUnMount");
 
     let mut template_lines: Vec<String> = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
@@ -1334,10 +1595,16 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     lines.push(String::new());
     lines.push("<script>".to_string());
     let user_imports = render_user_imports(&comp);
+    let mut has_any_import = false;
+    if modern && !has_define_component_import(&comp) {
+        lines.push("import { defineComponent } from \"vue\";".to_string());
+        has_any_import = true;
+    }
     for line in &user_imports {
         lines.push(line.clone());
+        has_any_import = true;
     }
-    if !user_imports.is_empty() {
+    if has_any_import {
         lines.push(String::new());
     }
     lines.push("export default defineComponent({".to_string());
