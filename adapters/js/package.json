@@ -1,0 +1,8 @@
+{
+  "name": "mitosis-rs-js-adapter",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bytecodealliance/preview2-shim": "^0.32.3"
+  }
+}

@@ -1,0 +1,12 @@
+[package]
+name = "mitosis-rs-component"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mitosis-rs-core = { path = "../core" }
+serde_json = "1.0.157"
+wit-bindgen = "0.64.1"
