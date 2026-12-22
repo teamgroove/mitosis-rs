@@ -1319,8 +1319,14 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     }
 
     let mut lines: Vec<String> = Vec::new();
-    for _ in 0..noise {
-        lines.push("Could not replace node.".to_string());
+    // "Could not replace node." ist eine Diagnose des Originals, die dessen CLI nach stdout
+    // schreibt. Für das Byte-Gate wird sie nachgebildet — die Anzahl stammt aus `count_refs`,
+    // also einer Zählung von `props`/`state`-Vorkommen. Im Standardmodus hat sie nichts in der
+    // Ausgabe zu suchen: sie ist kein Vue-Code und landet sonst in der geschriebenen .vue-Datei.
+    if !options.modern {
+        for _ in 0..noise {
+            lines.push("Could not replace node.".to_string());
+        }
     }
     lines.push("<template>".to_string());
     lines.extend(template_lines);

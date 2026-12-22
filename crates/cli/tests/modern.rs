@@ -135,3 +135,18 @@ fn modern_store_has_no_valtio_either() {
     let out = run_with(STORE, &["-t", "react"]);
     assert!(!out.contains("valtio"), "useStore zieht valtio:\n{out}");
 }
+
+/// Die Vue-Ausgabe des Originals trägt eine Diagnose in stdout: "Could not replace node."
+/// Im Standardmodus ist das kein Vue-Code und darf nicht in der Datei landen.
+#[test]
+fn vue_output_carries_no_foreign_diagnostics() {
+    let out = run(&["-t", "vue"]);
+    assert!(
+        !out.contains("Could not replace node"),
+        "Diagnose des Originals in der Standardausgabe:\n{out}"
+    );
+    assert!(
+        out.trim_start().starts_with("<template>"),
+        "Vue-Ausgabe muss mit <template> beginnen:\n{out}"
+    );
+}
