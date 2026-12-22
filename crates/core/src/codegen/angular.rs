@@ -371,10 +371,10 @@ fn find_key_code(node: &Value, depth: usize) -> Option<String> {
     if depth > 100 {
         return None;
     }
-    if let Some(code) = binding_code(node, "key") {
-        if !code.trim().is_empty() {
-            return Some(code.to_string());
-        }
+    if let Some(code) = binding_code(node, "key")
+        && !code.trim().is_empty()
+    {
+        return Some(code.to_string());
     }
     for child in node_children(node) {
         if let Some(found) = find_key_code(child, depth + 1) {
@@ -661,7 +661,8 @@ fn text_content_refs(children: &[&Value], ctx: &Ctx) -> Option<String> {
     for child in children {
         if let Some(text) = render_text_node(child) {
             parts.push(text);
-        } else if let Some(code) = binding_code(child, "_text") {
+        } else {
+            let code = binding_code(child, "_text")?;
             let trimmed = code.trim();
             if trimmed.is_empty() {
                 return None;
@@ -671,8 +672,6 @@ fn text_content_refs(children: &[&Value], ctx: &Ctx) -> Option<String> {
             } else {
                 parts.push(format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs)));
             }
-        } else {
-            return None;
         }
     }
     Some(parts.join(" "))
@@ -1101,14 +1100,17 @@ fn default_props_lines(component: &Value) -> Vec<String> {
 }
 
 
-fn transform_hook_lines(code: &str) -> Vec<String> {
+fn transform_hook_lines(code: &str, base: usize) -> Vec<String> {
     let normalized = class_code(code);
-    let lines: Vec<&str> = normalized.lines().collect();
     let mut out = Vec::new();
-    for raw in lines {
+    let mut depth = 0usize;
+    for raw in normalized.lines() {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             continue;
+        }
+        if trimmed.starts_with('}') && depth > 0 {
+            depth -= 1;
         }
         let mut transformed = trimmed.to_string();
         if !transformed.ends_with(';')
@@ -1117,7 +1119,14 @@ fn transform_hook_lines(code: &str) -> Vec<String> {
         {
             transformed.push(';');
         }
-        out.push(transformed);
+        out.push(format!(
+            "{}{}",
+            " ".repeat(base + depth * 2),
+            transformed
+        ));
+        if transformed.ends_with('{') {
+            depth += 1;
+        }
     }
     out
 }
@@ -1145,9 +1154,7 @@ fn hook_methods(component: &Value) -> Vec<Vec<String>> {
         lines.push("    if (typeof window !== \"undefined\") {".to_string());
         for hook in on_mount {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-            for line in transform_hook_lines(code) {
-                lines.push(format!("      {line}"));
-            }
+            lines.extend(transform_hook_lines(code, 6));
         }
         lines.push("    }".to_string());
         lines.push("  }".to_string());
@@ -1158,9 +1165,7 @@ fn hook_methods(component: &Value) -> Vec<Vec<String>> {
         let mut lines = vec!["  ngOnDestroy() {".to_string()];
         for hook in on_unmount {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-            for line in transform_hook_lines(code) {
-                lines.push(format!("    {line}"));
-            }
+            lines.extend(transform_hook_lines(code, 4));
         }
         lines.push("  }".to_string());
         methods.push(lines);
@@ -1171,9 +1176,7 @@ fn hook_methods(component: &Value) -> Vec<Vec<String>> {
         lines.push("    if (typeof window !== \"undefined\") {".to_string());
         for hook in on_update {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-            for line in transform_hook_lines(code) {
-                lines.push(format!("      {line}"));
-            }
+            lines.extend(transform_hook_lines(code, 6));
         }
         lines.push("    }".to_string());
         lines.push("  }".to_string());
@@ -1276,51 +1279,64 @@ pub fn generate(
     out.push_str("    `,\n");
     out.push_str("  ],\n");
     out.push_str("})\n");
-    let mut members: Vec<String> = Vec::new();
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
     if let Some(get) = component
         .get("context")
         .and_then(|c| c.get("get"))
         .and_then(Value::as_object)
+        && !get.is_empty()
     {
-        if !get.is_empty() {
-            let params = get
-                .iter()
-                .map(|(var, info)| {
-                    let ty = info
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("any");
-                    format!("public {var}: {}", normalize_quotes(ty))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            members.push(format!("  constructor({params}) {{}}"));
-        }
+        let params = get
+            .iter()
+            .map(|(var, info)| {
+                let ty = info
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("any");
+                format!("public {var}: {}", normalize_quotes(ty))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        fields.push(format!("  constructor({params}) {{}}"));
     }
     for input in &inputs {
         if default_map.contains_key(input) {
-            members.push(format!(
+            fields.push(format!(
                 "  @Input() {input} = defaultProps[\"{input}\"];"
             ));
         } else {
-            members.push(format!("  @Input() {input};"));
+            fields.push(format!("  @Input() {input};"));
         }
     }
     for output in &outputs {
-        members.push(format!("  @Output() {output} = new EventEmitter<any>();"));
+        fields.push(format!("  @Output() {output} = new EventEmitter<any>();"));
     }
-    members.extend(state_lines(component));
-    members.extend(ctx.trackby_methods.iter().cloned());
+    if !fields.is_empty() {
+        groups.push(fields);
+    }
+    let state = state_lines(component);
+    if !state.is_empty() {
+        groups.push(state);
+    }
+    if !ctx.trackby_methods.is_empty() {
+        groups.push(ctx.trackby_methods.clone());
+    }
     for method in hook_methods(component) {
-        members.extend(method);
+        groups.push(method);
     }
-    if members.is_empty() {
+    if groups.is_empty() {
         out.push_str(&format!("export default class {name} {{}}\n\n"));
     } else {
         out.push_str(&format!("export default class {name} {{\n"));
-        for member in members {
-            out.push_str(&member);
-            out.push('\n');
+        for (idx, group) in groups.into_iter().enumerate() {
+            if idx > 0 {
+                out.push('\n');
+            }
+            for member in group {
+                out.push_str(&member);
+                out.push('\n');
+            }
         }
         out.push_str("}\n\n");
     }
