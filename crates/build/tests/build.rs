@@ -159,7 +159,7 @@ fn js_only_config_aborts_with_json_hint() {
 }
 
 #[test]
-fn non_component_js_ts_is_skipped_with_warning() {
+fn non_component_js_ts_is_transpiled_like_the_original() {
     let dir = temp_dir("skip-js");
     fs::create_dir_all(dir.join("src")).expect("src anlegen");
     fs::write(
@@ -188,11 +188,14 @@ fn non_component_js_ts_is_skipped_with_warning() {
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Warnung"), "stderr: {stderr}");
-    assert!(stderr.contains("src/helper.ts"), "stderr: {stderr}");
     assert!(dir.join("dist/react/src/comp.jsx").is_file());
-    assert!(!dir.join("dist/react/src/helper.js").exists());
+
+    // Nicht-Mitosis-`.ts` wird seit der oxc-Kette transpiliert, nicht mehr übersprungen.
+    let helper = dir.join("dist/react/src/helper.js");
+    assert!(helper.is_file(), "helper.js fehlt");
+    let code = fs::read_to_string(&helper).expect("helper.js lesen");
+    assert!(!code.contains(": number"), "Typen nicht gestrippt: {code}");
+    assert!(code.contains("42"), "Wert fehlt: {code}");
     let _ = fs::remove_dir_all(&dir);
 }
 
