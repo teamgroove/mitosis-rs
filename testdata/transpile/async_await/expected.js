@@ -18,10 +18,9 @@ var __async = (__this, __arguments, generator) => {
     step((generator = generator.apply(__this, __arguments)).next());
   });
 };
-function load(url) {
+export function load(url) {
   return __async(this, null, function* () {
     const res = yield fetch(url);
     return yield res.text();
   });
 }
-export { load }

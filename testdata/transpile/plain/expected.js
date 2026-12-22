@@ -1,5 +1,4 @@
-const add = (a, b) => a + b;
-function greet(name) {
+export const add = (a, b) => a + b;
+export function greet(name) {
   return `hi ${name}`;
 }
-export { add, greet }

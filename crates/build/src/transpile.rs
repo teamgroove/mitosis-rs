@@ -10,10 +10,12 @@
 //! verlangt ein `Scoping`, und das liefert nur der `SemanticBuilder`.
 //!
 //! Das Original prägt das Ergebnis noch über Babel/esbuild: zwei Leerzeichen
-//! Einrückung, `n =>` statt `(n) =>`, Deklarationen ohne `export` plus eine
-//! gebündelte Export-Liste am Dateiende, mehrzeilige Objektliterale und kein
+//! Einrückung, `n =>` statt `(n) =>`, mehrzeilige Objektliterale und kein
 //! abschließendes Semikolon/Newline. Diese gemessenen Formatregeln setzt der
-//! Nachlauf unten über die oxc-Ausgabe.
+//! Nachlauf unten über die oxc-Ausgabe. Im Standardmodus bleiben die
+//! Export-Deklarationen (`export const …`) erhalten; nur im Kompatibilitätsmodus
+//! (`MITOSIS_COMPAT`) wird wie bei Babel in eine Export-Liste am Dateiende
+//! umgruppiert.
 use std::path::Path;
 
 use oxc_allocator::Allocator;
@@ -71,12 +73,20 @@ pub fn transpile(source: &str, path: &str, _target: &str) -> Result<String, Stri
         ..CodegenOptions::default()
     };
     let code = Codegen::new().with_options(codegen_options).build(&program).code;
-    Ok(format_like_original(&code))
+    Ok(format_like_original(
+        &code,
+        std::env::var_os("MITOSIS_COMPAT").is_some(),
+    ))
 }
 
-fn format_like_original(code: &str) -> String {
-    let (without_exports, exports) = regroup_exports(code);
-    let lowered = lower_classes(&without_exports);
+fn format_like_original(code: &str, compat: bool) -> String {
+    let (source, exports) = if compat {
+        let (without_exports, exports) = regroup_exports(code);
+        (without_exports, exports)
+    } else {
+        (code.to_string(), Vec::new())
+    };
+    let lowered = lower_classes(&source);
     let lowered = lower_async_functions(&lowered);
     let formatted = expand_object_literals(&lowered);
     let formatted = strip_arrow_single_param_parens(&formatted);
@@ -595,7 +605,9 @@ fn count_braces(line: &str) -> i32 {
 }
 
 fn class_name_from_line(line: &str) -> Option<String> {
-    let rest = line.strip_prefix("class ")?;
+    let rest = line.strip_prefix("export ").unwrap_or(line);
+    let rest = rest.strip_prefix("default ").unwrap_or(rest);
+    let rest = rest.strip_prefix("class ")?;
     let name: String = rest.chars().take_while(|c| is_ident_continue(*c as u8)).collect();
     is_identifier(&name).then_some(name)
 }
@@ -627,7 +639,7 @@ fn lower_classes(code: &str) -> String {
 
     while index < lines.len() {
         let line = &lines[index];
-        let class_name = if line.starts_with("class ") && line.contains('{') {
+        let class_name = if line.contains("class ") && line.contains('{') {
             class_name_from_line(line)
         } else {
             None
@@ -920,18 +932,15 @@ fn strip_arrow_single_param_parens(code: &str) -> String {
 mod tests {
     use super::transpile;
 
-    /// Byte-genau das, was die Original-CLI (`mitosis build`, esbuild/Babel) aus einer
-    /// Nicht-Mitosis-`.ts`-Datei macht: 99 Bytes, `export const` wird zu `const` +
-    /// `export { … }`, **kein** abschließendes Newline.
+    /// Standardmodus: `export const` bleibt erhalten, nur Typen und Format werden
+    /// angepasst; kein abschließendes Newline.
     #[test]
-    fn transpiles_typescript_like_the_original() {
+    fn transpiles_typescript_in_modern_mode() {
         let source = "export const double = (n: number): number => n * 2;\n\
                       export function greet(name: string) { return `hi ${name}`; }\n";
-        let expected = "const double = n => n * 2;\n\
-                        function greet(name) {\n  return `hi ${name}`;\n}\n\
-                        export { double, greet }";
+        let expected = "export const double = n => n * 2;\n\
+                        export function greet(name) {\n  return `hi ${name}`;\n}";
         let got = transpile(source, "helper.ts", "react").expect("transpile");
         assert_eq!(got, expected, "\n--- erwartet ---\n{expected}\n--- bekommen ---\n{got}");
-        assert_eq!(got.len(), 99, "Original ist 99 Bytes lang");
     }
 }

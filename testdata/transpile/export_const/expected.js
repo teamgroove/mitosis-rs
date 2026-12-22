@@ -1,2 +1,1 @@
-const x = 42;
-export { x }
+export const x = 42
