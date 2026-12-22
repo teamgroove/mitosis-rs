@@ -778,6 +778,26 @@ fn find_css_node(node: &Value) -> Option<&Value> {
     None
 }
 
+
+/// `borderRadius` -> `border-radius`, `WebkitTransform` -> `-webkit-transform`.
+fn css_property_name(prop: &str) -> String {
+    let mut out = String::new();
+    for (i, ch) in prop.char_indices() {
+        if ch.is_uppercase() {
+            if i > 0 {
+                out.push('-');
+            }
+            if i == 0 && prop.len() > 1 && prop.chars().nth(1).is_some_and(char::is_uppercase) {
+                out.push('-');
+            }
+            out.extend(ch.to_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn parse_css_object(code: &str) -> Vec<(String, String)> {
     let trimmed = code.trim();
     let inner = if trimmed.starts_with('{') && trimmed.ends_with('}') {
@@ -996,7 +1016,10 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
             out.push_str("\n  styles: `\n");
             out.push_str(&format!("          .{selector} {{\n"));
             for (key, value) in entries {
-                out.push_str(&format!("          {key}: {value};\n"));
+                // Die Mitosis-Quelle schreibt Style-Schlüssel in React-Schreibweise
+                // (borderRadius). In einem CSS-Text ist das ungültig — dort gilt
+                // border-radius. (Derselbe Fehler steckte im Qwik-Generator.)
+                out.push_str(&format!("          {}: {value};\n", css_property_name(&key)));
             }
             out.push_str("        }\n`,\n");
         }
