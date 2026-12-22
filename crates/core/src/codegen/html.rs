@@ -1055,6 +1055,10 @@ fn build_script(
         lines.push("        return;".to_string());
         lines.push("      }".to_string());
         lines.push("      pendingUpdate = true;".to_string());
+        if opts.modern {
+            lines.push(String::new());
+            lines.push("      destroyAnyNodes();".to_string());
+        }
         for (id, code) in &opts.changes {
             lines.push(String::new());
             let attr = opts.binding_attr();
@@ -1065,8 +1069,10 @@ fn build_script(
             emit_code_block(&mut lines, code, 8);
             lines.push("      });".to_string());
         }
-        lines.push(String::new());
-        lines.push("      destroyAnyNodes();".to_string());
+        if !opts.modern {
+            lines.push(String::new());
+            lines.push("      destroyAnyNodes();".to_string());
+        }
         for hook in &on_update {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
             let formatted = format_hook_code(code, true);
@@ -1129,9 +1135,7 @@ fn build_script(
     }
     if has_text {
         lines.push(String::new());
-        push_raw(
-            &mut lines,
-            r#"    // Helper text DOM nodes
+        let mut helper = r#"    // Helper text DOM nodes
     function renderTextNode(el, text) {
       const textNode = document.createTextNode(text);
       if (el?.scope) {
@@ -1142,14 +1146,19 @@ fn build_script(
       }
       el.after(textNode);
       nodesToDestroy.push(el.nextSibling);
-    }"#,
-        );
+    }"#
+            .to_string();
+        if opts.modern {
+            helper = helper.replace(
+                "child.context = el.context;",
+                "textNode.context = el.context;",
+            );
+        }
+        push_raw(&mut lines, &helper);
     }
     if has_loop {
         lines.push(String::new());
-        push_raw(
-            &mut lines,
-            r#"    // Helper to render loops
+        let mut helper = r#"    // Helper to render loops
     function renderLoop(template, array, itemName, itemIndex, collectionName) {
       const collection = [];
       for (let [index, value] of array.entries()) {
@@ -1199,8 +1208,19 @@ fn build_script(
           return value;
         }
       } while ((el = el.parentNode));
-    }"#,
-        );
+    }"#
+            .to_string();
+        if opts.modern {
+            helper = helper.replace(
+                "this.nodesToDestroy.push(child)",
+                "nodesToDestroy.push(child)",
+            );
+            helper = helper.replace(
+                "        collection.forEach((child) => template.after(child));\n      }\n    }",
+                "      }\n      collection.forEach((child) => template.after(child));\n    }",
+            );
+        }
+        push_raw(&mut lines, &helper);
     }
     lines.push("  })();".to_string());
     lines.push("</script>".to_string());
