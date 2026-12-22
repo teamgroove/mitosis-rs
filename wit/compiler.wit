@@ -1,0 +1,9 @@
+package mitosis:compiler;
+
+interface compile {
+  compile: func(source: string, path: string, target: string) -> result<string, string>;
+  emit-ir: func(source: string) -> result<string, string>;
+  targets: func() -> list<string>;
+}
+
+world compiler { export compile; }
