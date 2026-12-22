@@ -337,17 +337,22 @@ fn is_slot_code(code: &str) -> bool {
     code == "props.children" || code == "$$slots.default" || code == "children"
 }
 
-fn render_node(node: &Value) -> Vec<String> {
+fn pad(level: usize) -> String {
+    "  ".repeat(level)
+}
+
+fn render_node(node: &Value, level: usize) -> Vec<String> {
+    let p = pad(level);
     let name = node_name(node);
     if name == "Fragment" {
         let mut lines = Vec::new();
         for child in node_children(node) {
-            lines.extend(render_node(child));
+            lines.extend(render_node(child, level));
         }
         return lines;
     }
     if name == "Slot" {
-        return vec!["<slot />".to_string()];
+        return vec![format!("{p}<slot />")];
     }
     if name == "For" {
         let each = transform_code(binding_code(node, "each").unwrap_or(""));
@@ -365,35 +370,37 @@ fn render_node(node: &Value) -> Vec<String> {
         } else {
             for_name.to_string()
         };
-        let mut lines = vec![format!("{{#each {each} as {args}}}")];
+        let mut lines = vec![format!("{p}{{#each {each} as {args}}}")];
         for child in node_children(node) {
-            lines.extend(render_node(child));
+            lines.extend(render_node(child, level + 1));
         }
-        lines.push("{/each}".to_string());
+        lines.push(format!("{p}{{/each}}"));
         return lines;
     }
     if name == "Show" {
         let when = transform_code(binding_code(node, "when").unwrap_or(""));
-        let mut lines = vec![format!("{{#if {when}}}")];
+        let mut lines = vec![format!("{p}{{#if {when}}}")];
         for child in node_children(node) {
-            lines.extend(render_node(child));
+            lines.extend(render_node(child, level + 1));
         }
-        lines.push("{/if}".to_string());
+        lines.push(format!("{p}{{/if}}"));
         return lines;
     }
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-        && !text.is_empty() {
-            return vec![text.to_string()];
-        }
+        && !text.is_empty()
+    {
+        return vec![format!("{p}{text}")];
+    }
     if let Some(code) = binding_code(node, "_text")
-        && !code.is_empty() {
-            if is_slot_code(code) {
-                return vec!["<slot />".to_string()];
-            }
-            return vec![format!("{{{}}}", transform_code(code))];
+        && !code.is_empty()
+    {
+        if is_slot_code(code) {
+            return vec![format!("{p}<slot />")];
         }
+        return vec![format!("{p}{{{}}}", transform_code(code))];
+    }
 
     // Detect simple input bind value pattern.
     let mut bind_value: Option<String> = None;
@@ -468,19 +475,18 @@ fn render_node(node: &Value) -> Vec<String> {
     if let Some((event, header, body_lines)) = event_attr {
         let inline_children: String = node_children(node)
             .iter()
-            .map(|c| render_node(c).join(""))
+            .map(|c| render_node(c, 0).join(""))
             .collect();
-        let mut lines = vec![format!("<{name}")];
-        lines.push(format!("on:{event}={{}}",));
-        // Replace the placeholder line with the header.
-        lines.pop();
-        lines.push(format!("on:{event}={{{header}"));
-        for l in body_lines {
-            lines.push(format!("  {l}"));
+        let mut lines = vec![format!("{p}<{name}")];
+        lines.push(format!("{}on:{event}={{{header}", pad(level + 1)));
+        for body in body_lines {
+            for body_line in body.lines() {
+                lines.push(format!("{}{}", pad(level + 2), body_line));
+            }
         }
-        let close_tail = format!("}}}}>{}{}</{name}", inline_children, "");
-        lines.push(close_tail);
-        lines.push(">".to_string());
+        let close = format!("}}}}>{}{}</{name}", inline_children, "");
+        lines.push(format!("{}{}", pad(level + 1), close));
+        lines.push(format!("{p}>"));
         return lines;
     }
 
@@ -497,32 +503,39 @@ fn render_node(node: &Value) -> Vec<String> {
         "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
             | "param" | "source" | "track" | "wbr"
     ) {
-        return vec![format!("<{name}{attr_join} />")];
+        return vec![format!("{p}<{name}{attr_join} />")];
     }
 
     let children = node_children(node);
     if children.is_empty() {
-        return vec![format!("<{name}{attr_join}></{name}>")];
+        return vec![format!("{p}<{name}{attr_join}></{name}>")];
     }
-    let mut child_blocks: Vec<Vec<String>> = Vec::new();
-    for child in children {
-        child_blocks.push(render_node(child));
-    }
+    let child_blocks: Vec<Vec<String>> = children
+        .iter()
+        .map(|child| render_node(child, 0))
+        .collect();
     let has_special = children
         .iter()
         .any(|c| matches!(node_name(c), "For" | "Show"));
     if !has_special && child_blocks.iter().all(|b| b.len() == 1) {
         let joined: String = child_blocks.iter().map(|b| b[0].as_str()).collect();
-        let one = format!("<{name}{attr_join}>{joined}</{name}>");
+        let one = format!("{p}<{name}{attr_join}>{joined}</{name}>");
         if one.len() <= 90 {
             return vec![one];
         }
     }
-    let mut lines = vec![format!("<{name}{attr_join}>")];
-    for b in child_blocks {
-        lines.extend(b);
+    let mut lines = vec![format!("{p}<{name}{attr_join}>")];
+    let child_pad = pad(level + 1);
+    for block in child_blocks {
+        for line in block {
+            if line.is_empty() {
+                lines.push(String::new());
+            } else {
+                lines.push(format!("{child_pad}{line}"));
+            }
+        }
     }
-    lines.push(format!("</{name}>"));
+    lines.push(format!("{p}</{name}>"));
     lines
 }
 
@@ -549,12 +562,12 @@ pub fn generate(component: &Value, _path: &str) -> String {
     if has_state || !props.is_empty() {
         out.push_str("<script>\n");
         if has_state {
-            out.push_str("import onChange from \"on-change\";\n");
+            out.push_str("  import onChange from \"on-change\";\n");
             if let Some(state) = state {
                 out.push('\n');
                 for (key, val) in state {
                     let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
-                    out.push_str(&format!("{key} = {};\n", normalize_quotes(code)));
+                    out.push_str(&format!("  {key} = {};\n", normalize_quotes(code)));
                 }
             }
         }
@@ -563,7 +576,7 @@ pub fn generate(component: &Value, _path: &str) -> String {
                 out.push('\n');
             }
             for p in &props {
-                out.push_str(&format!("export let {p};\n"));
+                out.push_str(&format!("  export let {p};\n"));
             }
         }
         out.push_str("</script>\n\n");
@@ -571,7 +584,7 @@ pub fn generate(component: &Value, _path: &str) -> String {
 
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
         for child in children {
-            for l in render_node(child) {
+            for l in render_node(child, 0) {
                 out.push_str(&l);
                 out.push('\n');
             }
@@ -581,9 +594,19 @@ pub fn generate(component: &Value, _path: &str) -> String {
     if !css.trim().is_empty() {
         out.push('\n');
         out.push_str("<style>\n");
-        out.push_str(&css);
-        out.push('\n');
+        for line in css.lines() {
+            if line.is_empty() {
+                out.push('\n');
+            } else {
+                out.push_str("  ");
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
         out.push_str("</style>\n");
+    }
+    if out.ends_with('\n') {
+        out.pop();
     }
     out
 }
