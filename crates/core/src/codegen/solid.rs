@@ -63,6 +63,91 @@ fn normalize_quotes(code: &str) -> String {
     out
 }
 
+/// Wie `normalize_quotes`, aber backtick- und string-sicher: Template-Strings und
+/// verschachtelte Anführungszeichen bleiben inhaltlich unangetastet.
+fn normalize_style_quotes(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let len = chars.len();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < len {
+        let c = chars[i];
+        if c == '\'' {
+            i += 1;
+            let mut buf = String::new();
+            while i < len {
+                let ch = chars[i];
+                if ch == '\\' && i + 1 < len {
+                    let next = chars[i + 1];
+                    if next == '\'' {
+                        buf.push('\'');
+                        i += 2;
+                        continue;
+                    } else if next == '"' {
+                        buf.push_str("\\\"");
+                        i += 2;
+                        continue;
+                    } else {
+                        buf.push('\\');
+                        buf.push(next);
+                        i += 2;
+                        continue;
+                    }
+                }
+                if ch == '\'' {
+                    i += 1;
+                    break;
+                }
+                if ch == '"' {
+                    buf.push_str("\\\"");
+                } else {
+                    buf.push(ch);
+                }
+                i += 1;
+            }
+            out.push('"');
+            out.push_str(&buf);
+            out.push('"');
+        } else if c == '"' {
+            out.push(c);
+            i += 1;
+            while i < len {
+                let ch = chars[i];
+                out.push(ch);
+                if ch == '\\' && i + 1 < len {
+                    out.push(chars[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+                if ch == '"' {
+                    break;
+                }
+            }
+        } else if c == '`' {
+            out.push(c);
+            i += 1;
+            while i < len {
+                let ch = chars[i];
+                out.push(ch);
+                if ch == '\\' && i + 1 < len {
+                    out.push(chars[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+                if ch == '`' {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
 fn is_event_key(key: &str) -> bool {
     key.starts_with("on") && key.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase())
 }
@@ -267,6 +352,7 @@ struct Ctx<'a> {
     keys: &'a [String],
     signals: &'a [String],
     plains: &'a [String],
+    modern: bool,
 }
 
 fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
@@ -281,16 +367,21 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
-            normal.push((key.clone(), format!("\"{s}\"")));
+            let out_key = if key == "css" && ctx.modern {
+                "style"
+            } else {
+                key.as_str()
+            };
+            normal.push((out_key.to_string(), format!("\"{s}\"")));
         }
     }
     if let Some(b) = bindings(node) {
         for (key, val) in b {
             if key == "_text"
-                || key == "css"
                 || key == "when"
                 || key == "each"
                 || key == "is"
+                || (key == "css" && !ctx.modern)
             {
                 continue;
             }
@@ -330,6 +421,9 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
                 ));
             } else if key == "innerHTML" {
                 events.push(("innerHTML".to_string(), format!("{{{transformed}}}")));
+            } else if key == "css" {
+                let style_code = normalize_style_quotes(&transformed);
+                normal.push(("style".to_string(), format!("{{{style_code}}}")));
             } else {
                 normal.push((key.clone(), format!("{{{transformed}}}")));
             }
@@ -540,7 +634,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     lines
 }
 
-pub fn generate(component: &Value, _path: &str, _options: super::Options) -> String {
+pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let keys = state_keys(component);
     let mut signals: Vec<String> = Vec::new();
     let mut plains: Vec<String> = Vec::new();
@@ -554,7 +648,7 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
             }
         }
     }
-    let ctx = Ctx { keys: &keys, signals: &signals, plains: &plains };
+    let ctx = Ctx { keys: &keys, signals: &signals, plains: &plains, modern: options.modern };
     let name = component.get("name").and_then(Value::as_str).unwrap_or("Component");
 
     let has_show = component
