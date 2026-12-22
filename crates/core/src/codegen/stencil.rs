@@ -410,6 +410,58 @@ fn render_slot(node: &Value, event_props: &[String], contexts: &[String], indent
     lines
 }
 
+fn render_branch_nodes(nodes: &[Value], event_props: &[String], contexts: &[String]) -> String {
+    if nodes.is_empty() {
+        return "null".to_string();
+    }
+    if nodes.len() == 1 {
+        let node = &nodes[0];
+        if let Some(text) = properties(node)
+            .and_then(|p| p.get("_text"))
+            .and_then(Value::as_str)
+        {
+            return text.trim().to_string();
+        }
+        if let Some(code) = binding_code(node, "_text") {
+            if code.trim() == "props.children" {
+                return "<slot></slot>".to_string();
+            }
+            return transform_code(code, event_props, contexts);
+        }
+    }
+    let mut parts = Vec::new();
+    for node in nodes {
+        let lines = render_node(node, event_props, contexts, 0);
+        for line in lines {
+            let t = line.trim();
+            if !t.is_empty() {
+                parts.push(t.to_string());
+            }
+        }
+    }
+    if parts.is_empty() {
+        "null".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn render_show(node: &Value, event_props: &[String], contexts: &[String], indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let when = transform_code(
+        binding_code(node, "when").unwrap_or(""),
+        event_props,
+        contexts,
+    );
+    let truthy = render_branch_nodes(node_children(node), event_props, contexts);
+    let else_value = node
+        .get("meta")
+        .and_then(|m| m.get("else"))
+        .map(|alt| render_branch_nodes(std::slice::from_ref(alt), event_props, contexts))
+        .unwrap_or_else(|| "null".to_string());
+    vec![format!("{prec}{{{when} ? {truthy} : {else_value}}}")]
+}
+
 fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent: usize) -> Vec<String> {
     let prec = " ".repeat(indent);
     let name = node_name(node);
@@ -433,7 +485,10 @@ fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent
     if name == "Slot" {
         return render_slot(node, event_props, contexts, indent);
     }
-    if name == "Show" || name == "For" {
+    if name == "Show" {
+        return render_show(node, event_props, contexts, indent);
+    }
+    if name == "For" {
         return Vec::new();
     }
     let attrs = render_attrs(node, event_props, contexts);
@@ -449,6 +504,21 @@ fn render_node(node: &Value, event_props: &[String], contexts: &[String], indent
         }
         lines.push(format!("{prec}</{name}>"));
         return lines;
+    }
+    if children.len() == 1 && node_name(&children[0]) == "Show" {
+        let rendered = render_node(&children[0], event_props, contexts, 0);
+        if rendered.len() == 1 {
+            let content = rendered[0].trim();
+            let attr_join = if attrs.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", attrs.join(" "))
+            };
+            let one = format!("{prec}<{name}{attr_join}>{content}</{name}>");
+            if one.len() <= 80 {
+                return vec![one];
+            }
+        }
     }
     // Single plain text/expression child may stay inline.
     let non_text = children.iter().filter(|c| !text_like(c) && !is_props_children(c)).count();
@@ -558,7 +628,15 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
     let has_events = props.iter().any(|p| is_event_prop(p));
     let has_props = props.iter().any(|p| !is_event_prop(p));
     let has_state = !state_lines.is_empty();
+    let root_is_show = component
+        .get("children")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+        .is_some_and(|c| node_name(c) == "Show");
     let mut imports = vec!["Component", "h", "Fragment"];
+    if root_is_show {
+        imports.push("Host");
+    }
     if has_events {
         imports.push("Event");
         imports.push("EventEmitter");
@@ -615,7 +693,14 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     if let Some(child) = children.first() {
-        let lines = render_node(child, &event_props, &contexts, 6);
+        let lines = if root_is_show {
+            let mut inner = vec!["      <Host>".to_string()];
+            inner.extend(render_node(child, &event_props, &contexts, 8));
+            inner.push("      </Host>".to_string());
+            inner
+        } else {
+            render_node(child, &event_props, &contexts, 6)
+        };
         if lines.len() == 1 {
             out.push_str(&format!("    return {};\n", lines[0].trim()));
         } else {
