@@ -68,7 +68,7 @@ fn unknown_option_exits_1() {
         .arg("--gibt-es-nicht")
         .output()
         .expect("starten");
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unbekannte Option"));
 }
@@ -79,7 +79,7 @@ fn unknown_target_exits_1() {
         .args(["-t", "angular"])
         .output()
         .expect("starten");
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unbekanntes Ziel"));
 }
