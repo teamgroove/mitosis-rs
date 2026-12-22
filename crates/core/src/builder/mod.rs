@@ -13,28 +13,45 @@ use serde_json::{Map, Value};
 
 use crate::ir::{Binding, Component, Context, Hooks, Meta, Node, Scope, StateProperty};
 
+/// Dateiname, wenn der Aufrufer keinen kennt (z. B. direkte Kern-Nutzung).
+const DEFAULT_FILE: &str = "<eingabe>";
+
 pub fn build(source: &str) -> Result<Value, String> {
+    build_with_file(source, DEFAULT_FILE)
+}
+
+/// Wie [`build`], nimmt aber den Dateinamen in jede Fehlermeldung auf.
+pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, SourceType::tsx()).parse();
     if let Some(err) = ret.diagnostics.first() {
-        return Err(format!("parse error: {err}"));
+        return Err(build_error(file, "parse", &format!("parse error: {err}")));
     }
 
     let program = &ret.program;
-    let function = find_component_function(program)?;
+    let function = find_component_function(program).map_err(|reason| {
+        build_error(file, "component", &reason)
+    })?;
     let name = function
         .id
         .as_ref()
         .map(|id| id.name.to_string())
-        .unwrap_or_else(|| "Component".to_string());
+        .ok_or_else(|| {
+            build_error(
+                file,
+                "name",
+                "anonyme Komponentenfunktion wird nicht unterstützt",
+            )
+        })?;
 
     let body = function
         .body
         .as_ref()
-        .ok_or_else(|| "Komponente ohne Body".to_string())?;
+        .ok_or_else(|| build_error(file, "body", "Komponente ohne Body"))?;
 
     let mut ctx = Ctx {
         source,
+        file,
         state: HashMap::new(),
         setters: HashMap::new(),
         state_json: BTreeMap::new(),
@@ -42,10 +59,10 @@ pub fn build(source: &str) -> Result<Value, String> {
     };
 
     for stmt in &body.statements {
-        ctx.collect_state(stmt);
-        ctx.collect_default_props(stmt);
+        ctx.collect_state(stmt)?;
+        ctx.collect_default_props(stmt)?;
     }
-    let hooks = ctx.collect_hooks(&body.statements);
+    let hooks = ctx.collect_hooks(&body.statements)?;
 
     let mut children = Vec::new();
     let mut found_return = false;
@@ -58,7 +75,7 @@ pub fn build(source: &str) -> Result<Value, String> {
         }
     }
     if !found_return {
-        return Err("Komponente ohne return-JSX".to_string());
+        return Err(build_error(file, "return", "Komponente ohne return-JSX"));
     }
 
     let component = Component {
@@ -107,8 +124,13 @@ fn find_component_function<'a>(program: &'a Program<'a>) -> Result<&'a Function<
     Err("keine Komponentenfunktion gefunden".to_string())
 }
 
+fn build_error(file: &str, field: &str, reason: &str) -> String {
+    format!("{file}: {field}: {reason}")
+}
+
 struct Ctx<'s> {
     source: &'s str,
+    file: &'s str,
     state: HashMap<String, String>,
     setters: HashMap<String, String>,
     state_json: BTreeMap<String, StateProperty>,
@@ -116,24 +138,28 @@ struct Ctx<'s> {
 }
 
 impl<'s> Ctx<'s> {
-    fn src(&self, span: Span) -> &'s str {
-        self.source
-            .get(span.start as usize..span.end as usize)
-            .unwrap_or("")
+    fn fail(&self, field: impl AsRef<str>, reason: impl AsRef<str>) -> String {
+        build_error(self.file, field.as_ref(), reason.as_ref())
     }
 
-    fn collect_default_props(&mut self, stmt: &Statement) {
+    fn src(&self, span: Span) -> Result<&'s str, String> {
+        self.source
+            .get(span.start as usize..span.end as usize)
+            .ok_or_else(|| self.fail("span", "Quelltext-Span liegt außerhalb der Eingabe"))
+    }
+
+    fn collect_default_props(&mut self, stmt: &Statement) -> Result<(), String> {
         let Statement::ExpressionStatement(expr_stmt) = stmt else {
-            return;
+            return Ok(());
         };
         let Expression::CallExpression(call) = unwrap_paren(&expr_stmt.expression) else {
-            return;
+            return Ok(());
         };
         let Expression::Identifier(callee) = &call.callee else {
-            return;
+            return Ok(());
         };
         if callee.name.as_str() != "useDefaultProps" {
-            return;
+            return Ok(());
         }
         let Some(Expression::ObjectExpression(obj)) = call
             .arguments
@@ -141,29 +167,37 @@ impl<'s> Ctx<'s> {
             .and_then(|a| a.as_expression())
             .map(unwrap_paren)
         else {
-            return;
+            return Err(self.fail(
+                "defaultProps",
+                "useDefaultProps ohne Objekt-Argument wird nicht unterstützt",
+            ));
         };
         for prop in &obj.properties {
             let ObjectPropertyKind::ObjectProperty(p) = prop else {
-                continue;
+                return Err(self.fail(
+                    "defaultProps",
+                    "nicht abbildbare Eigenschaft im useDefaultProps-Objekt",
+                ));
             };
-            let key = self.print_property_key(&p.key);
-            let code = self.print_expr(&p.value);
+            let key = self.print_property_key(&p.key)?;
+            let code = self.print_expr(&p.value)?;
             let value = StateProperty {
                 code,
                 property_type: "normal".to_string(),
                 r#type: "property".to_string(),
                 extra: Map::new(),
             };
-            if let Ok(v) = serde_json::to_value(value) {
-                self.default_props.insert(key, v);
-            }
+            let field = format!("defaultProps.{key}");
+            let v = serde_json::to_value(value)
+                .map_err(|e| self.fail(&field, format!("nicht serialisierbar: {e}")))?;
+            self.default_props.insert(key, v);
         }
+        Ok(())
     }
 
-    fn collect_state(&mut self, stmt: &Statement) {
+    fn collect_state(&mut self, stmt: &Statement) -> Result<(), String> {
         let Statement::VariableDeclaration(decl) = stmt else {
-            return;
+            return Ok(());
         };
         for d in &decl.declarations {
             let Some(init) = &d.init else { continue };
@@ -188,6 +222,7 @@ impl<'s> Ctx<'s> {
                     continue;
                 };
                 let state_name = state_id.name.to_string();
+                let field = format!("state.{state_name}");
                 if let Some(second) = pattern.elements.get(1)
                     && let Some(BindingPattern::BindingIdentifier(set_id)) =
                         binding_pattern_of_element(second)
@@ -195,12 +230,14 @@ impl<'s> Ctx<'s> {
                     self.setters
                         .insert(set_id.name.to_string(), state_name.clone());
                 }
-                let code = call
+                let init_expr = call
                     .arguments
                     .first()
                     .and_then(|a| a.as_expression())
-                    .map(|e| self.print_expr(e))
-                    .unwrap_or_else(|| "undefined".to_string());
+                    .ok_or_else(|| {
+                        self.fail(&field, "useState ohne Initialwert wird nicht unterstützt")
+                    })?;
+                let code = self.print_expr(init_expr)?;
                 self.state.insert(state_name.clone(), code.clone());
                 self.state_json.insert(
                     state_name,
@@ -211,18 +248,30 @@ impl<'s> Ctx<'s> {
                         extra: Map::new(),
                     },
                 );
-            } else if callee_name == "useStore"
-                && let Some(Expression::ObjectExpression(obj)) = call
+            } else if callee_name == "useStore" {
+                let Some(Expression::ObjectExpression(obj)) = call
                     .arguments
                     .first()
                     .and_then(|a| a.as_expression())
                     .map(unwrap_paren)
-            {
+                else {
+                    return Err(self.fail(
+                        "state",
+                        "useStore ohne Objekt-Argument wird nicht unterstützt",
+                    ));
+                };
                 for prop in &obj.properties {
                     match prop {
                         ObjectPropertyKind::ObjectProperty(p) => {
-                            let key = self.print_property_key(&p.key);
-                            let code = self.print_expr(&p.value);
+                            if matches!(p.key, PropertyKey::PrivateIdentifier(_)) {
+                                let key = self.print_property_key(&p.key)?;
+                                return Err(self.fail(
+                                    format!("state.{key}"),
+                                    "private Schlüssel im useStore-Objekt werden nicht unterstützt",
+                                ));
+                            }
+                            let key = self.print_property_key(&p.key)?;
+                            let code = self.print_expr(&p.value)?;
                             self.state.insert(key.clone(), code.clone());
                             self.state_json.insert(
                                 key,
@@ -235,8 +284,14 @@ impl<'s> Ctx<'s> {
                             );
                         }
                         ObjectPropertyKind::MethodProperty(m) => {
-                            let key = self.print_property_key(&m.key);
-                            let raw = self.src(m.span).trim().to_string();
+                            let key = self.print_property_key(&m.key)?;
+                            if m.kind == ObjectMethodKind::Method && m.value.generator {
+                                return Err(self.fail(
+                                    format!("state.{key}"),
+                                    "Generator-Methoden im useStore-Objekt werden nicht unterstützt",
+                                ));
+                            }
+                            let raw = self.src(m.span)?.trim().to_string();
                             let code = raw.replace("this.", "state.");
                             self.state.insert(key.clone(), code.clone());
                             let r#type = match m.kind {
@@ -254,14 +309,20 @@ impl<'s> Ctx<'s> {
                                 },
                             );
                         }
-                        ObjectPropertyKind::SpreadProperty(_) => {}
+                        ObjectPropertyKind::SpreadProperty(_) => {
+                            return Err(self.fail(
+                                "state",
+                                "Spread-Eigenschaften im useStore-Objekt werden nicht unterstützt",
+                            ));
+                        }
                     }
                 }
             }
         }
+        Ok(())
     }
 
-    fn collect_hooks(&self, statements: &[Statement]) -> Hooks {
+    fn collect_hooks(&self, statements: &[Statement]) -> Result<Hooks, String> {
         let mut hooks = Hooks {
             on_event: Vec::new(),
             on_mount: Vec::new(),
@@ -284,9 +345,12 @@ impl<'s> Ctx<'s> {
                 continue;
             }
             let Some(callback) = call.arguments.first().and_then(|a| a.as_expression()) else {
-                continue;
+                return Err(self.fail(
+                    format!("hooks.{callee}"),
+                    "Hook ohne Callback-Funktion wird nicht unterstützt",
+                ));
             };
-            let code = self.hook_callback_code(callback);
+            let code = self.hook_callback_code(callback)?;
             match callee {
                 "onMount" => {
                     let mut on_ssr = false;
@@ -315,7 +379,7 @@ impl<'s> Ctx<'s> {
                     {
                         for el in &arr.elements {
                             if let Some(e) = el.as_expression() {
-                                deps_array.push(Value::String(self.print_expr(e)));
+                                deps_array.push(Value::String(self.print_expr(e)?));
                             }
                         }
                     }
@@ -338,75 +402,91 @@ impl<'s> Ctx<'s> {
                 _ => {}
             }
         }
-        hooks
+        Ok(hooks)
     }
 
-    fn hook_callback_code(&self, callback: &Expression) -> String {
-        let body = match unwrap_paren(callback) {
+    fn hook_callback_code(&self, callback: &Expression) -> Result<String, String> {
+        match unwrap_paren(callback) {
             Expression::ArrowFunctionExpression(arrow) => {
                 if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
-                    Some(&body.statements[..])
+                    self.print_hook_statements(&body.statements)
                 } else if let Some(expr) = arrow.body.as_expression() {
-                    return self.print_expr(expr);
+                    self.print_expr(expr)
                 } else {
-                    None
+                    Err(self.fail("hooks", "Hook-Callback ohne Body wird nicht unterstützt"))
                 }
             }
             Expression::FunctionExpression(f) => {
-                f.body.as_ref().map(|b| &b.statements[..])
+                let body = f.body.as_ref().ok_or_else(|| {
+                    self.fail(
+                        "hooks",
+                        "Hook-Callback ohne Body wird nicht unterstützt",
+                    )
+                })?;
+                self.print_hook_statements(&body.statements)
             }
-            _ => None,
-        };
-        match body {
-            Some(statements) => self.print_hook_statements(statements),
-            None => String::new(),
+            _ => Err(self.fail(
+                "hooks",
+                "Hook-Callback ist keine Funktion und wird nicht unterstützt",
+            )),
         }
     }
 
-    fn print_hook_statements(&self, statements: &[Statement]) -> String {
+    fn print_hook_statements(&self, statements: &[Statement]) -> Result<String, String> {
         let mut lines = Vec::new();
         for stmt in statements {
-            if let Some(line) = self.hook_statement(stmt) {
+            if let Some(line) = self.hook_statement(stmt)? {
                 lines.push(line);
             }
         }
         let joined = lines.join("\n");
-        joined
+        // Optional: ein einzelnes abschließendes Semikolon darf entfallen.
+        Ok(joined
             .strip_suffix(';')
             .map(str::to_string)
-            .unwrap_or(joined)
+            .unwrap_or(joined))
     }
 
-    fn hook_statement(&self, stmt: &Statement) -> Option<String> {
+    fn hook_statement(&self, stmt: &Statement) -> Result<Option<String>, String> {
         match stmt {
-            Statement::ExpressionStatement(expr) => {
-                Some(format!("{};", self.print_expr(&expr.expression)))
-            }
+            Statement::ExpressionStatement(expr) => Ok(Some(format!(
+                "{};",
+                self.print_expr(&expr.expression)?
+            ))),
             Statement::IfStatement(if_stmt) => {
-                let test = self.print_expr(&if_stmt.test);
+                if if_stmt.alternate.is_some() {
+                    return Err(self.fail(
+                        "hooks",
+                        "else-Zweig im Hook wird nicht unterstützt",
+                    ));
+                }
+                let test = self.print_expr(&if_stmt.test)?;
                 let block = match &if_stmt.consequent {
                     Statement::BlockStatement(block) => {
-                        let inner = block
-                            .body
-                            .iter()
-                            .filter_map(|s| self.hook_statement(s))
-                            .map(|line| {
-                                line.lines()
-                                    .map(|l| format!("  {l}"))
-                                    .collect::<Vec<_>>()
-                                    .join("\n")
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        format!("{{\n{inner}\n}}")
+                        let mut lines = Vec::new();
+                        for stmt in &block.body {
+                            if let Some(line) = self.hook_statement(stmt)? {
+                                lines.push(
+                                    line.lines()
+                                        .map(|l| format!("  {l}"))
+                                        .collect::<Vec<_>>()
+                                        .join("\n"),
+                                );
+                            }
+                        }
+                        format!("{{\n{}\n}}", lines.join("\n"))
                     }
-                    other => self
-                        .hook_statement(other)
-                        .unwrap_or_else(|| "{}".to_string()),
+                    other => self.hook_statement(other)?.ok_or_else(|| {
+                        self.fail(
+                            "hooks",
+                            "nicht abbildbare Anweisung im if-Zweig des Hooks",
+                        )
+                    })?,
                 };
-                Some(format!("if ({test}) {block}"))
+                Ok(Some(format!("if ({test}) {block}")))
             }
-            _ => None,
+            Statement::EmptyStatement(_) => Ok(None),
+            _ => Err(self.fail("hooks", "nicht abbildbare Anweisung im Hook")),
         }
     }
 
@@ -437,7 +517,10 @@ impl<'s> Ctx<'s> {
 
         for attr in &el.opening_element.attributes {
             let JSXAttributeItem::Attribute(attr) = attr else {
-                continue;
+                return Err(self.fail(
+                    "attribute",
+                    "Spread-Attribute in JSX werden nicht unterstützt",
+                ));
             };
             let raw_name = jsx_attr_name(&attr.name);
             // Mitosis' For-Key wird im IR nicht als Binding abgelegt.
@@ -455,10 +538,13 @@ impl<'s> Ctx<'s> {
                     properties.insert(name, Value::Bool(true));
                 }
                 Some(JSXAttributeValue::StringLiteral(s)) => {
-                    properties.insert(
-                        name,
-                        Value::String(s.value.as_str().unwrap_or("").to_string()),
-                    );
+                    let value = s.value.as_str().ok_or_else(|| {
+                        self.fail(
+                            format!("attr.{name}"),
+                            "String-Attribut enthält keine gültige Zeichenkette",
+                        )
+                    })?;
+                    properties.insert(name, Value::String(value.to_string()));
                 }
                 Some(JSXAttributeValue::ExpressionContainer(container)) => {
                     let Some(expr) = container.expression.as_expression() else {
@@ -466,15 +552,23 @@ impl<'s> Ctx<'s> {
                     };
                     let expr = unwrap_paren(expr);
                     if is_function_expr(expr) {
-                        bindings.insert(name, self.function_binding(expr)?);
+                        let field = format!("attr.{name}");
+                        let binding = self.function_binding(expr, &field)?;
+                        bindings.insert(name, binding);
                     } else {
-                        bindings.insert(name, self.expression_binding(self.print_expr(expr)));
+                        let code = self.print_expr(expr)?;
+                        bindings.insert(name, self.expression_binding(code));
                     }
                 }
                 Some(JSXAttributeValue::Element(inner)) => {
                     out_binding_placeholder(&mut bindings, name, inner);
                 }
-                Some(JSXAttributeValue::Fragment(_)) => {}
+                Some(JSXAttributeValue::Fragment(_)) => {
+                    return Err(self.fail(
+                        format!("attr.{name}"),
+                        "Fragment als JSX-Attributwert wird nicht unterstützt",
+                    ));
+                }
             }
         }
 
@@ -580,41 +674,47 @@ impl<'s> Ctx<'s> {
                         }
                     }
                     Expression::ConditionalExpression(cond) => {
-                        out.push(self.build_conditional_show(cond));
+                        out.push(self.build_conditional_show(cond)?);
                     }
                     other => {
-                        out.push(text_binding_node(self.print_expr(other)));
+                        let code = self.print_expr(other)?;
+                        out.push(text_binding_node(code));
                     }
                 }
             }
-            JSXChild::Spread(_) => {}
+            JSXChild::Spread(_) => {
+                return Err(self.fail(
+                    "children",
+                    "Spread-Kind in JSX wird nicht unterstützt",
+                ));
+            }
         }
         Ok(())
     }
 
-    fn build_conditional_show(&self, cond: &ConditionalExpression) -> Node {
+    fn build_conditional_show(&self, cond: &ConditionalExpression) -> Result<Node, String> {
         let mut bindings = BTreeMap::new();
-        bindings.insert(
-            "when".to_string(),
-            self.expression_binding(self.print_expr(&cond.test)),
-        );
+        let test = self.print_expr(&cond.test)?;
+        bindings.insert("when".to_string(), self.expression_binding(test));
         let mut children = Vec::new();
-        self.push_branch_node(&cond.consequent, &mut children);
+        self.push_branch_node(&cond.consequent, &mut children)?;
         let mut meta = Meta::default();
         if !matches!(unwrap_paren(&cond.alternate), Expression::NullLiteral(_)) {
             let mut alt = Vec::new();
-            self.push_branch_node(&cond.alternate, &mut alt);
-            if alt.len() == 1
-                && let Ok(v) = serde_json::to_value(&alt[0])
-            {
+            self.push_branch_node(&cond.alternate, &mut alt)?;
+            if alt.len() == 1 {
+                let v = serde_json::to_value(&alt[0]).map_err(|e| {
+                    self.fail("Show", format!("else-Zweig nicht serialisierbar: {e}"))
+                })?;
                 meta.extra.insert("else".to_string(), v);
-            } else if !alt.is_empty()
-                && let Ok(v) = serde_json::to_value(&alt)
-            {
+            } else if !alt.is_empty() {
+                let v = serde_json::to_value(&alt).map_err(|e| {
+                    self.fail("Show", format!("else-Zweig nicht serialisierbar: {e}"))
+                })?;
                 meta.extra.insert("else".to_string(), v);
             }
         }
-        Node {
+        Ok(Node {
             r#type: "@builder.io/mitosis/node".to_string(),
             name: "Show".to_string(),
             properties: Map::new(),
@@ -623,36 +723,41 @@ impl<'s> Ctx<'s> {
             meta,
             scope: Scope::default(),
             extra: Map::new(),
-        }
+        })
     }
 
-    fn push_branch_node(&self, expr: &Expression, out: &mut Vec<Node>) {
+    fn push_branch_node(&self, expr: &Expression, out: &mut Vec<Node>) -> Result<(), String> {
         match unwrap_paren(expr) {
             Expression::StringLiteral(s) => {
-                let value = s.value.as_str().unwrap_or("").to_string();
-                out.push(text_property_node(&value));
+                let value = s.value.as_str().ok_or_else(|| {
+                    self.fail(
+                        "Show",
+                        "String-Literal im Show-Zweig enthält keine gültige Zeichenkette",
+                    )
+                })?;
+                out.push(text_property_node(value));
             }
             Expression::NumericLiteral(n) => {
-                out.push(text_property_node(self.src(n.span)));
+                out.push(text_property_node(self.src(n.span)?));
             }
             Expression::BooleanLiteral(b) => {
-                out.push(text_property_node(self.src(b.span)));
+                out.push(text_property_node(self.src(b.span)?));
             }
             Expression::JSXElement(el) => {
-                if let Ok(node) = self.build_element(el) {
-                    out.push(node);
-                }
+                out.push(self.build_element(el)?);
             }
             Expression::JSXFragment(frag) => {
                 for child in &frag.children {
-                    let _ = self.push_jsx_child(child, out);
+                    self.push_jsx_child(child, out)?;
                 }
             }
             Expression::NullLiteral(_) => {}
             other => {
-                out.push(text_binding_node(self.print_expr(other)));
+                let code = self.print_expr(other)?;
+                out.push(text_binding_node(code));
             }
         }
+        Ok(())
     }
 
     fn expression_binding(&self, code: String) -> Binding {
@@ -665,7 +770,7 @@ impl<'s> Ctx<'s> {
         }
     }
 
-    fn function_binding(&self, expr: &Expression) -> Result<Binding, String> {
+    fn function_binding(&self, expr: &Expression, field: &str) -> Result<Binding, String> {
         let (args, code) = match expr {
             Expression::ArrowFunctionExpression(arrow) => {
                 let args: Vec<String> = arrow
@@ -675,11 +780,11 @@ impl<'s> Ctx<'s> {
                     .filter_map(|p| binding_name(&p.pattern))
                     .collect();
                 let code = if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
-                    self.print_statements(&body.statements)
+                    self.print_statements(&body.statements)?
                 } else if let Some(body_expr) = arrow.body.as_expression() {
-                    self.print_expr(body_expr)
+                    self.print_expr(body_expr)?
                 } else {
-                    String::new()
+                    return Err(self.fail(field, "Arrow-Funktion ohne Body wird nicht unterstützt"));
                 };
                 (args, code)
             }
@@ -690,14 +795,13 @@ impl<'s> Ctx<'s> {
                     .iter()
                     .filter_map(|p| binding_name(&p.pattern))
                     .collect();
-                let code = f
-                    .body
-                    .as_ref()
-                    .map(|b| self.print_statements(&b.statements))
-                    .unwrap_or_default();
+                let body = f.body.as_ref().ok_or_else(|| {
+                    self.fail(field, "FunctionExpression ohne Body wird nicht unterstützt")
+                })?;
+                let code = self.print_statements(&body.statements)?;
                 (args, code)
             }
-            _ => (Vec::new(), self.print_expr(expr)),
+            _ => (Vec::new(), self.print_expr(expr)?),
         };
 
         Ok(Binding {
@@ -709,116 +813,123 @@ impl<'s> Ctx<'s> {
         })
     }
 
-    fn print_statements(&self, statements: &[Statement]) -> String {
-        statements
-            .iter()
-            .filter_map(|stmt| match stmt {
+    fn print_statements(&self, statements: &[Statement]) -> Result<String, String> {
+        let mut parts = Vec::new();
+        for stmt in statements {
+            match stmt {
                 Statement::ReturnStatement(ret) => {
-                    ret.argument.as_ref().map(|e| self.print_expr(e))
+                    if let Some(e) = &ret.argument {
+                        parts.push(self.print_expr(e)?);
+                    }
                 }
-                Statement::ExpressionStatement(expr) => Some(self.print_expr(&expr.expression)),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+                Statement::ExpressionStatement(expr) => {
+                    parts.push(self.print_expr(&expr.expression)?);
+                }
+                Statement::EmptyStatement(_) => {}
+                _ => {
+                    return Err(self.fail(
+                        "binding",
+                        "nicht abbildbare Anweisung im Funktionsrumpf",
+                    ));
+                }
+            }
+        }
+        Ok(parts.join("\n"))
     }
 
-    fn print_expr(&self, expr: &Expression) -> String {
+    fn print_expr(&self, expr: &Expression) -> Result<String, String> {
         if let Some(member) = expr.as_member_expression() {
             return match member {
                 MemberExpression::ComputedMemberExpression(m) => {
-                    format!(
-                        "{}[{}]",
-                        self.print_expr(&m.object),
-                        self.print_expr(&m.expression)
-                    )
+                    let object = self.print_expr(&m.object)?;
+                    let property = self.print_expr(&m.expression)?;
+                    Ok(format!("{object}[{property}]"))
                 }
                 MemberExpression::StaticMemberExpression(m) => {
                     let sep = if m.optional { "?." } else { "." };
-                    format!(
-                        "{}{}{}",
-                        self.print_expr(&m.object),
-                        sep,
-                        m.property.name
-                    )
+                    let object = self.print_expr(&m.object)?;
+                    Ok(format!("{object}{sep}{}", m.property.name))
                 }
                 MemberExpression::PrivateFieldExpression(m) => {
-                    format!("{}.#{}", self.print_expr(&m.object), m.field.name)
+                    let object = self.print_expr(&m.object)?;
+                    Ok(format!("{object}.#{}", m.field.name))
                 }
             };
         }
         match expr {
-            Expression::BooleanLiteral(b) => self.src(b.span).to_string(),
+            Expression::BooleanLiteral(b) => Ok(self.src(b.span)?.to_string()),
             Expression::NullLiteral(n) => {
-                let raw = self.src(n.span);
+                let raw = self.src(n.span)?;
                 if raw.is_empty() {
-                    "null".to_string()
+                    Ok("null".to_string())
                 } else {
-                    raw.to_string()
+                    Ok(raw.to_string())
                 }
             }
             Expression::NumericLiteral(n) => {
-                let raw = self.src(n.span);
+                let raw = self.src(n.span)?;
                 if raw.is_empty() {
-                    n.value.to_string()
+                    Ok(n.value.to_string())
                 } else {
-                    raw.to_string()
+                    Ok(raw.to_string())
                 }
             }
-            Expression::BigIntLiteral(b) => self.src(b.span).to_string(),
-            Expression::StringLiteral(s) => self.src(s.span).to_string(),
-            Expression::RegExpLiteral(r) => self.src(r.span).to_string(),
-            Expression::TemplateLiteral(t) => self.transform_fallback(self.src(t.span)),
-            Expression::Identifier(id) => self.identifier_code(id.name.as_str()),
+            Expression::BigIntLiteral(b) => Ok(self.src(b.span)?.to_string()),
+            Expression::StringLiteral(s) => Ok(self.src(s.span)?.to_string()),
+            Expression::RegExpLiteral(r) => Ok(self.src(r.span)?.to_string()),
+            Expression::TemplateLiteral(t) => {
+                Ok(self.transform_fallback(self.src(t.span)?))
+            }
+            Expression::Identifier(id) => Ok(self.identifier_code(id.name.as_str())),
             Expression::CallExpression(call) => {
                 if let Expression::Identifier(callee) = &call.callee
                     && let Some(target) = self.setters.get(callee.name.as_str())
                 {
-                    let rhs = call
+                    let field = format!("state.{target}");
+                    let rhs_expr = call
                         .arguments
                         .first()
                         .and_then(|a| a.as_expression())
-                        .map(|e| self.print_expr(e))
-                        .unwrap_or_default();
-                    return format!("state.{target} = {rhs}");
+                        .ok_or_else(|| {
+                            self.fail(
+                                &field,
+                                "Setter-Aufruf ohne Argument wird nicht unterstützt",
+                            )
+                        })?;
+                    let rhs = self.print_expr(rhs_expr)?;
+                    return Ok(format!("state.{target} = {rhs}"));
                 }
-                let callee = self.print_expr(&call.callee);
-                let args: Vec<String> = call
-                    .arguments
-                    .iter()
-                    .map(|a| self.print_argument(a))
-                    .collect();
-                format!("{callee}({})", args.join(", "))
+                let callee = self.print_expr(&call.callee)?;
+                let mut args = Vec::new();
+                for arg in &call.arguments {
+                    args.push(self.print_argument(arg)?);
+                }
+                Ok(format!("{callee}({})", args.join(", ")))
             }
             Expression::BinaryExpression(b) => {
-                let op = self.op_between(b.left.span(), b.right.span());
-                format!(
-                    "{} {} {}",
-                    self.print_expr(&b.left),
-                    op,
-                    self.print_expr(&b.right)
-                )
+                let left = self.print_expr(&b.left)?;
+                let op = self.op_between(b.left.span(), b.right.span())?;
+                let right = self.print_expr(&b.right)?;
+                Ok(format!("{left} {op} {right}"))
             }
             Expression::LogicalExpression(l) => {
-                let op = self.op_between(l.left.span(), l.right.span());
-                format!(
-                    "{} {} {}",
-                    self.print_expr(&l.left),
-                    op,
-                    self.print_expr(&l.right)
-                )
+                let left = self.print_expr(&l.left)?;
+                let op = self.op_between(l.left.span(), l.right.span())?;
+                let right = self.print_expr(&l.right)?;
+                Ok(format!("{left} {op} {right}"))
             }
             Expression::UnaryExpression(u) => {
-                let raw = self.src(u.span);
+                let raw = self.src(u.span)?;
+                let cutoff = u.argument.span().start.saturating_sub(u.span.start) as usize;
                 let op_raw = raw
-                    .get(..u.argument.span().start.saturating_sub(u.span.start) as usize)
-                    .unwrap_or("")
+                    .get(..cutoff)
+                    .ok_or_else(|| self.fail("operator", "Unary-Operator nicht lesbar"))?
                     .trim();
-                let arg = self.print_expr(&u.argument);
+                let arg = self.print_expr(&u.argument)?;
                 if op_raw.chars().last().is_some_and(|c| c.is_ascii_alphabetic()) {
-                    format!("{op_raw} {arg}")
+                    Ok(format!("{op_raw} {arg}"))
                 } else {
-                    format!("{op_raw}{arg}")
+                    Ok(format!("{op_raw}{arg}"))
                 }
             }
             Expression::UpdateExpression(u) => {
@@ -826,80 +937,93 @@ impl<'s> Ctx<'s> {
                     SimpleAssignmentTarget::AssignmentTargetIdentifier(id) => {
                         self.identifier_code(id.name.as_str())
                     }
-                    _ => self.transform_fallback(self.src(u.span)),
+                    _ => self.transform_fallback(self.src(u.span)?),
                 };
                 let op = match u.operator {
                     UpdateOperator::Increment => "++",
                     UpdateOperator::Decrement => "--",
                 };
                 if u.prefix {
-                    format!("{op}{arg}")
+                    Ok(format!("{op}{arg}"))
                 } else {
-                    format!("{arg}{op}")
+                    Ok(format!("{arg}{op}"))
                 }
             }
             Expression::AssignmentExpression(a) => {
-                let rhs = self.print_expr(&a.right);
-                let raw = self.src(a.span);
+                let rhs = self.print_expr(&a.right)?;
+                let raw = self.src(a.span)?;
                 if let Some(pos) = raw.find('=') {
                     let left_raw = raw[..pos].trim();
                     let left = self.transform_fallback(left_raw);
-                    format!("{} = {}", left, rhs)
+                    Ok(format!("{left} = {rhs}"))
                 } else {
-                    self.transform_fallback(raw)
+                    Ok(self.transform_fallback(raw))
                 }
             }
             Expression::ObjectExpression(obj) => self.print_object(obj),
             Expression::ArrayExpression(arr) => {
-                let parts: Vec<String> = arr
-                    .elements
-                    .iter()
-                    .filter_map(|e| e.as_expression().map(|x| self.print_expr(x)))
-                    .collect();
-                format!("[{}]", parts.join(", "))
+                let mut parts = Vec::new();
+                for element in &arr.elements {
+                    if let Some(e) = element.as_expression() {
+                        parts.push(self.print_expr(e)?);
+                    }
+                }
+                Ok(format!("[{}]", parts.join(", ")))
             }
             Expression::ParenthesizedExpression(p) => {
-                format!("({})", self.print_expr(&p.expression))
+                let inner = self.print_expr(&p.expression)?;
+                Ok(format!("({inner})"))
             }
-            Expression::ConditionalExpression(c) => format!(
-                "{} ? {} : {}",
-                self.print_expr(&c.test),
-                self.print_expr(&c.consequent),
-                self.print_expr(&c.alternate)
-            ),
-            Expression::SequenceExpression(s) => s
-                .expressions
-                .iter()
-                .map(|e| self.print_expr(e))
-                .collect::<Vec<_>>()
-                .join(", "),
+            Expression::ConditionalExpression(c) => {
+                let test = self.print_expr(&c.test)?;
+                let consequent = self.print_expr(&c.consequent)?;
+                let alternate = self.print_expr(&c.alternate)?;
+                Ok(format!("{test} ? {consequent} : {alternate}"))
+            }
+            Expression::SequenceExpression(s) => {
+                let mut parts = Vec::new();
+                for e in &s.expressions {
+                    parts.push(self.print_expr(e)?);
+                }
+                Ok(parts.join(", "))
+            }
             Expression::TSAsExpression(t) => self.print_expr(&t.expression),
             Expression::TSSatisfiesExpression(t) => self.print_expr(&t.expression),
             Expression::TSNonNullExpression(t) => {
-                format!("{}!", self.print_expr(&t.expression))
+                let inner = self.print_expr(&t.expression)?;
+                Ok(format!("{inner}!"))
             }
             Expression::TSInstantiationExpression(t) => self.print_expr(&t.expression),
-            Expression::ArrowFunctionExpression(a) => self.transform_fallback(self.src(a.span)),
-            Expression::FunctionExpression(f) => self.transform_fallback(self.src(f.span)),
-            Expression::JSXElement(el) => self.transform_fallback(self.src(el.span)),
-            Expression::JSXFragment(f) => self.transform_fallback(self.src(f.span)),
-            _ => self.transform_fallback(self.src(expr.span())),
+            Expression::ArrowFunctionExpression(a) => {
+                Ok(self.transform_fallback(self.src(a.span)?))
+            }
+            Expression::FunctionExpression(f) => {
+                Ok(self.transform_fallback(self.src(f.span)?))
+            }
+            Expression::JSXElement(el) => Ok(self.transform_fallback(self.src(el.span)?)),
+            Expression::JSXFragment(f) => Ok(self.transform_fallback(self.src(f.span)?)),
+            _ => Ok(self.transform_fallback(self.src(expr.span())?)),
         }
     }
 
-    fn print_argument(&self, arg: &Argument) -> String {
+    fn print_argument(&self, arg: &Argument) -> Result<String, String> {
         match arg {
-            Argument::SpreadElement(s) => format!("...{}", self.print_expr(&s.argument)),
-            _ => arg
-                .as_expression()
-                .map(|e| self.print_expr(e))
-                .unwrap_or_default(),
+            Argument::SpreadElement(s) => {
+                let inner = self.print_expr(&s.argument)?;
+                Ok(format!("...{inner}"))
+            }
+            _ => {
+                let expr = arg.as_expression().ok_or_else(|| {
+                    self.fail("argument", "nicht abbildbares Argument wird nicht unterstützt")
+                })?;
+                self.print_expr(expr)
+            }
         }
     }
 
-    fn print_object(&self, obj: &ObjectExpression) -> String {
+    fn print_object(&self, obj: &ObjectExpression) -> Result<String, String> {
         if obj.properties.is_empty() {
-            return "{}".to_string();
+            return Ok("{}".to_string());
         }
         let mut out = String::from("{\n");
         let len = obj.properties.len();
@@ -907,18 +1031,19 @@ impl<'s> Ctx<'s> {
             match prop {
                 ObjectPropertyKind::ObjectProperty(p) => {
                     out.push_str("  ");
-                    out.push_str(&self.print_property_key(&p.key));
+                    out.push_str(&self.print_property_key(&p.key)?);
                     out.push_str(": ");
-                    out.push_str(&self.print_expr(&p.value));
+                    out.push_str(&self.print_expr(&p.value)?);
                 }
                 ObjectPropertyKind::SpreadProperty(s) => {
                     out.push_str("  ...");
-                    out.push_str(&self.print_expr(&s.argument));
+                    out.push_str(&self.print_expr(&s.argument)?);
                 }
-                ObjectPropertyKind::MethodProperty(m) => {
-                    out.push_str("  ");
-                    out.push_str(&self.print_property_key(&m.key));
-                    out.push_str("() {}");
+                ObjectPropertyKind::MethodProperty(_) => {
+                    return Err(self.fail(
+                        "object",
+                        "Methoden im Objekt-Ausdruck werden nicht unterstützt",
+                    ));
                 }
             }
             if i + 1 < len {
@@ -927,21 +1052,25 @@ impl<'s> Ctx<'s> {
             out.push('\n');
         }
         out.push('}');
-        out
+        Ok(out)
     }
 
-    fn print_property_key(&self, key: &PropertyKey) -> String {
+    fn print_property_key(&self, key: &PropertyKey) -> Result<String, String> {
         match key {
-            PropertyKey::StaticIdentifier(id) => id.name.to_string(),
-            PropertyKey::StaticStringLiteral(s) => self.src(s.span).to_string(),
-            PropertyKey::StaticNumericLiteral(n) => self.src(n.span).to_string(),
-            PropertyKey::StaticBigIntLiteral(b) => self.src(b.span).to_string(),
-            PropertyKey::PrivateIdentifier(id) => format!("#{}", id.name),
+            PropertyKey::StaticIdentifier(id) => Ok(id.name.to_string()),
+            PropertyKey::StaticStringLiteral(s) => Ok(self.src(s.span)?.to_string()),
+            PropertyKey::StaticNumericLiteral(n) => Ok(self.src(n.span)?.to_string()),
+            PropertyKey::StaticBigIntLiteral(b) => Ok(self.src(b.span)?.to_string()),
+            PropertyKey::PrivateIdentifier(id) => Ok(format!("#{}", id.name)),
             other => {
                 if let Some(expr) = other.as_expression() {
-                    format!("[{}]", self.print_expr(expr))
+                    let inner = self.print_expr(expr)?;
+                    Ok(format!("[{inner}]"))
                 } else {
-                    String::new()
+                    Err(self.fail(
+                        "key",
+                        "nicht abbildbarer Property-Schlüssel wird nicht unterstützt",
+                    ))
                 }
             }
         }
@@ -955,14 +1084,18 @@ impl<'s> Ctx<'s> {
         }
     }
 
-    fn op_between(&self, left: Span, right: Span) -> String {
+    fn op_between(&self, left: Span, right: Span) -> Result<String, String> {
         let start = left.end as usize;
         let end = right.start as usize;
         self.source
             .get(start..end)
-            .unwrap_or("")
-            .trim()
-            .to_string()
+            .map(|raw| raw.trim().to_string())
+            .ok_or_else(|| {
+                self.fail(
+                    "operator",
+                    "Operator zwischen Ausdrücken liegt außerhalb der Eingabe",
+                )
+            })
     }
 
     fn transform_fallback(&self, text: &str) -> String {
@@ -991,6 +1124,9 @@ impl<'s> Ctx<'s> {
                     out.push_str("state.");
                 }
                 out.push_str(ident);
+                // Optional: `ident` ist hier garantiert nicht leer (mindestens
+                // ein Identifier-Zeichen wurde gelesen); der Fallback ist nur
+                // ein unerreichbarer Platzhalter.
                 prev_non_ws = ident.chars().last().unwrap_or('\0');
             } else {
                 let Some(ch) = text[i..].chars().next() else {
