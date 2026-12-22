@@ -409,6 +409,62 @@ fn render_open_tag(
     lines
 }
 
+fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
+    let prec = " ".repeat(indent);
+    let each = transform_expr(binding_code(node, "each").unwrap_or(""), ctx);
+    let index_name = node
+        .get("scope")
+        .and_then(|s| s.get("indexName"))
+        .and_then(Value::as_str);
+    let for_name = node
+        .get("scope")
+        .and_then(|s| s.get("forName"))
+        .and_then(Value::as_str)
+        .unwrap_or("item");
+    let args = match index_name {
+        Some(index) => format!("{for_name}, {index}"),
+        None => for_name.to_string(),
+    };
+    let mut lines = Vec::new();
+    let compact_first = format!("{prec}{{({each} || []).map(({args}) => {{");
+    if compact_first.len() <= 80 {
+        lines.push(compact_first);
+    } else {
+        lines.push(format!("{prec}{{("));
+        lines.push(format!("{prec}  {each} || []"));
+        lines.push(format!("{prec}).map(({args}) => {{"));
+    }
+
+    let children = node_children(node);
+    if children.len() == 1 {
+        let child_lines = render_node(&children[0], ctx, indent + 4);
+        if child_lines.len() == 1 {
+            let inline_return = format!("{prec}  return {};", child_lines[0].trim());
+            if inline_return.len() <= 80 {
+                lines.push(inline_return);
+            } else {
+                lines.push(format!("{prec}  return ("));
+                lines.extend(child_lines);
+                lines.push(format!("{prec}  );"));
+            }
+        } else {
+            lines.push(format!("{prec}  return ("));
+            lines.extend(child_lines);
+            lines.push(format!("{prec}  );"));
+        }
+    } else if !children.is_empty() {
+        lines.push(format!("{prec}  return ("));
+        lines.push(format!("{prec}    <>"));
+        for child in children {
+            lines.extend(render_node(child, ctx, indent + 6));
+        }
+        lines.push(format!("{prec}    </>"));
+        lines.push(format!("{prec}  );"));
+    }
+    lines.push(format!("{prec}{}", "})}"));
+    lines
+}
+
 fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     let prec = " ".repeat(indent);
     let name = node_name(node);
@@ -448,7 +504,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         return render_show(node, ctx, indent);
     }
     if name == "For" {
-        return vec![format!("{prec}<!-- For -->")];
+        return render_for(node, ctx, indent);
     }
 
     let attrs = attr_value(node, ctx);
