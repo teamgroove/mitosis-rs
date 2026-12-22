@@ -45,6 +45,152 @@ fn kebab_case(name: &str) -> String {
     out
 }
 
+
+fn normalize_quotes(code: &str) -> String {
+    let mut out = String::new();
+    let mut chars = code.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            out.push('"');
+            let mut buf = String::new();
+            while let Some(n) = chars.next() {
+                if n == '\\' {
+                    if let Some(esc) = chars.next() {
+                        match esc {
+                            '\'' => buf.push('\''),
+                            '"' => buf.push_str("\\\""),
+                            other => {
+                                buf.push('\\');
+                                buf.push(other);
+                            }
+                        }
+                    }
+                } else if n == '\'' {
+                    break;
+                } else if n == '"' {
+                    buf.push_str("\\\"");
+                } else {
+                    buf.push(n);
+                }
+            }
+            out.push_str(&buf);
+            out.push('"');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn is_ident_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+fn is_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || c == '$'
+}
+
+/// Ersetzt `state.x` / `props.x` durch `<prefix><x>`.
+fn replace_namespace_refs(code: &str, namespace: &str, prefix: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let ns: Vec<char> = namespace.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if is_ident_start(chars[i])
+            && (i == 0 || !is_ident_char(chars[i - 1]))
+            && chars[i..].starts_with(&ns)
+            && (i + ns.len() >= chars.len() || !is_ident_char(chars[i + ns.len()]))
+        {
+            let mut j = i + ns.len();
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '.' {
+                j += 1;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                let start = j;
+                while j < chars.len() && is_ident_char(chars[j]) {
+                    j += 1;
+                }
+                if j > start {
+                    let prop: String = chars[start..j].iter().collect();
+                    out.push_str(prefix);
+                    out.push_str(&prop);
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn class_code(code: &str) -> String {
+    let code = replace_namespace_refs(code, "state", "this.");
+    let code = replace_namespace_refs(&code, "props", "this.");
+    normalize_quotes(&code)
+}
+
+fn indent_block(code: &str, base: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut depth = 0usize;
+    for raw in code.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with('}') && depth > 0 {
+            depth -= 1;
+        }
+        lines.push(format!("{}{}", " ".repeat(base + depth * 2), trimmed));
+        if trimmed.ends_with('{') {
+            depth += 1;
+        }
+    }
+    lines
+}
+
+fn state_lines(component: &Value) -> Vec<String> {
+    let Some(state) = component.get("state").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut properties = Vec::new();
+    let mut getters = Vec::new();
+    let mut methods = Vec::new();
+    for (key, val) in state {
+        let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
+        let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
+        match kind {
+            "getter" => {
+                let transformed = class_code(code);
+                let mut lines = indent_block(&transformed, 2);
+                if lines.is_empty() {
+                    lines.push(format!("  get {key}() {{}}"));
+                }
+                getters.extend(lines);
+            }
+            "method" | "setter" => {
+                let transformed = class_code(code);
+                methods.extend(indent_block(&transformed, 2));
+            }
+            "function" => {
+                methods.push(format!("  {key} = {};", class_code(code)));
+            }
+            _ => {
+                properties.push(format!("  {key} = {};", class_code(code)));
+            }
+        }
+    }
+    properties.extend(getters);
+    properties.extend(methods);
+    properties
+}
+
 struct Ctx<'a> {
     #[allow(dead_code)]
     component: &'a Value,
@@ -140,7 +286,12 @@ pub fn generate(
     out.push_str("    `,\n");
     out.push_str("  ],\n");
     out.push_str("})\n");
-    out.push_str(&format!("export default class {name} {{}}\n\n"));
+    out.push_str(&format!("export default class {name} {{\n"));
+    for line in state_lines(component) {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out.push_str("}\n\n");
     out.push_str("@NgModule({\n");
     out.push_str(&format!("  declarations: [{name}],\n"));
     out.push_str("  imports: [CommonModule],\n");
