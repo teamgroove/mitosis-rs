@@ -1,0 +1,16 @@
+[package]
+name = "teamgroove/mitosis-rs"
+version = "0.1.0"
+license = "MIT"
+private = true
+entrypoint = "mitosis"
+
+[[module]]
+name = "mitosis"
+source = "target/wasm32-wasip1/release/mitosis-rs.wasm"
+abi = "wasi"
+
+[[command]]
+name = "mitosis"
+module = "mitosis"
+runner = "https://webc.org/runner/wasi"
