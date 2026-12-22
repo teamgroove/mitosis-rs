@@ -585,13 +585,11 @@ fn render_node(
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-    {
-        if !text.is_empty() {
+        && !text.is_empty() {
             return vec![text.to_string()];
         }
-    }
-    if let Some(code) = binding_code(node, "_text") {
-        if !code.is_empty() {
+    if let Some(code) = binding_code(node, "_text")
+        && !code.is_empty() {
             opts.has_text = true;
             let mut parts = Vec::new();
             let sc = scope_lines(scope_vars, code, "el");
@@ -605,7 +603,6 @@ fn render_node(
                 el_id, code
             )];
         }
-    }
 
     if name == "For" {
         opts.has_loop = true;

@@ -128,13 +128,12 @@ fn transform_code(code: &str, keys: &[String]) -> String {
         let prefix = format!("state.{key}");
         if let Some(rest) = trimmed.strip_prefix(&prefix) {
             let rest_trim = rest.trim_start();
-            if let Some(after_eq) = rest_trim.strip_prefix('=') {
-                if !after_eq.starts_with('=') && !after_eq.starts_with('>') {
+            if let Some(after_eq) = rest_trim.strip_prefix('=')
+                && !after_eq.starts_with('=') && !after_eq.starts_with('>') {
                     let rhs = after_eq.trim();
                     let rhs = replace_state_getters(rhs, keys);
                     return format!("set{}({})", capitalize(key), rhs);
                 }
-            }
         }
     }
     replace_state_getters(trimmed, keys)
@@ -251,7 +250,7 @@ fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     if children.len() == 1 {
         let child_lines = render_node(&children[0], ctx, indent + 6);
         let stripped: Vec<String> = child_lines.iter().map(|l| l.trim().to_string()).collect();
-        if stripped.len() == 1 && stripped[0].len() + indent + 6 + 7 + 1 <= 80 {
+        if stripped.len() == 1 && stripped[0].len() + indent + 6 + 7 < 80 {
             lines.push(format!("{prec}    return {};", stripped[0]));
         } else {
             lines.push(format!("{prec}    return ("));
@@ -283,17 +282,14 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-    {
-        if !text.is_empty() {
+        && !text.is_empty() {
             return vec![format!("{prec}{text}")];
         }
-    }
-    if let Some(code) = binding_code(node, "_text") {
-        if !code.is_empty() {
+    if let Some(code) = binding_code(node, "_text")
+        && !code.is_empty() {
             let transformed = transform_code(code, ctx.keys);
             return vec![format!("{prec}{{{transformed}}}")];
         }
-    }
     if name == "Fragment" {
         let mut lines = Vec::new();
         for child in node_children(node) {

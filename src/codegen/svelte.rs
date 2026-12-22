@@ -384,19 +384,16 @@ fn render_node(node: &Value) -> Vec<String> {
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-    {
-        if !text.is_empty() {
+        && !text.is_empty() {
             return vec![text.to_string()];
         }
-    }
-    if let Some(code) = binding_code(node, "_text") {
-        if !code.is_empty() {
+    if let Some(code) = binding_code(node, "_text")
+        && !code.is_empty() {
             if is_slot_code(code) {
                 return vec!["<slot />".to_string()];
             }
             return vec![format!("{{{}}}", transform_code(code))];
         }
-    }
 
     // Detect simple input bind value pattern.
     let mut bind_value: Option<String> = None;

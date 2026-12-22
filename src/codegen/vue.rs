@@ -326,12 +326,12 @@ fn is_slot_binding(code: &str) -> bool {
     code == "props.children" || code == "$slots.default"
 }
 
-fn render_node(node: &Value, props: &mut Vec<String>, noise: &mut usize) -> Vec<String> {
+fn render_node(node: &Value) -> Vec<String> {
     let name = node_name(node);
     if name == "Fragment" {
         let mut lines = Vec::new();
         for child in node_children(node) {
-            lines.extend(render_node(child, props, noise));
+            lines.extend(render_node(child));
         }
         return lines;
     }
@@ -359,7 +359,7 @@ fn render_node(node: &Value, props: &mut Vec<String>, noise: &mut usize) -> Vec<
             encode_quotes(each)
         )];
         for child in node_children(node) {
-            lines.extend(render_node(child, props, noise));
+            lines.extend(render_node(child));
         }
         lines.push("</template>".to_string());
         return lines;
@@ -368,7 +368,7 @@ fn render_node(node: &Value, props: &mut Vec<String>, noise: &mut usize) -> Vec<
         let when = binding_code(node, "when").unwrap_or("");
         let mut lines = vec![format!("<template v-if=\"{}\">", encode_quotes(when))];
         for child in node_children(node) {
-            lines.extend(render_node(child, props, noise));
+            lines.extend(render_node(child));
         }
         lines.push("</template>".to_string());
         return lines;
@@ -376,19 +376,16 @@ fn render_node(node: &Value, props: &mut Vec<String>, noise: &mut usize) -> Vec<
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-    {
-        if !text.is_empty() {
+        && !text.is_empty() {
             return vec![text.to_string()];
         }
-    }
-    if let Some(code) = binding_code(node, "_text") {
-        if !code.is_empty() {
+    if let Some(code) = binding_code(node, "_text")
+        && !code.is_empty() {
             if is_slot_binding(code) {
                 return vec!["<slot />".to_string()];
             }
             return vec![format!("{{{{ {code} }}}}")];
         }
-    }
 
     let mut attrs: Vec<String> = Vec::new();
     if let Some(p) = properties(node) {
@@ -487,7 +484,7 @@ fn render_node(node: &Value, props: &mut Vec<String>, noise: &mut usize) -> Vec<
 
     let mut child_blocks: Vec<Vec<String>> = Vec::new();
     for child in children {
-        child_blocks.push(render_node(child, props, noise));
+        child_blocks.push(render_node(child));
     }
     let all_single = child_blocks.iter().all(|b| b.len() == 1);
     let has_special_child = children
@@ -566,7 +563,7 @@ pub fn generate(component: &Value, _path: &str) -> String {
     let mut template_lines: Vec<String> = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
         for child in children {
-            template_lines.extend(render_node(child, &mut props, &mut noise));
+            template_lines.extend(render_node(child));
         }
     }
 
@@ -606,8 +603,8 @@ pub fn generate(component: &Value, _path: &str) -> String {
         out.push_str(&format!("props: [{items}],\n"));
     }
 
-    if let Some(state) = comp.get("state").and_then(Value::as_object) {
-        if !state.is_empty() {
+    if let Some(state) = comp.get("state").and_then(Value::as_object)
+        && !state.is_empty() {
             let parts: Vec<String> = state
                 .iter()
                 .map(|(k, v)| {
@@ -619,7 +616,6 @@ pub fn generate(component: &Value, _path: &str) -> String {
             out.push_str(&format!("return {{ {} }};\n", parts.join(", ")));
             out.push_str("},\n");
         }
-    }
     out.push_str("});\n</script>\n");
 
     if !css.trim().is_empty() {
