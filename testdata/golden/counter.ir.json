@@ -1,0 +1,159 @@
+{
+  "@type": "@builder.io/mitosis/component",
+  "children": [
+    {
+      "@type": "@builder.io/mitosis/node",
+      "bindings": {
+        "css": {
+          "bindingType": "expression",
+          "code": "{\n  color: 'red',\n  padding: '8px'\n}",
+          "type": "single"
+        }
+      },
+      "children": [
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "onClick": {
+              "bindingType": "function",
+              "code": "state.count = state.count + 1",
+              "type": "single"
+            }
+          },
+          "children": [
+            {
+              "@type": "@builder.io/mitosis/node",
+              "bindings": {},
+              "children": [],
+              "meta": {},
+              "name": "div",
+              "properties": {
+                "_text": "+"
+              },
+              "scope": {}
+            }
+          ],
+          "meta": {},
+          "name": "button",
+          "properties": {},
+          "scope": {}
+        },
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "when": {
+              "bindingType": "expression",
+              "code": "state.count > 0",
+              "type": "single"
+            }
+          },
+          "children": [
+            {
+              "@type": "@builder.io/mitosis/node",
+              "bindings": {},
+              "children": [
+                {
+                  "@type": "@builder.io/mitosis/node",
+                  "bindings": {
+                    "_text": {
+                      "bindingType": "expression",
+                      "code": "state.count",
+                      "type": "single"
+                    }
+                  },
+                  "children": [],
+                  "meta": {},
+                  "name": "div",
+                  "properties": {},
+                  "scope": {}
+                }
+              ],
+              "meta": {},
+              "name": "span",
+              "properties": {},
+              "scope": {}
+            }
+          ],
+          "meta": {},
+          "name": "Show",
+          "properties": {},
+          "scope": {}
+        },
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "each": {
+              "bindingType": "expression",
+              "code": "state.items",
+              "type": "single"
+            }
+          },
+          "children": [
+            {
+              "@type": "@builder.io/mitosis/node",
+              "bindings": {},
+              "children": [
+                {
+                  "@type": "@builder.io/mitosis/node",
+                  "bindings": {
+                    "_text": {
+                      "bindingType": "expression",
+                      "code": "item",
+                      "type": "single"
+                    }
+                  },
+                  "children": [],
+                  "meta": {},
+                  "name": "div",
+                  "properties": {},
+                  "scope": {}
+                }
+              ],
+              "meta": {},
+              "name": "p",
+              "properties": {},
+              "scope": {}
+            }
+          ],
+          "meta": {},
+          "name": "For",
+          "properties": {},
+          "scope": {
+            "forName": "item"
+          }
+        }
+      ],
+      "meta": {},
+      "name": "div",
+      "properties": {},
+      "scope": {}
+    }
+  ],
+  "context": {
+    "get": {},
+    "set": {}
+  },
+  "exports": {},
+  "hooks": {
+    "onEvent": [],
+    "onMount": []
+  },
+  "imports": [],
+  "inputs": [],
+  "meta": {},
+  "name": "Counter",
+  "refs": {},
+  "state": {
+    "count": {
+      "code": "0",
+      "propertyType": "normal",
+      "type": "property"
+    },
+    "items": {
+      "code": "['a', 'b']",
+      "propertyType": "normal",
+      "type": "property"
+    }
+  },
+  "subComponents": []
+}

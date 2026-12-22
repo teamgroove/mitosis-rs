@@ -1,0 +1,20 @@
+Could not replace node.
+Could not replace node.
+<template>
+  <form>
+    <input
+      :value="state.value"
+      @change="async (event) => (state.value = event.target.value)"
+    />
+  </form>
+</template>
+
+<script>
+export default defineComponent({
+  name: "form",
+
+  data() {
+    return { value: "" };
+  },
+});
+</script>

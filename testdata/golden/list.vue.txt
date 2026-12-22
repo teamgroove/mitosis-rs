@@ -1,0 +1,19 @@
+Could not replace node.
+<template>
+  <ul>
+    <template :key="index" v-for="(item, index) in props.items">
+      <li>
+        <strong>{{ item.name }}</strong
+        ><span>{{ item.description }}</span>
+      </li>
+    </template>
+  </ul>
+</template>
+
+<script>
+export default defineComponent({
+  name: "list",
+
+  props: ["items"],
+});
+</script>

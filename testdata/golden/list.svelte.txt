@@ -1,0 +1,9 @@
+<script>
+  export let items;
+</script>
+
+<ul>
+  {#each items as item}
+    <li><strong>{item.name}</strong><span>{item.description}</span></li>
+  {/each}
+</ul>

@@ -1,0 +1,60 @@
+{
+  "@type": "@builder.io/mitosis/component",
+  "children": [
+    {
+      "@type": "@builder.io/mitosis/node",
+      "bindings": {},
+      "children": [
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "onChange": {
+              "arguments": [
+                "event"
+              ],
+              "bindingType": "function",
+              "code": "state.value = event.target.value",
+              "type": "single"
+            },
+            "value": {
+              "bindingType": "expression",
+              "code": "state.value",
+              "type": "single"
+            }
+          },
+          "children": [],
+          "meta": {},
+          "name": "input",
+          "properties": {},
+          "scope": {}
+        }
+      ],
+      "meta": {},
+      "name": "form",
+      "properties": {},
+      "scope": {}
+    }
+  ],
+  "context": {
+    "get": {},
+    "set": {}
+  },
+  "exports": {},
+  "hooks": {
+    "onEvent": [],
+    "onMount": []
+  },
+  "imports": [],
+  "inputs": [],
+  "meta": {},
+  "name": "Form",
+  "refs": {},
+  "state": {
+    "value": {
+      "code": "''",
+      "propertyType": "normal",
+      "type": "property"
+    }
+  },
+  "subComponents": []
+}

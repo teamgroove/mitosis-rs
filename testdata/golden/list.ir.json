@@ -1,0 +1,109 @@
+{
+  "@type": "@builder.io/mitosis/component",
+  "children": [
+    {
+      "@type": "@builder.io/mitosis/node",
+      "bindings": {},
+      "children": [
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "each": {
+              "bindingType": "expression",
+              "code": "props.items",
+              "type": "single"
+            }
+          },
+          "children": [
+            {
+              "@type": "@builder.io/mitosis/node",
+              "bindings": {},
+              "children": [
+                {
+                  "@type": "@builder.io/mitosis/node",
+                  "bindings": {},
+                  "children": [
+                    {
+                      "@type": "@builder.io/mitosis/node",
+                      "bindings": {
+                        "_text": {
+                          "bindingType": "expression",
+                          "code": "item.name",
+                          "type": "single"
+                        }
+                      },
+                      "children": [],
+                      "meta": {},
+                      "name": "div",
+                      "properties": {},
+                      "scope": {}
+                    }
+                  ],
+                  "meta": {},
+                  "name": "strong",
+                  "properties": {},
+                  "scope": {}
+                },
+                {
+                  "@type": "@builder.io/mitosis/node",
+                  "bindings": {},
+                  "children": [
+                    {
+                      "@type": "@builder.io/mitosis/node",
+                      "bindings": {
+                        "_text": {
+                          "bindingType": "expression",
+                          "code": "item.description",
+                          "type": "single"
+                        }
+                      },
+                      "children": [],
+                      "meta": {},
+                      "name": "div",
+                      "properties": {},
+                      "scope": {}
+                    }
+                  ],
+                  "meta": {},
+                  "name": "span",
+                  "properties": {},
+                  "scope": {}
+                }
+              ],
+              "meta": {},
+              "name": "li",
+              "properties": {},
+              "scope": {}
+            }
+          ],
+          "meta": {},
+          "name": "For",
+          "properties": {},
+          "scope": {
+            "forName": "item"
+          }
+        }
+      ],
+      "meta": {},
+      "name": "ul",
+      "properties": {},
+      "scope": {}
+    }
+  ],
+  "context": {
+    "get": {},
+    "set": {}
+  },
+  "exports": {},
+  "hooks": {
+    "onEvent": [],
+    "onMount": []
+  },
+  "imports": [],
+  "inputs": [],
+  "meta": {},
+  "name": "List",
+  "refs": {},
+  "state": {},
+  "subComponents": []
+}

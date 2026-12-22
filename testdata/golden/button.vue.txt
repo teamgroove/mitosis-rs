@@ -1,0 +1,16 @@
+Could not replace node.
+Could not replace node.
+Could not replace node.
+<template>
+  <button @click="async (event) => props.onClick && props.onClick(event)">
+    {{ props.label }}
+  </button>
+</template>
+
+<script>
+export default defineComponent({
+  name: "button",
+
+  props: ["onClick", "label"],
+});
+</script>

@@ -1,0 +1,24 @@
+"use client";
+import * as React from "react";
+
+function Counter(props) {
+  const state = useLocalProxy({ count: 0, items: ["a", "b"] });
+
+  return (
+    <div
+      css={{
+        color: "red",
+        padding: "8px",
+      }}
+    >
+      <button onClick={(event) => (state.count = state.count + 1)}>+</button>
+      {state.count > 0 ? <span>{state.count}</span> : null}
+      {state.items?.map((item) => (
+        <p>{item}</p>
+      ))}
+    </div>
+  );
+}
+
+export default Counter;
+

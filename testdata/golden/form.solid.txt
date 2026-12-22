@@ -1,0 +1,17 @@
+import { createSignal, createMemo } from "solid-js";
+
+function Form(props) {
+  const [value, setValue] = createSignal("");
+
+  return (
+    <form>
+      <input
+        value={value()}
+        onInput={(event) => setValue(event.target.value)}
+      />
+    </form>
+  );
+}
+
+export default Form;
+
