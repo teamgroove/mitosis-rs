@@ -426,7 +426,16 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         return Err("Ausgabeverzeichnis ist leer".to_string());
     }
     let dest_root = PathBuf::from(&dest);
-    let root = std::env::current_dir().map_err(|e| format!("kann cwd nicht bestimmen: {e}"))?;
+    // Projektwurzel ist das Verzeichnis der Konfigurationsdatei, nicht das
+    // Arbeitsverzeichnis: `mitosis-rs-build --config pfad/zu/config.json` muss
+    // dieselben Dateien finden wie ein Aufruf aus dem Projektverzeichnis.
+    // Vorher wurde `src/**` gegen die cwd globbiert — von woanders aus fand das
+    // null Dateien und meldete trotzdem Erfolg.
+    let root = config_path
+        .parent()
+        .map(Path::to_path_buf)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     let out_root = if dest_root.is_absolute() {
         dest_root.clone()
     } else {
@@ -450,6 +459,15 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
     }
     components.sort();
     components.dedup();
+    // Ein Glob, der nichts trifft, ist ein Fehler und kein Erfolg. Sonst sieht
+    // ein Aufruf aus dem falschen Verzeichnis wie ein grüner Build aus.
+    if components.is_empty() {
+        return Err(format!(
+            "keine Komponenten gefunden: die Muster {:?} treffen unter {} auf keine Datei",
+            patterns,
+            root.display()
+        ));
+    }
     skipped_non_component.sort();
     skipped_non_component.dedup();
 

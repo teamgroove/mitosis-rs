@@ -4,3 +4,4 @@ agent.log
 .agent-prompt.txt
 *.log
 /rust/
+/testdata/project/dist/
