@@ -389,12 +389,7 @@ pub fn generate(component: &Value, _path: &str) -> String {
     }
     out.push_str(&format!("function {name}(props) {{\n"));
     if let Some(state) = component.get("state").and_then(Value::as_object) {
-        let mut first = true;
         for (key, val) in state {
-            if !first {
-                out.push('\n');
-            }
-            first = false;
             let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
             let code = normalize_quotes(&transform_code(code, &keys));
             out.push_str(&format!(

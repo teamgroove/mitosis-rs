@@ -552,18 +552,32 @@ fn is_self_closing(name: &str) -> bool {
     )
 }
 
+fn render_children(
+    children: &[Value],
+    opts: &mut RenderOpts,
+    scope_vars: &[String],
+    indent: usize,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (idx, child) in children.iter().enumerate() {
+        if idx > 0 && node_name(child) == "For" {
+            lines.push(String::new());
+        }
+        lines.extend(render_node(child, opts, scope_vars, indent));
+    }
+    lines
+}
+
 fn render_node(
     node: &Value,
     opts: &mut RenderOpts,
     scope_vars: &[String],
+    indent: usize,
 ) -> Vec<String> {
+    let prec = " ".repeat(indent);
     let name = node_name(node).to_string();
     if name == "Fragment" {
-        let mut lines = Vec::new();
-        for child in node_children(node) {
-            lines.extend(render_node(child, opts, scope_vars));
-        }
-        return lines;
+        return render_children(node_children(node), opts, scope_vars, indent);
     }
 
     let has_data = bindings(node).is_some_and(|b| !b.is_empty());
@@ -580,13 +594,13 @@ fn render_node(
     }
 
     if is_children_node(node) {
-        return vec!["<slot></slot>".to_string()];
+        return vec![format!("{prec}<slot></slot>")];
     }
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
         && !text.is_empty() {
-            return vec![text.to_string()];
+            return vec![format!("{prec}{text}")];
         }
     if let Some(code) = binding_code(node, "_text")
         && !code.is_empty() {
@@ -599,7 +613,7 @@ fn render_node(
             parts.push(format!("renderTextNode(el, {code});"));
             opts.add_change(&el_id, &parts.join("\n"));
             return vec![format!(
-                "<template data-el=\"{}\"><!-- {} --></template>",
+                "{prec}<template data-el=\"{}\"><!-- {} --></template>",
                 el_id, code
             )];
         }
@@ -638,11 +652,14 @@ fn render_node(
             .join(", ");
         code_parts.push(format!("renderLoop(el, array, {args_str});"));
         opts.add_change(&el_id, &code_parts.join("\n"));
-        let mut lines = vec![format!("<template data-el=\"{el_id}\">")];
-        for child in node_children(node) {
-            lines.extend(render_node(child, opts, &new_scope));
-        }
-        lines.push("</template>".to_string());
+        let mut lines = vec![format!("{prec}<template data-el=\"{el_id}\">")];
+        lines.extend(render_children(
+            node_children(node),
+            opts,
+            &new_scope,
+            indent + 2,
+        ));
+        lines.push(format!("{prec}</template>"));
         return lines;
     }
 
@@ -659,11 +676,14 @@ fn render_node(
         code_parts.push("showContent(el);".to_string());
         code_parts.push("}".to_string());
         opts.add_change(&el_id, &code_parts.join("\n"));
-        let mut lines = vec![format!("<template data-el=\"{el_id}\">")];
-        for child in node_children(node) {
-            lines.extend(render_node(child, opts, scope_vars));
-        }
-        lines.push("</template>".to_string());
+        let mut lines = vec![format!("{prec}<template data-el=\"{el_id}\">")];
+        lines.extend(render_children(
+            node_children(node),
+            opts,
+            scope_vars,
+            indent + 2,
+        ));
+        lines.push(format!("{prec}</template>"));
         return lines;
     }
 
@@ -761,16 +781,19 @@ fn render_node(
 
     let attrs = html_attr_string(node, &extra_attrs);
     if is_self_closing(&name) {
-        return vec![format!("<{}{} />", name, attrs)];
+        return vec![format!("{prec}<{}{} />", name, attrs)];
     }
     let children = node_children(node);
     if children.is_empty() {
-        return vec![format!("<{}{}></{}>", name, attrs, name)];
+        return vec![format!("{prec}<{}{}></{}>", name, attrs, name)];
     }
     // Render children and decide inline vs multiline.
     let mut child_blocks: Vec<Vec<String>> = Vec::new();
-    for child in children {
-        child_blocks.push(render_node(child, opts, scope_vars));
+    for (idx, child) in children.iter().enumerate() {
+        if idx > 0 && node_name(child) == "For" {
+            child_blocks.push(vec![String::new()]);
+        }
+        child_blocks.push(render_node(child, opts, scope_vars, indent + 2));
     }
     let single_inline = children.len() == 1 && {
         let child = &children[0];
@@ -784,14 +807,63 @@ fn render_node(
     };
     if single_inline {
         let child_line = child_blocks.into_iter().next().unwrap().join("");
-        return vec![format!("<{}{}>{}</{}>", name, attrs, child_line, name)];
+        return vec![format!(
+            "{prec}<{}{}>{}</{}>",
+            name,
+            attrs,
+            child_line.trim_start(),
+            name
+        )];
     }
-    let mut lines = vec![format!("<{}{}>", name, attrs)];
+    let mut lines = vec![format!("{prec}<{}{}>", name, attrs)];
     for block in child_blocks {
         lines.extend(block);
     }
-    lines.push(format!("</{}>", name));
+    lines.push(format!("{prec}</{}>", name));
     lines
+}
+
+fn emit_code_block(lines: &mut Vec<String>, code: &str, base: usize) {
+    let mut depth: i32 = 0;
+    let mut had_prev = false;
+    for raw in code.lines() {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if t.starts_with("el.removeEventListener") && had_prev {
+            lines.push(String::new());
+        }
+        if t.starts_with('}') {
+            depth -= 1;
+        }
+        let ind = (base as i32 + depth * 2).max(0) as usize;
+        lines.push(format!("{}{}", " ".repeat(ind), t));
+        if t.ends_with('{') {
+            depth += 1;
+        }
+        had_prev = true;
+    }
+}
+
+fn emit_handler(lines: &mut Vec<String>, block: &str) {
+    let ls: Vec<&str> = block.lines().collect();
+    if ls.len() < 2 {
+        return;
+    }
+    lines.push(format!("    {}", ls[0].trim()));
+    lines.push(format!("    {}", ls[1].trim()));
+    if ls.len() > 3 {
+        let body = ls[2..ls.len() - 1].join("\n");
+        emit_code_block(lines, &body, 6);
+    }
+    lines.push(format!("    {}", ls[ls.len() - 1].trim()));
+}
+
+fn push_raw(lines: &mut Vec<String>, raw: &str) {
+    for l in raw.lines() {
+        lines.push(l.to_string());
+    }
 }
 
 fn build_script(
@@ -818,150 +890,162 @@ fn build_script(
         format!("{{ {} }}", state_parts.join(", "))
     };
     lines.push("<script>".to_string());
-    lines.push("(() => {".to_string());
-    lines.push(format!("const state = {state_str};"));
+    lines.push("  (() => {".to_string());
+    lines.push(format!("    const state = {state_str};"));
     if props_used {
-        lines.push("let props = {};".to_string());
+        lines.push("    let props = {};".to_string());
+    } else {
+        lines.push(String::new());
     }
-    lines.push("let context = null;".to_string());
-    lines.push("let nodesToDestroy = [];".to_string());
-    lines.push("let pendingUpdate = false;".to_string());
-    lines.push("function destroyAnyNodes() {".to_string());
-    lines.push("// destroy current view template refs before rendering again".to_string());
-    lines.push("nodesToDestroy.forEach((el) => el.remove());".to_string());
-    lines.push("nodesToDestroy = [];".to_string());
-    lines.push("}".to_string());
+    lines.push("    let context = null;".to_string());
+    lines.push("    let nodesToDestroy = [];".to_string());
+    lines.push("    let pendingUpdate = false;".to_string());
+    lines.push(String::new());
+    lines.push("    function destroyAnyNodes() {".to_string());
+    lines.push("      // destroy current view template refs before rendering again".to_string());
+    lines.push("      nodesToDestroy.forEach((el) => el.remove());".to_string());
+    lines.push("      nodesToDestroy = [];".to_string());
+    lines.push("    }".to_string());
 
     if !opts.changes.is_empty() {
-        lines.push("// Function to update data bindings and loops".to_string());
-        lines.push("// call update() when you mutate state and need the updates to reflect".to_string());
-        lines.push("// in the dom".to_string());
-        lines.push("function update() {".to_string());
-        lines.push("if (pendingUpdate === true) {".to_string());
-        lines.push("return;".to_string());
-        lines.push("}".to_string());
-        lines.push("pendingUpdate = true;".to_string());
+        lines.push(String::new());
+        lines.push("    // Function to update data bindings and loops".to_string());
+        lines.push("    // call update() when you mutate state and need the updates to reflect".to_string());
+        lines.push("    // in the dom".to_string());
+        lines.push("    function update() {".to_string());
+        lines.push("      if (pendingUpdate === true) {".to_string());
+        lines.push("        return;".to_string());
+        lines.push("      }".to_string());
+        lines.push("      pendingUpdate = true;".to_string());
         for (id, code) in &opts.changes {
+            lines.push(String::new());
             lines.push(format!(
-                "document.querySelectorAll(\"[data-el='{}']\").forEach((el) => {{",
+                "      document.querySelectorAll(\"[data-el='{}']\").forEach((el) => {{",
                 id
             ));
-            for l in code.lines() {
-                if !l.trim().is_empty() {
-                    lines.push(l.trim().to_string());
-                }
-            }
-            lines.push("});".to_string());
+            emit_code_block(&mut lines, code, 8);
+            lines.push("      });".to_string());
         }
-        lines.push("destroyAnyNodes();".to_string());
-        lines.push("pendingUpdate = false;".to_string());
-        lines.push("}".to_string());
+        lines.push(String::new());
+        lines.push("      destroyAnyNodes();".to_string());
+        lines.push(String::new());
+        lines.push("      pendingUpdate = false;".to_string());
+        lines.push("    }".to_string());
         for block in &opts.js {
-            for l in block.lines() {
-                if !l.trim().is_empty() {
-                    lines.push(l.trim().to_string());
-                }
-            }
+            lines.push(String::new());
+            emit_handler(&mut lines, block);
         }
-        lines.push("// Update with initial state on first load".to_string());
-        lines.push("update();".to_string());
+        lines.push(String::new());
+        lines.push("    // Update with initial state on first load".to_string());
+        lines.push("    update();".to_string());
     } else if !opts.js.is_empty() {
         for block in &opts.js {
-            for l in block.lines() {
-                if !l.trim().is_empty() {
-                    lines.push(l.trim().to_string());
-                }
-            }
+            lines.push(String::new());
+            emit_handler(&mut lines, block);
         }
     }
 
     if has_show {
-        lines.push("function showContent(el) {".to_string());
-        lines.push("// https://developer.mozilla.org/en-US/docs/Web/API/HTMLTemplateElement/content".to_string());
-        lines.push("// grabs the content of a node that is between <template> tags".to_string());
-        lines.push("// iterates through child nodes to register all content including text elements".to_string());
-        lines.push("// attaches the content after the template".to_string());
-        lines.push("const elementFragment = el.content.cloneNode(true);".to_string());
-        lines.push("const children = Array.from(elementFragment.childNodes);".to_string());
-        lines.push("children.forEach((child) => {".to_string());
-        lines.push("if (el?.scope) {".to_string());
-        lines.push("child.scope = el.scope;".to_string());
-        lines.push("}".to_string());
-        lines.push("if (el?.context) {".to_string());
-        lines.push("child.context = el.context;".to_string());
-        lines.push("}".to_string());
-        lines.push("nodesToDestroy.push(child);".to_string());
-        lines.push("});".to_string());
-        lines.push("el.after(elementFragment);".to_string());
-        lines.push("}".to_string());
+        lines.push(String::new());
+        push_raw(
+            &mut lines,
+            r#"    function showContent(el) {
+      // https://developer.mozilla.org/en-US/docs/Web/API/HTMLTemplateElement/content
+      // grabs the content of a node that is between <template> tags
+      // iterates through child nodes to register all content including text elements
+      // attaches the content after the template
+
+      const elementFragment = el.content.cloneNode(true);
+      const children = Array.from(elementFragment.childNodes);
+      children.forEach((child) => {
+        if (el?.scope) {
+          child.scope = el.scope;
+        }
+        if (el?.context) {
+          child.context = el.context;
+        }
+        nodesToDestroy.push(child);
+      });
+      el.after(elementFragment);
+    }"#,
+        );
     }
     if has_text {
-        lines.push("// Helper text DOM nodes".to_string());
-        lines.push("function renderTextNode(el, text) {".to_string());
-        lines.push("const textNode = document.createTextNode(text);".to_string());
-        lines.push("if (el?.scope) {".to_string());
-        lines.push("textNode.scope = el.scope;".to_string());
-        lines.push("}".to_string());
-        lines.push("if (el?.context) {".to_string());
-        lines.push("child.context = el.context;".to_string());
-        lines.push("}".to_string());
-        lines.push("el.after(textNode);".to_string());
-        lines.push("nodesToDestroy.push(el.nextSibling);".to_string());
-        lines.push("}".to_string());
+        lines.push(String::new());
+        push_raw(
+            &mut lines,
+            r#"    // Helper text DOM nodes
+    function renderTextNode(el, text) {
+      const textNode = document.createTextNode(text);
+      if (el?.scope) {
+        textNode.scope = el.scope;
+      }
+      if (el?.context) {
+        child.context = el.context;
+      }
+      el.after(textNode);
+      nodesToDestroy.push(el.nextSibling);
+    }"#,
+        );
     }
     if has_loop {
-        lines.push("// Helper to render loops".to_string());
-        lines.push("function renderLoop(template, array, itemName, itemIndex, collectionName) {".to_string());
-        lines.push("const collection = [];".to_string());
-        lines.push("for (let [index, value] of array.entries()) {".to_string());
-        lines.push("const elementFragment = template.content.cloneNode(true);".to_string());
-        lines.push("const children = Array.from(elementFragment.childNodes);".to_string());
-        lines.push("const localScope = {};".to_string());
-        lines.push("let scope = localScope;".to_string());
-        lines.push("if (template?.scope) {".to_string());
-        lines.push("const getParent = {".to_string());
-        lines.push("get(target, prop, receiver) {".to_string());
-        lines.push("if (prop in target) {".to_string());
-        lines.push("return target[prop];".to_string());
-        lines.push("}".to_string());
-        lines.push("if (prop in template.scope) {".to_string());
-        lines.push("return template.scope[prop];".to_string());
-        lines.push("}".to_string());
-        lines.push("return target[prop];".to_string());
-        lines.push("},".to_string());
-        lines.push("};".to_string());
-        lines.push("scope = new Proxy(localScope, getParent);".to_string());
-        lines.push("}".to_string());
-        lines.push("children.forEach((child) => {".to_string());
-        lines.push("if (itemName !== undefined) {".to_string());
-        lines.push("scope[itemName] = value;".to_string());
-        lines.push("}".to_string());
-        lines.push("if (itemIndex !== undefined) {".to_string());
-        lines.push("scope[itemIndex] = index;".to_string());
-        lines.push("}".to_string());
-        lines.push("if (collectionName !== undefined) {".to_string());
-        lines.push("scope[collectionName] = array;".to_string());
-        lines.push("}".to_string());
-        lines.push("child.scope = scope;".to_string());
-        lines.push("if (template.context) {".to_string());
-        lines.push("child.context = template.context;".to_string());
-        lines.push("}".to_string());
-        lines.push("this.nodesToDestroy.push(child);".to_string());
-        lines.push("collection.unshift(child);".to_string());
-        lines.push("});".to_string());
-        lines.push("collection.forEach((child) => template.after(child));".to_string());
-        lines.push("}".to_string());
-        lines.push("}".to_string());
-        lines.push("function getScope(el, name) {".to_string());
-        lines.push("do {".to_string());
-        lines.push("let value = el?.scope?.[name];".to_string());
-        lines.push("if (value !== undefined) {".to_string());
-        lines.push("return value;".to_string());
-        lines.push("}".to_string());
-        lines.push("} while ((el = el.parentNode));".to_string());
-        lines.push("}".to_string());
+        lines.push(String::new());
+        push_raw(
+            &mut lines,
+            r#"    // Helper to render loops
+    function renderLoop(template, array, itemName, itemIndex, collectionName) {
+      const collection = [];
+      for (let [index, value] of array.entries()) {
+        const elementFragment = template.content.cloneNode(true);
+        const children = Array.from(elementFragment.childNodes);
+        const localScope = {};
+        let scope = localScope;
+        if (template?.scope) {
+          const getParent = {
+            get(target, prop, receiver) {
+              if (prop in target) {
+                return target[prop];
+              }
+              if (prop in template.scope) {
+                return template.scope[prop];
+              }
+              return target[prop];
+            },
+          };
+          scope = new Proxy(localScope, getParent);
+        }
+        children.forEach((child) => {
+          if (itemName !== undefined) {
+            scope[itemName] = value;
+          }
+          if (itemIndex !== undefined) {
+            scope[itemIndex] = index;
+          }
+          if (collectionName !== undefined) {
+            scope[collectionName] = array;
+          }
+          child.scope = scope;
+          if (template.context) {
+            child.context = template.context;
+          }
+          this.nodesToDestroy.push(child);
+          collection.unshift(child);
+        });
+        collection.forEach((child) => template.after(child));
+      }
     }
-    lines.push("})();".to_string());
+
+    function getScope(el, name) {
+      do {
+        let value = el?.scope?.[name];
+        if (value !== undefined) {
+          return value;
+        }
+      } while ((el = el.parentNode));
+    }"#,
+        );
+    }
+    lines.push("  })();".to_string());
     lines.push("</script>".to_string());
     lines.join("\n")
 }
@@ -984,13 +1068,22 @@ pub fn generate(component: &Value, _path: &str) -> String {
     let mut opts = RenderOpts::new();
     let mut lines = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
-        for child in children {
-            lines.extend(render_node(child, &mut opts, &[]));
-        }
+        lines.extend(render_children(children, &mut opts, &[], 0));
     }
     let mut out = lines.join("\n");
     if !css.trim().is_empty() {
-        out.push_str(&format!("\n<style>\n{css}\n</style>"));
+        let indented: String = css
+            .lines()
+            .map(|l| {
+                if l.is_empty() {
+                    String::new()
+                } else {
+                    format!("  {l}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        out.push_str(&format!("\n<style>\n{indented}\n</style>"));
     }
 
     let has_show = opts.has_show;
