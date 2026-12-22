@@ -381,6 +381,37 @@ fn process_for_keys(node: &mut Value) {
     }
 }
 
+fn format_state_member(code: &str, base: usize) -> Vec<String> {
+    let normalized = normalize_quotes(code).trim().to_string();
+    let mut lines = Vec::new();
+    let mut depth = 0i32;
+    for raw in normalized.lines() {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if t.starts_with('}') {
+            depth = (depth - 1).max(0);
+        }
+        let line = format!("{}{}", " ".repeat(base + depth as usize * 2), t);
+        if t.ends_with('{') {
+            depth += 1;
+        }
+        if lines.is_empty() && line.ends_with('{') {
+            // keep function signature opening
+        } else if line.ends_with('{') {
+            // nested block opening
+        }
+        lines.push(line);
+    }
+    if let Some(last) = lines.last_mut()
+        && !last.ends_with(',')
+    {
+        last.push(',');
+    }
+    lines
+}
+
 fn render_children(children: &[Value], indent: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for (idx, child) in children.iter().enumerate() {
@@ -392,80 +423,112 @@ fn render_children(children: &[Value], indent: usize) -> Vec<String> {
     lines
 }
 
-fn render_node(node: &Value, indent: usize) -> Vec<String> {
-    let pad = indent_str(indent);
-    let name = node_name(node);
-    if name == "Fragment" {
-        return render_children(node_children(node), indent);
+fn collapse_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_text_node(node: &Value) -> bool {
+    if !node_children(node).is_empty() {
+        return false;
     }
-    if name == "Slot" {
-        return vec![format!("{pad}<slot />")];
-    }
-    if name == "For" {
-        let each = binding_code(node, "each").unwrap_or("");
-        let index_name = node
-            .get("scope")
-            .and_then(|s| s.get("indexName"))
-            .and_then(Value::as_str)
-            .unwrap_or("index");
-        let key = binding_code(node, "key").unwrap_or(index_name);
-        let for_name = node
-            .get("scope")
-            .and_then(|s| s.get("forName"))
-            .and_then(Value::as_str)
-            .unwrap_or("_");
-        let full = format!(
-            "{pad}<template :key=\"{}\" v-for=\"({}, {}) in {}\">",
-            encode_quotes(key),
-            for_name,
-            index_name,
-            encode_quotes(each)
-        );
-        let mut lines = Vec::new();
-        if full.chars().count() > 80 {
-            let wrapped_each = if each.ends_with(')') && !each.ends_with("()") {
-                format!("{}\n)", &each[..each.len() - 1])
-            } else {
-                each.to_string()
-            };
-            lines.push(format!("{pad}<template"));
-            lines.push(format!("{}  :key=\"{}\"", pad, encode_quotes(key)));
-            lines.push(format!(
-                "{}  v-for=\"({}, {}) in {}\"",
-                pad,
-                for_name,
-                index_name,
-                encode_quotes(&wrapped_each)
-            ));
-            lines.push(format!("{pad}>"));
-        } else {
-            lines.push(full);
-        }
-        lines.extend(render_children(node_children(node), indent + 1));
-        lines.push(format!("{pad}</template>"));
-        return lines;
-    }
-    if name == "Show" {
-        let when = binding_code(node, "when").unwrap_or("");
-        let mut lines = vec![format!("{pad}<template v-if=\"{}\">", encode_quotes(when))];
-        lines.extend(render_children(node_children(node), indent + 1));
-        lines.push(format!("{pad}</template>"));
-        return lines;
-    }
-    if let Some(text) = properties(node)
+    if properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-        && !text.is_empty() {
-            return vec![format!("{pad}{}", text.trim_start())];
-        }
-    if let Some(code) = binding_code(node, "_text")
-        && !code.is_empty() {
-            if is_slot_binding(code) {
-                return vec![format!("{pad}<slot />")];
-            }
-            return vec![format!("{pad}{{{{ {code} }}}}")];
-        }
+        .is_some_and(|t| !t.is_empty())
+    {
+        return true;
+    }
+    binding_code(node, "_text").is_some_and(|c| !c.is_empty())
+}
 
+fn is_block_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "body"
+            | "dd"
+            | "details"
+            | "dialog"
+            | "div"
+            | "dl"
+            | "dt"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "html"
+            | "li"
+            | "main"
+            | "nav"
+            | "ol"
+            | "p"
+            | "pre"
+            | "section"
+            | "summary"
+            | "table"
+            | "tbody"
+            | "td"
+            | "tfoot"
+            | "th"
+            | "thead"
+            | "tr"
+            | "ul"
+    )
+}
+
+fn is_self_closing_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
+            | "param" | "source" | "track" | "wbr"
+    )
+}
+
+fn node_is_block_like(node: &Value) -> bool {
+    let name = node_name(node);
+    if name == "Show" || name == "For" {
+        return true;
+    }
+    if is_text_node(node) {
+        return false;
+    }
+    is_block_tag(name)
+}
+
+fn node_leading_ws(node: &Value) -> bool {
+    if node_name(node) == "Show" {
+        return true;
+    }
+    properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.chars().next().is_some_and(char::is_whitespace))
+}
+
+fn node_trailing_ws(node: &Value) -> bool {
+    if node_name(node) == "Show" {
+        return true;
+    }
+    properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.chars().last().is_some_and(char::is_whitespace))
+}
+
+fn node_attrs(node: &Value) -> (Vec<String>, String) {
     let mut attrs: Vec<String> = Vec::new();
     if let Some(p) = properties(node) {
         for (key, value) in p {
@@ -542,8 +605,180 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
     } else {
         format!(" {}", attrs.join(" "))
     };
+    (attrs, attr_str)
+}
 
-    if matches!(name, "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "param" | "source" | "track" | "wbr") {
+fn inline_fragment(node: &Value) -> Option<String> {
+    let name = node_name(node);
+    if name == "Fragment" {
+        let mut out = String::new();
+        for child in node_children(node) {
+            out.push_str(&inline_fragment(child)?);
+        }
+        return Some(out);
+    }
+    if name == "Show" || name == "For" {
+        return None;
+    }
+    if name == "Slot" {
+        return Some("<slot />".to_string());
+    }
+    if let Some(text) = properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+        && !text.is_empty()
+    {
+        let core = collapse_ws(text.trim());
+        if core.is_empty() {
+            return Some(String::new());
+        }
+        let mut out = String::new();
+        if text.chars().next().is_some_and(char::is_whitespace) {
+            out.push(' ');
+        }
+        out.push_str(&core);
+        if text.chars().last().is_some_and(char::is_whitespace) {
+            out.push(' ');
+        }
+        return Some(out);
+    }
+    if let Some(code) = binding_code(node, "_text")
+        && !code.is_empty()
+    {
+        if is_slot_binding(code) {
+            return Some("<slot />".to_string());
+        }
+        return Some(format!("{{{{ {code} }}}}"));
+    }
+    let (_, attr_str) = node_attrs(node);
+    if is_self_closing_tag(name) {
+        return Some(format!("<{name}{attr_str} />"));
+    }
+    let children = node_children(node);
+    if children.is_empty() {
+        return Some(format!("<{name}{attr_str}></{name}>"));
+    }
+    let mut inner = String::new();
+    for child in children {
+        inner.push_str(&inline_fragment(child)?);
+    }
+    let inner = if is_block_tag(name) {
+        inner.trim().to_string()
+    } else {
+        inner
+    };
+    Some(format!("<{name}{attr_str}>{inner}</{name}>"))
+}
+
+fn render_show_branch(directive: &str, children: &[Value], indent: usize) -> Vec<String> {
+    let pad = indent_str(indent);
+    if children.len() == 1 && is_text_node(&children[0]) {
+        let content = inline_fragment(&children[0]).unwrap_or_default();
+        let content = content.trim();
+        return vec![format!("{pad}<template {directive}> {content} </template>")];
+    }
+    let mut lines = vec![format!("{pad}<template {directive}>")];
+    lines.extend(render_children(children, indent + 1));
+    lines.push(format!("{pad}</template>"));
+    lines
+}
+
+fn render_node(node: &Value, indent: usize) -> Vec<String> {
+    let pad = indent_str(indent);
+    let name = node_name(node);
+    if name == "Fragment" {
+        return render_children(node_children(node), indent);
+    }
+    if name == "Slot" {
+        return vec![format!("{pad}<slot />")];
+    }
+    if name == "For" {
+        let each = binding_code(node, "each").unwrap_or("");
+        let index_name = node
+            .get("scope")
+            .and_then(|s| s.get("indexName"))
+            .and_then(Value::as_str)
+            .unwrap_or("index");
+        let key = binding_code(node, "key").unwrap_or(index_name);
+        let for_name = node
+            .get("scope")
+            .and_then(|s| s.get("forName"))
+            .and_then(Value::as_str)
+            .unwrap_or("_");
+        let full = format!(
+            "{pad}<template :key=\"{}\" v-for=\"({}, {}) in {}\">",
+            encode_quotes(key),
+            for_name,
+            index_name,
+            encode_quotes(each)
+        );
+        let mut lines = Vec::new();
+        if full.chars().count() > 80 {
+            let wrapped_each = if each.ends_with(')') && !each.ends_with("()") {
+                format!("{}\n)", &each[..each.len() - 1])
+            } else {
+                each.to_string()
+            };
+            lines.push(format!("{pad}<template"));
+            lines.push(format!("{}  :key=\"{}\"", pad, encode_quotes(key)));
+            lines.push(format!(
+                "{}  v-for=\"({}, {}) in {}\"",
+                pad,
+                for_name,
+                index_name,
+                encode_quotes(&wrapped_each)
+            ));
+            lines.push(format!("{pad}>"));
+        } else {
+            lines.push(full);
+        }
+        lines.extend(render_children(node_children(node), indent + 1));
+        lines.push(format!("{pad}</template>"));
+        return lines;
+    }
+    if name == "Show" {
+        let when = binding_code(node, "when").unwrap_or("");
+        let mut lines = render_show_branch(
+            &format!("v-if=\"{}\"", encode_quotes(when)),
+            node_children(node),
+            indent,
+        );
+        if let Some(else_val) = node.get("meta").and_then(|m| m.get("else")) {
+            let else_nodes: Vec<Value> = match else_val {
+                Value::Array(items) => items.clone(),
+                Value::Object(_) => vec![else_val.clone()],
+                _ => Vec::new(),
+            };
+            if !else_nodes.is_empty() {
+                lines.push(String::new());
+                lines.extend(render_show_branch("v-else", &else_nodes, indent));
+            }
+        }
+        return lines;
+    }
+    if let Some(text) = properties(node)
+        .and_then(|p| p.get("_text"))
+        .and_then(Value::as_str)
+        && !text.is_empty()
+    {
+        let core = collapse_ws(text.trim());
+        if core.is_empty() {
+            return Vec::new();
+        }
+        return vec![format!("{pad}{core}")];
+    }
+    if let Some(code) = binding_code(node, "_text")
+        && !code.is_empty()
+    {
+        if is_slot_binding(code) {
+            return vec![format!("{pad}<slot />")];
+        }
+        return vec![format!("{pad}{{{{ {code} }}}}")];
+    }
+
+    let (attrs, attr_str) = node_attrs(node);
+
+    if is_self_closing_tag(name) {
         let one_line = format!("{pad}<{name}{attr_str} />");
         if !attrs.is_empty() && one_line.chars().count() > 80 {
             let mut lines = vec![format!("{pad}<{name}")];
@@ -558,62 +793,90 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
 
     let children = node_children(node);
     if children.is_empty() {
-        return vec![format!("{pad}<{name}{attr_str}></{}>", name)];
+        return vec![format!("{pad}<{name}{attr_str}></{name}>")];
+    }
+
+    if let Some(fragment) = inline_fragment(node)
+        && pad.chars().count() + fragment.chars().count() <= 80
+    {
+        return vec![format!("{pad}{fragment}")];
+    }
+
+    if children.iter().all(is_text_node) {
+        let mut lines = vec![format!("{pad}<{name}{attr_str}>")];
+        for child in children {
+            lines.extend(render_node(child, indent + 1));
+        }
+        lines.push(format!("{pad}</{name}>"));
+        return lines;
     }
 
     let child_pad = indent_str(indent + 1);
-    let child_blocks: Vec<Vec<String>> = children
+    let parent_inline = !is_block_tag(name);
+    let tight_open = parent_inline && !node_leading_ws(&children[0]);
+    let tight_close = parent_inline && !node_trailing_ws(&children[children.len() - 1]);
+    let mut blocks: Vec<Vec<String>> = children
         .iter()
         .map(|child| render_node(child, indent + 1))
         .collect();
-    let all_single = child_blocks.iter().all(|b| b.len() == 1);
-    let has_special_child = children
-        .iter()
-        .any(|c| matches!(node_name(c), "For" | "Show"));
 
-    if all_single && !has_special_child {
-        let child_inlines: Vec<String> = child_blocks
-            .iter()
-            .map(|b| {
-                b[0].strip_prefix(&child_pad)
-                    .unwrap_or(&b[0])
-                    .to_string()
-            })
-            .collect();
-        if children.len() == 1 {
-            let one_line = format!(
-                "{pad}<{name}{attr_str}>{}</{}>",
-                child_inlines[0], name
-            );
-            if one_line.chars().count() <= 80 {
-                return vec![one_line];
-            }
+    let mut lines: Vec<String> = Vec::new();
+    if tight_open {
+        lines.push(format!("{pad}<{name}{attr_str}"));
+        if let Some(first) = blocks.first_mut()
+            && let Some(line) = first.first_mut()
+        {
+            let stripped = line.strip_prefix(&child_pad).unwrap_or(line).to_string();
+            *line = format!("{child_pad}>{stripped}");
+        }
+    } else {
+        lines.push(format!("{pad}<{name}{attr_str}>"));
+    }
+
+    let mut combined: Vec<String> = Vec::new();
+    for (idx, block) in blocks.into_iter().enumerate() {
+        if idx == 0 {
+            combined.extend(block);
+            continue;
+        }
+        let prev_child = &children[idx - 1];
+        let next_child = &children[idx];
+        let tight = !node_is_block_like(prev_child)
+            && !node_is_block_like(next_child)
+            && !node_trailing_ws(prev_child)
+            && !node_leading_ws(next_child);
+        if !tight || combined.is_empty() {
+            combined.extend(block);
+            continue;
+        }
+        let next_first = block[0]
+            .strip_prefix(&child_pad)
+            .unwrap_or(&block[0])
+            .to_string();
+        let prev_last = combined.pop().unwrap();
+        let prev_trim = prev_last.trim_end();
+        if prev_trim.ends_with("/>") {
+            combined.push(format!("{prev_last}{next_first}"));
+            combined.extend(block.into_iter().skip(1));
+        } else if let Some(without_gt) = prev_last.strip_suffix('>') {
+            combined.push(without_gt.to_string());
+            combined.push(format!("{child_pad}>{next_first}"));
+            combined.extend(block.into_iter().skip(1));
         } else {
-            let combined: String = child_inlines.concat();
-            let one_line = format!("{pad}<{name}{attr_str}>{combined}</{}>", name);
-            if one_line.chars().count() <= 80 {
-                return vec![one_line];
-            }
-            let first = &child_inlines[0];
-            if let Some(pos) = first.rfind('>') {
-                let head = &first[..pos];
-                let mut rest = String::new();
-                rest.push_str(&first[pos..]);
-                for b in child_inlines.iter().skip(1) {
-                    rest.push_str(b);
-                }
-                let mut lines = vec![format!("{pad}<{name}{attr_str}>")];
-                lines.push(format!("{child_pad}{head}"));
-                lines.push(format!("{child_pad}{rest}"));
-                lines.push(format!("{pad}</{}>", name));
-                return lines;
-            }
+            combined.push(format!("{prev_last}{next_first}"));
+            combined.extend(block.into_iter().skip(1));
         }
     }
 
-    let mut lines = vec![format!("{pad}<{name}{attr_str}>")];
-    lines.extend(render_children(children, indent + 1));
-    lines.push(format!("{pad}</{}>", name));
+    if tight_close && !combined.is_empty() {
+        if let Some(last) = combined.last_mut() {
+            *last = format!("{last}</{name}");
+        }
+        combined.push(format!("{pad}>"));
+    } else {
+        combined.push(format!("{pad}</{name}>"));
+    }
+    lines.extend(combined);
     lines
 }
 
@@ -672,6 +935,13 @@ pub fn generate(component: &Value, _path: &str) -> String {
     {
         count_refs(code, &mut props, &mut noise);
     }
+    if let Some(state) = comp.get("state").and_then(Value::as_object) {
+        for value in state.values() {
+            if let Some(code) = value.get("code").and_then(Value::as_str) {
+                count_refs(code, &mut props, &mut noise);
+            }
+        }
+    }
 
     let mut template_lines: Vec<String> = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
@@ -704,29 +974,97 @@ pub fn generate(component: &Value, _path: &str) -> String {
             .filter(|p| p.as_str() != "children" && p.as_str() != "class")
             .cloned()
             .collect();
-        let items = filtered
-            .iter()
-            .map(|p| json_key(p))
-            .collect::<Vec<_>>()
-            .join(", ");
-        sections.push(vec![format!("  props: [{items}],")]);
+        if let Some(defaults) = comp.get("defaultProps").and_then(Value::as_object) {
+            let entries: Vec<(String, String)> = filtered
+                .iter()
+                .map(|prop| {
+                    let value = defaults
+                        .get(prop)
+                        .and_then(|v| v.get("code").and_then(Value::as_str))
+                        .map(normalize_quotes)
+                        .unwrap_or_else(|| "undefined".to_string());
+                    (prop.clone(), value)
+                })
+                .collect();
+            let single = format!(
+                "  props: {{ {} }},",
+                entries
+                    .iter()
+                    .map(|(p, v)| format!("{p}: {{ default: {v} }}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            if single.chars().count() <= 80 {
+                sections.push(vec![single]);
+            } else {
+                let mut section = vec!["  props: {".to_string()];
+                for (p, v) in &entries {
+                    section.push(format!("    {p}: {{ default: {v} }},"));
+                }
+                section.push("  },".to_string());
+                sections.push(section);
+            }
+        } else {
+            let items = filtered
+                .iter()
+                .map(|p| json_key(p))
+                .collect::<Vec<_>>()
+                .join(", ");
+            sections.push(vec![format!("  props: [{items}],")]);
+        }
     }
 
     if let Some(state) = comp.get("state").and_then(Value::as_object)
-        && !state.is_empty() {
-            let parts: Vec<String> = state
-                .iter()
-                .map(|(k, v)| {
-                    let code = v.get("code").and_then(Value::as_str).unwrap_or("0");
-                    format!("{}: {}", k, normalize_quotes(code))
-                })
-                .collect();
+        && !state.is_empty()
+    {
+        let mut data_parts: Vec<String> = Vec::new();
+        let mut computed_members: Vec<Vec<String>> = Vec::new();
+        let mut method_members: Vec<Vec<String>> = Vec::new();
+        for (key, value) in state {
+            let kind = value.get("type").and_then(Value::as_str).unwrap_or("property");
+            let code = value.get("code").and_then(Value::as_str).unwrap_or("0");
+            match kind {
+                "getter" => {
+                    let normalized = normalize_quotes(code);
+                    let stripped = normalized.trim().strip_prefix("get ").unwrap_or(normalized.trim());
+                    computed_members.push(format_state_member(stripped, 4));
+                }
+                "setter" | "method" | "function" => {
+                    let normalized = normalize_quotes(code);
+                    let trimmed = normalized.trim();
+                    let stripped = trimmed
+                        .strip_prefix("set ")
+                        .or_else(|| trimmed.strip_prefix("function "))
+                        .unwrap_or(trimmed);
+                    method_members.push(format_state_member(stripped, 4));
+                }
+                _ => data_parts.push(format!("{key}: {}", normalize_quotes(code))),
+            }
+        }
+        if !data_parts.is_empty() {
             sections.push(vec![
                 "  data() {".to_string(),
-                format!("    return {{ {} }};", parts.join(", ")),
+                format!("    return {{ {} }};", data_parts.join(", ")),
                 "  },".to_string(),
             ]);
         }
+        if !computed_members.is_empty() {
+            let mut section = vec!["  computed: {".to_string()];
+            for member in computed_members {
+                section.extend(member);
+            }
+            section.push("  },".to_string());
+            sections.push(section);
+        }
+        if !method_members.is_empty() {
+            let mut section = vec!["  methods: {".to_string()];
+            for member in method_members {
+                section.extend(member);
+            }
+            section.push("  },".to_string());
+            sections.push(section);
+        }
+    }
 
     for hook in &on_mount {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");

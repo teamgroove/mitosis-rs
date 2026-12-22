@@ -83,7 +83,7 @@ fn is_ident_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_' || c == '$'
 }
 
-fn replace_state_getters(code: &str, keys: &[String]) -> String {
+fn replace_state_refs(code: &str, signals: &[String], plains: &[String]) -> String {
     let chars: Vec<char> = code.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -107,9 +107,14 @@ fn replace_state_getters(code: &str, keys: &[String]) -> String {
                     j += 1;
                 }
                 let prop: String = chars[start..j].iter().collect();
-                if keys.contains(&prop) {
+                if signals.contains(&prop) {
                     out.push_str(&prop);
                     out.push_str("()");
+                    i = j;
+                    continue;
+                }
+                if plains.contains(&prop) {
+                    out.push_str(&prop);
                     i = j;
                     continue;
                 }
@@ -121,7 +126,52 @@ fn replace_state_getters(code: &str, keys: &[String]) -> String {
     out
 }
 
-fn transform_code(code: &str, keys: &[String]) -> String {
+fn transform_state_lines(code: &str, keys: &[String], signals: &[String], plains: &[String]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in code.lines() {
+        let trimmed = line.trim();
+        let indent_len = line.len() - line.trim_start().len();
+        let indent = &line[..indent_len];
+        let mut handled = false;
+        for key in keys {
+            let prefix = format!("state.{key}");
+            if let Some(rest) = trimmed.strip_prefix(&prefix) {
+                let rest_trim = rest.trim_start();
+                if let Some(after_eq) = rest_trim.strip_prefix('=')
+                    && !after_eq.starts_with('=') && !after_eq.starts_with('>')
+                {
+                    let rhs = after_eq.trim().trim_end_matches(';');
+                    let rhs = replace_state_refs(rhs, signals, plains);
+                    out.push(format!("{indent}set{}({});", capitalize(key), rhs));
+                    handled = true;
+                    break;
+                }
+            }
+        }
+        if !handled {
+            out.push(format!("{indent}{}", replace_state_refs(trimmed, signals, plains)));
+        }
+    }
+    out.join("\n")
+}
+
+fn method_to_function(code: &str, keys: &[String], signals: &[String], plains: &[String]) -> String {
+    let transformed = transform_state_lines(code, keys, signals, plains);
+    let trimmed = transformed.trim();
+    format!("function {trimmed}")
+}
+
+fn getter_to_memo_body(code: &str, keys: &[String], signals: &[String], plains: &[String]) -> String {
+    let start = code.find('{');
+    let end = code.rfind('}');
+    let body = match (start, end) {
+        (Some(s), Some(e)) if e > s => &code[s + 1..e],
+        _ => code,
+    };
+    transform_state_lines(body.trim(), keys, signals, plains)
+}
+
+fn transform_code(code: &str, keys: &[String], signals: &[String], plains: &[String]) -> String {
     let trimmed = code.trim();
     // Simple top-level state setter assignment: state.key = rhs
     for key in keys {
@@ -131,12 +181,12 @@ fn transform_code(code: &str, keys: &[String]) -> String {
             if let Some(after_eq) = rest_trim.strip_prefix('=')
                 && !after_eq.starts_with('=') && !after_eq.starts_with('>') {
                     let rhs = after_eq.trim();
-                    let rhs = replace_state_getters(rhs, keys);
+                    let rhs = replace_state_refs(rhs, signals, plains);
                     return format!("set{}({})", capitalize(key), rhs);
                 }
         }
     }
-    replace_state_getters(trimmed, keys)
+    replace_state_refs(trimmed, signals, plains)
 }
 
 fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
@@ -149,7 +199,12 @@ fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
         .unwrap_or_default()
 }
 
-fn transform_hook_code(code: &str, keys: &[String]) -> String {
+fn transform_hook_code(
+    code: &str,
+    keys: &[String],
+    signals: &[String],
+    plains: &[String],
+) -> String {
     let normalized = normalize_quotes(code);
     let raw_lines: Vec<&str> = normalized.lines().collect();
     let mut out_lines = Vec::new();
@@ -164,7 +219,7 @@ fn transform_hook_code(code: &str, keys: &[String]) -> String {
             Some(b) => (b, true),
             None => (trimmed, false),
         };
-        let mut transformed = transform_code(body, keys);
+        let mut transformed = transform_code(body, keys, signals, plains);
         let ends_block = transformed.ends_with('{') || transformed.ends_with('}');
         let is_last = raw_lines
             .iter()
@@ -210,6 +265,8 @@ fn state_keys(component: &Value) -> Vec<String> {
 
 struct Ctx<'a> {
     keys: &'a [String],
+    signals: &'a [String],
+    plains: &'a [String],
 }
 
 fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
@@ -244,7 +301,7 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
             if code.is_empty() {
                 continue;
             }
-            let transformed = transform_code(code, ctx.keys);
+            let transformed = transform_code(code, ctx.keys, ctx.signals, ctx.plains);
             if is_event_key(key) {
                 let args: Vec<String> = val
                     .get("arguments")
@@ -269,7 +326,7 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
                 };
                 events.push((
                     use_key,
-                    format!("{{{async_kw}({}) => {transformed}}}", args.join(", ")),
+                    format!("{{{async_kw}({}) => {}}}", args.join(", "), normalize_quotes(&transformed)),
                 ));
             } else if key == "innerHTML" {
                 events.push(("innerHTML".to_string(), format!("{{{transformed}}}")));
@@ -284,7 +341,7 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
 
 fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     let prec = " ".repeat(indent);
-    let each = transform_code(binding_code(node, "each").unwrap_or(""), ctx.keys);
+    let each = transform_code(binding_code(node, "each").unwrap_or(""), ctx.keys, ctx.signals, ctx.plains);
     let index_name = node
         .get("scope")
         .and_then(|s| s.get("indexName"))
@@ -340,7 +397,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         }
     if let Some(code) = binding_code(node, "_text")
         && !code.is_empty() {
-            let transformed = transform_code(code, ctx.keys);
+            let transformed = transform_code(code, ctx.keys, ctx.signals, ctx.plains);
             return vec![format!("{prec}{{{transformed}}}")];
         }
     if name == "Fragment" {
@@ -354,8 +411,30 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         return render_for(node, ctx, indent);
     }
     if name == "Show" {
-        let when = transform_code(binding_code(node, "when").unwrap_or(""), ctx.keys);
-        let mut lines = vec![format!("{prec}<Show when={{{when}}}>")];
+        let when = transform_code(binding_code(node, "when").unwrap_or(""), ctx.keys, ctx.signals, ctx.plains);
+        let else_value = node.get("meta").and_then(|m| m.get("else"));
+        let open = if let Some(alt) = else_value {
+            let fallback = if let Some(text) = properties(alt)
+                .and_then(|p| p.get("_text"))
+                .and_then(Value::as_str)
+            {
+                format!("<>{}</>", text.trim())
+            } else if let Some(code) = binding_code(alt, "_text") {
+                format!("{{{}}}", transform_code(code, ctx.keys, ctx.signals, ctx.plains))
+            } else {
+                let rendered = render_node(alt, ctx, 0);
+                let joined = rendered.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
+                if joined.starts_with('<') {
+                    joined
+                } else {
+                    format!("<>{joined}</>")
+                }
+            };
+            format!("{prec}<Show fallback={{{fallback}}} when={{{when}}}>")
+        } else {
+            format!("{prec}<Show when={{{when}}}>")
+        };
+        let mut lines = vec![open];
         for child in node_children(node) {
             lines.extend(render_node(child, ctx, indent + 2));
         }
@@ -410,7 +489,10 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
                     seq.push(current);
                     current = String::new();
                 }
-                current.push_str(&format!("{{{}}}", transform_code(code, ctx.keys)));
+                current.push_str(&format!(
+                    "{{{}}}",
+                    transform_code(code, ctx.keys, ctx.signals, ctx.plains)
+                ));
                 prev_expr = true;
             } else if let Some(text) = properties(child)
                 .and_then(|p| p.get("_text"))
@@ -452,7 +534,19 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
 
 pub fn generate(component: &Value, _path: &str) -> String {
     let keys = state_keys(component);
-    let ctx = Ctx { keys: &keys };
+    let mut signals: Vec<String> = Vec::new();
+    let mut plains: Vec<String> = Vec::new();
+    if let Some(state) = component.get("state").and_then(Value::as_object) {
+        for (key, val) in state {
+            let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
+            if kind == "property" || kind == "normal" || kind == "getter" {
+                signals.push(key.clone());
+            } else {
+                plains.push(key.clone());
+            }
+        }
+    }
+    let ctx = Ctx { keys: &keys, signals: &signals, plains: &plains };
     let name = component.get("name").and_then(Value::as_str).unwrap_or("Component");
 
     let has_show = component
@@ -497,19 +591,59 @@ pub fn generate(component: &Value, _path: &str) -> String {
     }
     out.push_str(&format!("function {name}(props) {{\n"));
     if let Some(state) = component.get("state").and_then(Value::as_object) {
+        let mut normal_keys: Vec<String> = Vec::new();
         for (key, val) in state {
+            let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
+            if kind == "property" || kind == "normal" {
+                normal_keys.push(key.clone());
+            }
+        }
+        let mut entries: Vec<(u8, String, String)> = Vec::new();
+        for (key, val) in state {
+            let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
             let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
-            let code = normalize_quotes(&transform_code(code, &keys));
-            out.push_str(&format!(
-                "  const [{key}, set{}] = createSignal({code});\n\n",
-                capitalize(key)
-            ));
+            let (rank, piece) = match kind {
+                "getter" => {
+                    let body = getter_to_memo_body(code, &normal_keys, &normal_keys, &plains);
+                    (
+                        1,
+                        format!(
+                            "  const {key} = createMemo(() => {{\n{}\n  }});",
+                            normalize_quotes(&body)
+                        ),
+                    )
+                }
+                "method" | "setter" => {
+                    let func = method_to_function(code, &normal_keys, &normal_keys, &plains);
+                    (2, format!("  {}", normalize_quotes(&func)))
+                }
+                "function" => (
+                    3,
+                    format!("  const {key} = {};", normalize_quotes(code)),
+                ),
+                _ => {
+                    let converted = normalize_quotes(&transform_code(code, &keys, &signals, &plains));
+                    (
+                        0,
+                        format!(
+                            "  const [{key}, set{}] = createSignal({converted});",
+                            capitalize(key)
+                        ),
+                    )
+                }
+            };
+            entries.push((rank, key.clone(), piece));
+        }
+        entries.sort_by_key(|(rank, _, _)| *rank);
+        for (_, _, piece) in entries {
+            out.push_str(&piece);
+            out.push_str("\n\n");
         }
     }
     for hook in &on_mount {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
         out.push_str("  onMount(() => {\n");
-        for line in transform_hook_code(code, &keys).lines() {
+        for line in transform_hook_code(code, &keys, &signals, &plains).lines() {
             out.push_str(&format!("    {line}\n"));
         }
         out.push_str("  });\n\n");
@@ -530,14 +664,14 @@ pub fn generate(component: &Value, _path: &str) -> String {
         for dep in &deps {
             let name = dep_name(dep);
             let memo = format!("onUpdateFn_{idx}_{name}__");
-            let getter = transform_code(dep, &keys);
+            let getter = transform_code(dep, &keys, &signals, &plains);
             out.push_str(&format!(
                 "  const {memo} = createMemo(() => {getter});\n"
             ));
             memo_names.push(memo);
         }
         out.push_str(&format!("  function onUpdateFn_{idx}() {{\n"));
-        for line in transform_hook_code(code, &keys).lines() {
+        for line in transform_hook_code(code, &keys, &signals, &plains).lines() {
             out.push_str(&format!("    {line}\n"));
         }
         out.push_str("  }\n");
@@ -549,9 +683,6 @@ pub fn generate(component: &Value, _path: &str) -> String {
         out.push_str(&format!(
             "  createEffect(on(() => [{memo_refs}], onUpdateFn_{idx}));\n\n"
         ));
-    }
-    if state_only(component) {
-        // blank line already added after declarations
     }
 
     let children: Vec<&Value> = component
@@ -602,12 +733,6 @@ pub fn generate(component: &Value, _path: &str) -> String {
     out
 }
 
-fn state_only(component: &Value) -> bool {
-    component
-        .get("state")
-        .and_then(Value::as_object)
-        .is_some_and(|m| !m.is_empty())
-}
 
 #[cfg(test)]
 mod tests {

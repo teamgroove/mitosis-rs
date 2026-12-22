@@ -711,9 +711,21 @@ fn render_node(
         code_parts.push("showContent(el);".to_string());
         code_parts.push("}".to_string());
         opts.add_change(&el_id, &code_parts.join("\n"));
+        let show_children = node_children(node);
+        if show_children.len() == 1
+            && let Some(text) = properties(&show_children[0])
+                .and_then(|p| p.get("_text"))
+                .and_then(Value::as_str)
+            && !text.trim().is_empty()
+        {
+            return vec![format!(
+                "{prec}<template data-el=\"{el_id}\">{}</template>",
+                text.trim()
+            )];
+        }
         let mut lines = vec![format!("{prec}<template data-el=\"{el_id}\">")];
         lines.extend(render_children(
-            node_children(node),
+            show_children,
             opts,
             scope_vars,
             indent + 2,
@@ -756,7 +768,8 @@ fn render_node(
                 })
                 .filter(|a: &Vec<String>| !a.is_empty())
                 .unwrap_or_else(|| vec!["event".to_string()]);
-            let code_content = format_event_code(use_value);
+            let event_code = normalize_quotes(use_value);
+            let code_content = format_event_code(&event_code);
             let mut handler_lines = Vec::new();
             handler_lines.push(format!(
                 "// Event handler for '{}' event on {}",
@@ -767,7 +780,7 @@ fn render_node(
                 fn_name,
                 cus_args.join(", ")
             ));
-            let sc = scope_lines(scope_vars, use_value, "event.currentTarget");
+            let sc = scope_lines(scope_vars, &event_code, "event.currentTarget");
             if !sc.is_empty() {
                 handler_lines.push(sc);
             }
@@ -837,7 +850,7 @@ fn render_node(
             .and_then(|p| p.get("_text"))
             .and_then(Value::as_str)
             .is_some();
-        let is_special = matches!(node_name(child), "Show" | "For");
+        let is_special = matches!(node_name(child), "For");
         !is_placeholder && !is_special && (is_text_static || child_blocks[0].len() == 1)
     };
     if single_inline {
@@ -846,7 +859,7 @@ fn render_node(
             "{prec}<{}{}>{}</{}>",
             name,
             attrs,
-            child_line.trim_start(),
+            child_line.trim(),
             name
         )];
     }
@@ -914,17 +927,61 @@ fn build_script(
     let mut lines: Vec<String> = Vec::new();
     let state = component.get("state").and_then(Value::as_object);
     let mut state_parts = Vec::new();
+    let mut special_state: Vec<(u8, String, String)> = Vec::new();
+    let mut has_special_state = false;
     if let Some(state) = state {
         for (key, val) in state {
+            let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
             let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
-            let code = normalize_quotes(code);
-            state_parts.push(format!("{key}: {code}"));
+            if matches!(kind, "getter" | "method" | "setter" | "function") {
+                has_special_state = true;
+                let rank = match kind {
+                    "getter" => 1,
+                    "method" | "setter" => 2,
+                    _ => 3,
+                };
+                let formatted = if kind == "function" {
+                    format!("const {key} = {};", normalize_quotes(code))
+                } else {
+                    format_hook_code(code, matches!(kind, "method" | "setter"))
+                };
+                special_state.push((rank, key.clone(), formatted));
+            } else {
+                state_parts.push(format!("{key}: {}", normalize_quotes(code)));
+            }
         }
     }
-    let state_str = if state_parts.is_empty() {
+    special_state.sort_by_key(|(rank, _, _)| *rank);
+    let state_str = if state_parts.is_empty() && special_state.is_empty() {
         "{}".to_string()
-    } else {
+    } else if !has_special_state {
         format!("{{ {} }}", state_parts.join(", "))
+    } else {
+        let mut body = String::from("{\n");
+        for p in &state_parts {
+            body.push_str(&format!("      {p},\n"));
+        }
+        for (_, _key, code) in &special_state {
+            let mut depth = 0i32;
+            for raw in code.lines() {
+                let line = raw.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                if line.starts_with('}') {
+                    depth = (depth - 1).max(0);
+                }
+                let indent = " ".repeat(6 + depth as usize * 2);
+                body.push_str(&format!("{indent}{line}\n"));
+                if line.ends_with('{') {
+                    depth += 1;
+                }
+            }
+            let trimmed = body.trim_end_matches('\n').to_string();
+            body = format!("{trimmed},\n");
+        }
+        body.push_str("    }");
+        body
     };
     lines.push("<script>".to_string());
     lines.push("  (() => {".to_string());

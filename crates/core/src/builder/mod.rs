@@ -38,10 +38,12 @@ pub fn build(source: &str) -> Result<Value, String> {
         state: HashMap::new(),
         setters: HashMap::new(),
         state_json: BTreeMap::new(),
+        default_props: Map::new(),
     };
 
     for stmt in &body.statements {
         ctx.collect_state(stmt);
+        ctx.collect_default_props(stmt);
     }
     let hooks = ctx.collect_hooks(&body.statements);
 
@@ -77,7 +79,11 @@ pub fn build(source: &str) -> Result<Value, String> {
         children,
         sub_components: Vec::new(),
         style: None,
-        default_props: None,
+        default_props: if ctx.default_props.is_empty() {
+            None
+        } else {
+            Some(Value::Object(ctx.default_props))
+        },
         types: None,
         extra: Map::new(),
     };
@@ -106,6 +112,7 @@ struct Ctx<'s> {
     state: HashMap<String, String>,
     setters: HashMap<String, String>,
     state_json: BTreeMap<String, StateProperty>,
+    default_props: Map<String, Value>,
 }
 
 impl<'s> Ctx<'s> {
@@ -113,6 +120,45 @@ impl<'s> Ctx<'s> {
         self.source
             .get(span.start as usize..span.end as usize)
             .unwrap_or("")
+    }
+
+    fn collect_default_props(&mut self, stmt: &Statement) {
+        let Statement::ExpressionStatement(expr_stmt) = stmt else {
+            return;
+        };
+        let Expression::CallExpression(call) = unwrap_paren(&expr_stmt.expression) else {
+            return;
+        };
+        let Expression::Identifier(callee) = &call.callee else {
+            return;
+        };
+        if callee.name.as_str() != "useDefaultProps" {
+            return;
+        }
+        let Some(Expression::ObjectExpression(obj)) = call
+            .arguments
+            .first()
+            .and_then(|a| a.as_expression())
+            .map(unwrap_paren)
+        else {
+            return;
+        };
+        for prop in &obj.properties {
+            let ObjectPropertyKind::ObjectProperty(p) = prop else {
+                continue;
+            };
+            let key = self.print_property_key(&p.key);
+            let code = self.print_expr(&p.value);
+            let value = StateProperty {
+                code,
+                property_type: "normal".to_string(),
+                r#type: "property".to_string(),
+                extra: Map::new(),
+            };
+            if let Ok(v) = serde_json::to_value(value) {
+                self.default_props.insert(key, v);
+            }
+        }
     }
 
     fn collect_state(&mut self, stmt: &Statement) {
@@ -165,19 +211,51 @@ impl<'s> Ctx<'s> {
                         extra: Map::new(),
                     },
                 );
-            } else if callee_name == "useStore" {
-                // Minimal support: useStore({ ... }) legt einen einzigen State-Eintrag an.
-                if let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) {
-                    self.state.insert("store".to_string(), self.print_expr(arg));
-                    self.state_json.insert(
-                        "store".to_string(),
-                        StateProperty {
-                            code: self.print_expr(arg),
-                            property_type: "normal".to_string(),
-                            r#type: "property".to_string(),
-                            extra: Map::new(),
-                        },
-                    );
+            } else if callee_name == "useStore"
+                && let Some(Expression::ObjectExpression(obj)) = call
+                    .arguments
+                    .first()
+                    .and_then(|a| a.as_expression())
+                    .map(unwrap_paren)
+            {
+                for prop in &obj.properties {
+                    match prop {
+                        ObjectPropertyKind::ObjectProperty(p) => {
+                            let key = self.print_property_key(&p.key);
+                            let code = self.print_expr(&p.value);
+                            self.state.insert(key.clone(), code.clone());
+                            self.state_json.insert(
+                                key,
+                                StateProperty {
+                                    code,
+                                    property_type: "normal".to_string(),
+                                    r#type: "property".to_string(),
+                                    extra: Map::new(),
+                                },
+                            );
+                        }
+                        ObjectPropertyKind::MethodProperty(m) => {
+                            let key = self.print_property_key(&m.key);
+                            let raw = self.src(m.span).trim().to_string();
+                            let code = raw.replace("this.", "state.");
+                            self.state.insert(key.clone(), code.clone());
+                            let r#type = match m.kind {
+                                ObjectMethodKind::Get => "getter",
+                                ObjectMethodKind::Set => "setter",
+                                ObjectMethodKind::Method => "method",
+                            };
+                            self.state_json.insert(
+                                key,
+                                StateProperty {
+                                    code,
+                                    property_type: r#type.to_string(),
+                                    r#type: r#type.to_string(),
+                                    extra: Map::new(),
+                                },
+                            );
+                        }
+                        ObjectPropertyKind::SpreadProperty(_) => {}
+                    }
                 }
             }
         }
@@ -501,6 +579,9 @@ impl<'s> Ctx<'s> {
                             self.push_jsx_child(c, out)?;
                         }
                     }
+                    Expression::ConditionalExpression(cond) => {
+                        out.push(self.build_conditional_show(cond));
+                    }
                     other => {
                         out.push(text_binding_node(self.print_expr(other)));
                     }
@@ -509,6 +590,69 @@ impl<'s> Ctx<'s> {
             JSXChild::Spread(_) => {}
         }
         Ok(())
+    }
+
+    fn build_conditional_show(&self, cond: &ConditionalExpression) -> Node {
+        let mut bindings = BTreeMap::new();
+        bindings.insert(
+            "when".to_string(),
+            self.expression_binding(self.print_expr(&cond.test)),
+        );
+        let mut children = Vec::new();
+        self.push_branch_node(&cond.consequent, &mut children);
+        let mut meta = Meta::default();
+        if !matches!(unwrap_paren(&cond.alternate), Expression::NullLiteral(_)) {
+            let mut alt = Vec::new();
+            self.push_branch_node(&cond.alternate, &mut alt);
+            if alt.len() == 1
+                && let Ok(v) = serde_json::to_value(&alt[0])
+            {
+                meta.extra.insert("else".to_string(), v);
+            } else if !alt.is_empty()
+                && let Ok(v) = serde_json::to_value(&alt)
+            {
+                meta.extra.insert("else".to_string(), v);
+            }
+        }
+        Node {
+            r#type: "@builder.io/mitosis/node".to_string(),
+            name: "Show".to_string(),
+            properties: Map::new(),
+            bindings,
+            children,
+            meta,
+            scope: Scope::default(),
+            extra: Map::new(),
+        }
+    }
+
+    fn push_branch_node(&self, expr: &Expression, out: &mut Vec<Node>) {
+        match unwrap_paren(expr) {
+            Expression::StringLiteral(s) => {
+                let value = s.value.as_str().unwrap_or("").to_string();
+                out.push(text_property_node(&value));
+            }
+            Expression::NumericLiteral(n) => {
+                out.push(text_property_node(self.src(n.span)));
+            }
+            Expression::BooleanLiteral(b) => {
+                out.push(text_property_node(self.src(b.span)));
+            }
+            Expression::JSXElement(el) => {
+                if let Ok(node) = self.build_element(el) {
+                    out.push(node);
+                }
+            }
+            Expression::JSXFragment(frag) => {
+                for child in &frag.children {
+                    let _ = self.push_jsx_child(child, out);
+                }
+            }
+            Expression::NullLiteral(_) => {}
+            other => {
+                out.push(text_binding_node(self.print_expr(other)));
+            }
+        }
     }
 
     fn expression_binding(&self, code: String) -> Binding {

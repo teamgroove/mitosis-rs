@@ -29,6 +29,23 @@ pub fn generate(component: &Value, _path: &str) -> String {
 
     out.push_str(&format!("function {name}(props) {{\n"));
 
+    if let Some(defaults) = component.get("defaultProps").and_then(Value::as_object)
+        && !defaults.is_empty()
+    {
+        let entries: Vec<String> = defaults
+            .iter()
+            .map(|(key, val)| {
+                let code = val
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("undefined")
+                    .trim();
+                format!("{key}: {}", convert_quotes(code))
+            })
+            .collect();
+        out.push_str(&format!("  props = {{ {}, ...props }};\n", entries.join(", ")));
+    }
+
     if let Some(state) = component.get("state").and_then(Value::as_object)
         && !state.is_empty()
     {
@@ -179,7 +196,7 @@ fn indent_lines(s: &str, amount: usize) -> String {
 }
 
 fn render_state_object(state: &serde_json::Map<String, Value>) -> String {
-    let mut parts = Vec::new();
+    let mut entries: Vec<(u8, String)> = Vec::new();
     for (key, val) in state {
         let code = val
             .get("code")
@@ -191,22 +208,26 @@ fn render_state_object(state: &serde_json::Map<String, Value>) -> String {
             .and_then(Value::as_str)
             .unwrap_or("property");
         let converted = convert_quotes(code);
-        match kind {
-            "getter" => {
-                parts.push(format!("get {key}() {{ {converted} }}"));
-            }
-            "function" => {
-                parts.push(format!("{key}: {converted}"));
-            }
-            "method" => {
-                parts.push(format!("{key}() {{ {converted} }}"));
-            }
-            _ => {
-                parts.push(format!("{key}: {converted}"));
-            }
-        }
+        let (rank, piece) = match kind {
+            "getter" => (1, converted),
+            "method" | "setter" => (2, converted),
+            "function" => (3, format!("{key}: {converted}")),
+            _ => (0, format!("{key}: {converted}")),
+        };
+        entries.push((rank, piece));
     }
-    format!("{{ {} }}", parts.join(", "))
+    entries.sort_by_key(|(rank, _)| *rank);
+    let multiline = entries.iter().any(|(rank, _)| *rank > 0);
+    let joined = entries
+        .into_iter()
+        .map(|(_, piece)| piece)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if multiline {
+        format!("{{ {}, }}", joined)
+    } else {
+        format!("{{ {} }}", joined)
+    }
 }
 
 fn is_client_component(component: &Value) -> bool {
@@ -870,6 +891,23 @@ fn collect_attrs(node: &Value) -> Vec<Attr> {
     attrs
 }
 
+fn render_show_branch(value: &Value, indent: usize) -> String {
+    if let Some(arr) = value.as_array() {
+        let parts: Vec<String> = arr
+            .iter()
+            .map(|child| render_show_branch(child, indent))
+            .collect();
+        return parts.join("\n");
+    }
+    if let Some(text) = prop_str(value, "_text") {
+        return format!("<>{text}</>");
+    }
+    if let Some(code) = binding_code(value, "_text") {
+        return format!("{{{}}}", convert_quotes(code.trim()));
+    }
+    render_node(value, indent)
+}
+
 fn render_show(node: &Value, indent: usize, is_root: bool) -> String {
     let pad = " ".repeat(indent);
     let when = binding_code(node, "when")
@@ -886,6 +924,31 @@ fn render_show(node: &Value, indent: usize, is_root: bool) -> String {
                 children[0].get("name").and_then(Value::as_str).unwrap_or("div"),
                 "For" | "Show"
             ));
+    let else_value = node.get("meta").and_then(|m| m.get("else"));
+
+    if let Some(alt) = else_value {
+        let consequent = if children.len() == 1 {
+            render_show_branch(&children[0], 0)
+        } else {
+            let parts: Vec<String> = children
+                .iter()
+                .map(|c| render_show_branch(c, 0))
+                .collect();
+            format!("<>\n{}\n</>", parts.join("\n"))
+        };
+        let alternate = render_show_branch(alt, 0);
+        if !consequent.contains('\n') && !alternate.contains('\n') {
+            let expr = format!("{{{when} ? {consequent} : {alternate}}}");
+            if indent + expr.len() <= 80 {
+                return format!("{pad}{expr}");
+            }
+        }
+        let cons_indented = indent_lines(&consequent, indent + 2);
+        let alt_indented = indent_lines(&alternate, indent + 2);
+        return format!(
+            "{pad}{{{when} ? (\n{cons_indented}\n{pad}) : (\n{alt_indented}\n{pad})}}"
+        );
+    }
 
     if !wrap && children.len() == 1 {
         let child = render_node(&children[0], 0);
