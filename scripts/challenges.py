@@ -54,9 +54,30 @@ def ours(path: pathlib.Path, target: str) -> str:
     return out.stdout
 
 
+def ensure_binary() -> None:
+    """Baut das Binary, wenn es fehlt oder älter als die Quellen ist.
+
+    Ohne diesen Schritt misst das Skript ein veraltetes Binary und meldet
+    Abweichungen, die längst behoben sind — ein stiller Fehlbefund.
+    """
+    sources = list((ROOT / "crates").rglob("*.rs")) + [ROOT / "Cargo.toml"]
+    newest = max((p.stat().st_mtime for p in sources if p.exists()), default=0.0)
+    if BIN.exists() and BIN.stat().st_mtime >= newest:
+        return
+    print("(Quellen neuer als das Binary — baue neu)", file=sys.stderr)
+    res = subprocess.run(
+        ["cargo", "build", "--quiet"], cwd=ROOT, capture_output=True, text=True
+    )
+    if res.returncode != 0:
+        print(res.stderr.strip()[:500], file=sys.stderr)
+        raise SystemExit("cargo build fehlgeschlagen")
+
+
 def main() -> int:
     strict = "--strict" in sys.argv[1:]
     filt = [a for a in sys.argv[1:] if not a.startswith("-")]
+
+    ensure_binary()
 
     files = sorted(CHALLENGE_DIR.glob("*.lite.tsx")) if CHALLENGE_DIR.is_dir() else []
     if filt:
