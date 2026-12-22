@@ -2,6 +2,7 @@ package mitosis:compiler;
 
 interface compile {
   compile: func(source: string, path: string, target: string) -> result<string, string>;
+  compile-project: func(files: list<tuple<string, string>>, entry: string, target: string) -> result<list<tuple<string, string>>, string>;
   emit-ir: func(source: string) -> result<string, string>;
   targets: func() -> list<string>;
 }

@@ -25,6 +25,14 @@ impl exports::mitosis::compiler::compile::Guest for Component {
         )
     }
 
+    fn compile_project(
+        files: Vec<(String, String)>,
+        entry: String,
+        target: String,
+    ) -> Result<Vec<(String, String)>, String> {
+        mitosis_rs_core::project::compile_project(&files, &entry, &target)
+    }
+
     fn emit_ir(source: String) -> Result<String, String> {
         let component = mitosis_rs_core::build(&source)?;
         let value: &Value = &component;

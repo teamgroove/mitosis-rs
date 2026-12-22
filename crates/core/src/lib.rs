@@ -7,5 +7,6 @@ mod builder;
 pub mod codegen;
 pub mod ir;
 pub mod parse;
+pub mod project;
 
 pub use builder::build;

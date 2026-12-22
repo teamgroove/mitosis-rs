@@ -2456,6 +2456,7 @@ _trampoline21.fnName = "wasi:cli/terminal-stderr@0.2.12#getTerminalStderr";
 let exports2;
 let postReturn0;
 let postReturn1;
+let postReturn2;
 let compileCompile;
 function compile(arg0, arg1, arg2) {
 	const callerFailure = _jcoSyncCallFailure;
@@ -2508,6 +2509,105 @@ function compile(arg0, arg1, arg2) {
 		if (STORE_TRAP.stopped) throw STORE_TRAP.error;
 		try {
 			postReturn0(ret);
+		} catch (err) {
+			err = _postReturnTrap(_jcoComponentPostReturnTrapContext, 0, err);
+			throw err;
+		}
+		if (typeof retCopy === "object" && retCopy.tag === "err") throw new ComponentError(retCopy.val);
+		return retCopy.val;
+	} finally {
+		_jcoSyncCallFailure = callerFailure;
+	}
+}
+let compileCompileProject;
+function compileProject(arg0, arg1, arg2) {
+	const callerFailure = _jcoSyncCallFailure;
+	_jcoSyncCallFailure = null;
+	try {
+		getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).throwIfTrapped();
+		var vec3 = arg0;
+		var len3 = vec3.length;
+		var result3 = realloc0(0, 0, 4, len3 * 16);
+		result3 >>>= 0;
+		if (result3 % 4 !== 0) throw new WebAssemblyRuntimeError("realloc return: result not aligned");
+		{
+			const remaining = memory0.buffer.byteLength - result3;
+			if (remaining < 0 || len3 > Math.floor(remaining / 16)) throw new WebAssemblyRuntimeError("realloc return: beyond end of memory");
+		}
+		if (result3 < 0 || len3 < 0 || len3 > 0xffffff || result3 > memory0.buffer.byteLength || len3 > Math.floor((memory0.buffer.byteLength - result3) / 16)) throw new WebAssemblyRuntimeError("wasm trap: out of bounds memory access");
+		for (let i = 0; i < len3; i++) {
+			const e = vec3[i];
+			const base = result3 + i * 16;
+			var [tuple0_0, tuple0_1] = e;
+			var encodeRes = _utf8AllocateAndEncode(TEXT_ENCODER_UTF8, tuple0_0, realloc0, memory0);
+			var ptr1 = encodeRes.ptr;
+			var len1 = encodeRes.len;
+			dataView(_jcoDataViewCacheContext, memory0).setUint32(base + 4, len1, true);
+			dataView(_jcoDataViewCacheContext, memory0).setUint32(base + 0, ptr1, true);
+			var encodeRes = _utf8AllocateAndEncode(TEXT_ENCODER_UTF8, tuple0_1, realloc0, memory0);
+			var ptr2 = encodeRes.ptr;
+			var len2 = encodeRes.len;
+			dataView(_jcoDataViewCacheContext, memory0).setUint32(base + 12, len2, true);
+			dataView(_jcoDataViewCacheContext, memory0).setUint32(base + 8, ptr2, true);
+		}
+		var encodeRes = _utf8AllocateAndEncode(TEXT_ENCODER_UTF8, arg1, realloc0, memory0);
+		var ptr4 = encodeRes.ptr;
+		var len4 = encodeRes.len;
+		var encodeRes = _utf8AllocateAndEncode(TEXT_ENCODER_UTF8, arg2, realloc0, memory0);
+		var ptr5 = encodeRes.ptr;
+		var len5 = encodeRes.len;
+		let ret;
+		try {
+			ret = compileCompileProject(result3, len3, ptr4, len4, ptr5, len5);
+		} catch (err) {
+			if (typeof WebAssembly.Exception === "function" && err instanceof WebAssembly.Exception) err = new WebAssemblyRuntimeError("wasm trap: uncaught exception propagated out of component", { cause: err });
+			getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).markTrapped(err);
+			throw err;
+		}
+		let variant10;
+		switch (dataView(_jcoDataViewCacheContext, memory0).getUint8(ret >>> 0, true)) {
+			case 0:
+				var len8 = dataView(_jcoDataViewCacheContext, memory0).getUint32((ret >>> 0) + 8, true);
+				var base8 = dataView(_jcoDataViewCacheContext, memory0).getUint32((ret >>> 0) + 4, true) >>> 0;
+				if (base8 < 0 || len8 < 0 || len8 > 0xffffff || base8 > memory0.buffer.byteLength || len8 > Math.floor((memory0.buffer.byteLength - base8) / 16)) throw new WebAssemblyRuntimeError("wasm trap: out of bounds memory access");
+				if (base8 % 4 !== 0) throw new TypeError(`list pointer [${base8}] is not aligned to 4`);
+				var result8 = [];
+				for (let i = 0; i < len8; i++) {
+					const base = base8 + i * 16;
+					var ptr6 = dataView(_jcoDataViewCacheContext, memory0).getUint32(base + 0, true) >>> 0;
+					var len6 = dataView(_jcoDataViewCacheContext, memory0).getUint32(base + 4, true) >>> 0;
+					var buffer6 = memory0.buffer;
+					if (ptr6 + len6 * 1 > buffer6.byteLength) throw new WebAssemblyRuntimeError("string pointer/length out of bounds of memory");
+					var result6 = _decodeUtf8(WebAssemblyRuntimeError, TEXT_DECODER_UTF8, new Uint8Array(buffer6, ptr6, len6));
+					var ptr7 = dataView(_jcoDataViewCacheContext, memory0).getUint32(base + 8, true) >>> 0;
+					var len7 = dataView(_jcoDataViewCacheContext, memory0).getUint32(base + 12, true) >>> 0;
+					var buffer7 = memory0.buffer;
+					if (ptr7 + len7 * 1 > buffer7.byteLength) throw new WebAssemblyRuntimeError("string pointer/length out of bounds of memory");
+					var result7 = _decodeUtf8(WebAssemblyRuntimeError, TEXT_DECODER_UTF8, new Uint8Array(buffer7, ptr7, len7));
+					result8.push([result6, result7]);
+				}
+				variant10 = {
+					tag: "ok",
+					val: result8
+				};
+				break;
+			case 1:
+				var ptr9 = dataView(_jcoDataViewCacheContext, memory0).getUint32((ret >>> 0) + 4, true) >>> 0;
+				var len9 = dataView(_jcoDataViewCacheContext, memory0).getUint32((ret >>> 0) + 8, true) >>> 0;
+				var buffer9 = memory0.buffer;
+				if (ptr9 + len9 * 1 > buffer9.byteLength) throw new WebAssemblyRuntimeError("string pointer/length out of bounds of memory");
+				variant10 = {
+					tag: "err",
+					val: _decodeUtf8(WebAssemblyRuntimeError, TEXT_DECODER_UTF8, new Uint8Array(buffer9, ptr9, len9))
+				};
+				break;
+			default: throw new TypeError("invalid variant discriminant for expected");
+		}
+		const retCopy = variant10;
+		if (_jcoSyncCallFailure !== null) throw _jcoSyncCallFailure.error;
+		if (STORE_TRAP.stopped) throw STORE_TRAP.error;
+		try {
+			postReturn1(ret);
 		} catch (err) {
 			err = _postReturnTrap(_jcoComponentPostReturnTrapContext, 0, err);
 			throw err;
@@ -2606,7 +2706,7 @@ function targets() {
 		if (STORE_TRAP.stopped) throw STORE_TRAP.error;
 		const retCopy = result1;
 		try {
-			postReturn1(ret);
+			postReturn2(ret);
 		} catch (err) {
 			err = _postReturnTrap(_jcoComponentPostReturnTrapContext, 0, err);
 			throw err;
@@ -2811,11 +2911,16 @@ await (async () => {
 		if (hasJspi) try {
 			guardCannotLeave(_jcoThreadLookupContext, 0, WebAssembly.promising(exports1["cabi_post_mitosis:compiler/compile#compile"]), false);
 		} catch (err) {}
-		postReturn1 = guardCannotLeave(_jcoThreadLookupContext, 0, exports1["cabi_post_mitosis:compiler/compile#targets"], false);
+		postReturn1 = guardCannotLeave(_jcoThreadLookupContext, 0, exports1["cabi_post_mitosis:compiler/compile#compile-project"], false);
+		if (hasJspi) try {
+			guardCannotLeave(_jcoThreadLookupContext, 0, WebAssembly.promising(exports1["cabi_post_mitosis:compiler/compile#compile-project"]), false);
+		} catch (err) {}
+		postReturn2 = guardCannotLeave(_jcoThreadLookupContext, 0, exports1["cabi_post_mitosis:compiler/compile#targets"], false);
 		if (hasJspi) try {
 			guardCannotLeave(_jcoThreadLookupContext, 0, WebAssembly.promising(exports1["cabi_post_mitosis:compiler/compile#targets"]), false);
 		} catch (err) {}
 		compileCompile = exports1["mitosis:compiler/compile#compile"];
+		compileCompileProject = exports1["mitosis:compiler/compile#compile-project"];
 		compileEmitIr = exports1["mitosis:compiler/compile#emit-ir"];
 		compileTargets = exports1["mitosis:compiler/compile#targets"];
 	} catch (e) {
@@ -2825,6 +2930,7 @@ await (async () => {
 })();
 const compile$1 = {
 	compile,
+	compileProject,
 	emitIr,
 	targets
 };
