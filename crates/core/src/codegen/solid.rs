@@ -397,7 +397,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         }
     if let Some(code) = binding_code(node, "_text")
         && !code.is_empty() {
-            let transformed = transform_code(code, ctx.keys, ctx.signals, ctx.plains);
+            let transformed = normalize_quotes(&transform_code(code, ctx.keys, ctx.signals, ctx.plains));
             return vec![format!("{prec}{{{transformed}}}")];
         }
     if name == "Fragment" {
@@ -518,10 +518,18 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         child_blocks.push(render_node(child, ctx, indent + 2));
     }
     if children.len() == 1 && child_blocks[0].len() == 1 {
-        let child_text = child_blocks[0][0].trim();
-        let one = format!("{prec}<{name}{attr_join}>{child_text}</{name}>");
-        if one.len() <= 80 {
-            return vec![one];
+        let child = &children[0];
+        let is_text = properties(child)
+            .and_then(|p| p.get("_text"))
+            .and_then(Value::as_str)
+            .is_some()
+            || binding_code(child, "_text").is_some();
+        if is_text {
+            let child_text = child_blocks[0][0].trim();
+            let one = format!("{prec}<{name}{attr_join}>{child_text}</{name}>");
+            if one.len() <= 80 {
+                return vec![one];
+            }
         }
     }
     let mut lines = vec![format!("{prec}<{name}{attr_join}>")];
@@ -562,6 +570,13 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
     let on_update = hook_array(component, "onUpdate");
 
     let mut imports: Vec<&str> = Vec::new();
+    let context_get = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object);
+    if context_get.is_some_and(|m| !m.is_empty()) {
+        imports.push("useContext");
+    }
     if has_show {
         imports.push("Show");
     }
@@ -588,6 +603,14 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
     let mut out = String::new();
     if !imports.is_empty() {
         out.push_str(&format!("import {{ {} }} from \"solid-js\";\n\n", imports.join(", ")));
+    }
+    let user_imports = render_user_imports(component);
+    if !user_imports.is_empty() {
+        for line in &user_imports {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push('\n');
     }
     out.push_str(&format!("function {name}(props) {{\n"));
     if let Some(state) = component.get("state").and_then(Value::as_object) {
@@ -640,6 +663,19 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
             out.push_str("\n\n");
         }
     }
+    if let Some(get) = context_get {
+        for (var, info) in get {
+            let ctx_name = info
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("Context");
+            let ctx_name = normalize_quotes(ctx_name);
+            out.push_str(&format!("  const {var} = useContext({ctx_name});\n"));
+        }
+        if !get.is_empty() {
+            out.push('\n');
+        }
+    }
     for hook in &on_mount {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
         out.push_str("  onMount(() => {\n");
@@ -690,6 +726,35 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
         .and_then(Value::as_array)
         .map(|v| v.iter().collect())
         .unwrap_or_default();
+    if let Some((pname, provider_value)) = context_provider(component) {
+        out.push_str("  return (\n");
+        out.push_str(&format!("    <{pname}.Provider\n"));
+        match provider_value {
+            ContextProviderValue::Object(lines) => {
+                out.push_str("      value={{\n");
+                for line in &lines {
+                    out.push_str(&format!("        {line},\n"));
+                }
+                out.push_str("      }}\n");
+            }
+            ContextProviderValue::Expr(expr) => {
+                out.push_str(&format!("      value={{{expr}}}\n"));
+            }
+        }
+        out.push_str("    >\n");
+        for child in &children {
+            for l in render_node(child, &ctx, 6) {
+                out.push_str(&l);
+                out.push('\n');
+            }
+        }
+        out.push_str(&format!("    </{pname}.Provider>\n"));
+        out.push_str("  );\n");
+        out.push_str("}\n\nexport default ");
+        out.push_str(name);
+        out.push_str(";\n");
+        return out;
+    }
     let mut root_lines: Vec<String> = Vec::new();
     if children.len() == 1 {
         root_lines = render_node(children[0], &ctx, 4);
@@ -733,6 +798,99 @@ pub fn generate(component: &Value, _path: &str, _options: super::Options) -> Str
     out
 }
 
+
+fn render_user_imports(component: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let Some(imports) = component.get("imports").and_then(Value::as_array) else {
+        return lines;
+    };
+    for import in imports {
+        let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+        let Some(map) = import.get("imports").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut defaults = Vec::new();
+        let mut named = Vec::new();
+        let mut namespace = None;
+        for (local, imported) in map {
+            match imported.as_str() {
+                Some("default") => defaults.push(local.clone()),
+                Some("*") => namespace = Some(local.clone()),
+                Some(imported) => {
+                    if local == imported {
+                        named.push(local.clone());
+                    } else {
+                        named.push(format!("{imported} as {local}"));
+                    }
+                }
+                None => {}
+            }
+        }
+        if let Some(ns) = namespace {
+            lines.push(format!("import * as {ns} from \"{path}\";"));
+        } else if !defaults.is_empty() {
+            let default = defaults[0].clone();
+            if named.is_empty() {
+                lines.push(format!("import {default} from \"{path}\";"));
+            } else {
+                lines.push(format!(
+                    "import {default}, {{ {} }} from \"{path}\";",
+                    named.join(", ")
+                ));
+            }
+        } else if !named.is_empty() {
+            lines.push(format!("import {{ {} }} from \"{path}\";", named.join(", ")));
+        }
+    }
+    lines
+}
+
+enum ContextProviderValue {
+    Object(Vec<String>),
+    Expr(String),
+}
+
+fn context_provider(component: &Value) -> Option<(String, ContextProviderValue)> {
+    let set = component
+        .get("context")
+        .and_then(|c| c.get("set"))
+        .and_then(Value::as_object)?;
+    let entry = set.values().next()?;
+    let name = entry.get("name").and_then(Value::as_str)?.to_string();
+    let value = entry.get("value")?;
+    let obj = value.as_object()?;
+    if let Some(code) = obj.get("code").and_then(Value::as_str) {
+        return Some((name, ContextProviderValue::Expr(normalize_quotes(code))));
+    }
+    if let Some(r) = obj.get("ref").and_then(Value::as_str) {
+        return Some((name, ContextProviderValue::Expr(normalize_quotes(r))));
+    }
+    let mut lines = Vec::new();
+    for (key, val) in obj {
+        let rendered = render_context_scalar(val)?;
+        lines.push(format!("{key}: {rendered}"));
+    }
+    Some((name, ContextProviderValue::Object(lines)))
+}
+
+fn render_context_scalar(value: &Value) -> Option<String> {
+    let obj = value.as_object()?;
+    if let Some(code) = obj.get("code").and_then(Value::as_str) {
+        return Some(normalize_quotes(code));
+    }
+    if let Some(r) = obj.get("ref").and_then(Value::as_str) {
+        return Some(normalize_quotes(r));
+    }
+    let mut parts = Vec::new();
+    for (key, val) in obj {
+        parts.push(format!("{key}: {}", render_context_scalar(val)?));
+    }
+    if parts.is_empty() {
+        Some("{}".to_string())
+    } else {
+        Some(format!("{{ {}, }}", parts.join(", ")))
+    }
+}
 
 #[cfg(test)]
 mod tests {

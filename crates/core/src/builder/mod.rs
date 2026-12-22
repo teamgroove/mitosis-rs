@@ -49,6 +49,8 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         .as_ref()
         .ok_or_else(|| build_error(file, "body", "Komponente ohne Body"))?;
 
+    let imports = collect_imports(program);
+
     let mut ctx = Ctx {
         source,
         file,
@@ -56,11 +58,15 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         setters: HashMap::new(),
         state_json: BTreeMap::new(),
         default_props: Map::new(),
+        imports: imports.clone(),
+        context_get: BTreeMap::new(),
+        context_set: BTreeMap::new(),
     };
 
     for stmt in &body.statements {
         ctx.collect_state(stmt)?;
         ctx.collect_default_props(stmt)?;
+        ctx.collect_context(stmt)?;
     }
     let hooks = ctx.collect_hooks(&body.statements)?;
 
@@ -81,14 +87,14 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
     let component = Component {
         r#type: "@builder.io/mitosis/component".to_string(),
         name,
-        imports: Vec::new(),
+        imports,
         exports: Map::new(),
         meta: Meta::default(),
         refs: Map::new(),
         state: ctx.state_json,
         context: Context {
-            get: BTreeMap::new(),
-            set: BTreeMap::new(),
+            get: ctx.context_get,
+            set: ctx.context_set,
             extra: Map::new(),
         },
         hooks,
@@ -135,6 +141,52 @@ struct Ctx<'s> {
     setters: HashMap<String, String>,
     state_json: BTreeMap<String, StateProperty>,
     default_props: Map<String, Value>,
+    imports: Vec<Value>,
+    context_get: BTreeMap<String, Value>,
+    context_set: BTreeMap<String, Value>,
+}
+
+fn collect_imports(program: &Program) -> Vec<Value> {
+    let mut out = Vec::new();
+    for stmt in &program.body {
+        let Statement::ImportDeclaration(decl) = stmt else {
+            continue;
+        };
+        let path = decl.source.value.as_str().unwrap_or("").to_string();
+        if matches!(path.as_str(), "@builder.io/mitosis" | "@builder.io/components") {
+            continue;
+        }
+        let mut map = Map::new();
+        if let Some(specifiers) = &decl.specifiers {
+            for spec in specifiers {
+                match spec {
+                    ImportDeclarationSpecifier::ImportSpecifier(s) => {
+                        let imported = match &s.imported {
+                            ModuleExportName::IdentifierName(id) => id.name.to_string(),
+                            ModuleExportName::IdentifierReference(id) => id.name.to_string(),
+                            ModuleExportName::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+                        };
+                        map.insert(s.local.name.to_string(), Value::String(imported));
+                    }
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
+                        map.insert(s.local.name.to_string(), Value::String("default".to_string()));
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
+                        map.insert(s.local.name.to_string(), Value::String("*".to_string()));
+                    }
+                }
+            }
+        }
+        if map.is_empty() {
+            continue;
+        }
+        let mut obj = Map::new();
+        obj.insert("imports".to_string(), Value::Object(map));
+        obj.insert("path".to_string(), Value::String(path));
+        obj.insert("importKind".to_string(), Value::String("value".to_string()));
+        out.push(Value::Object(obj));
+    }
+    out
 }
 
 impl<'s> Ctx<'s> {
@@ -146,6 +198,135 @@ impl<'s> Ctx<'s> {
         self.source
             .get(span.start as usize..span.end as usize)
             .ok_or_else(|| self.fail("span", "Quelltext-Span liegt außerhalb der Eingabe"))
+    }
+
+    fn trace_ref(&self, name: &str) -> Value {
+        for import in &self.imports {
+            if let Some(map) = import.get("imports").and_then(Value::as_object)
+                && let Some(imported) = map.get(name).and_then(Value::as_str)
+            {
+                let path = import.get("path").and_then(Value::as_str).unwrap_or("");
+                return Value::String(format!("{path}:{imported}"));
+            }
+        }
+        Value::Null
+    }
+
+    fn collect_context(&mut self, stmt: &Statement) -> Result<(), String> {
+        if let Statement::ExpressionStatement(expr) = stmt {
+            if let Expression::CallExpression(call) = unwrap_paren(&expr.expression)
+                && let Expression::Identifier(callee) = &call.callee
+                && callee.name == "setContext"
+            {
+                self.collect_set_context(call)?;
+            }
+            return Ok(());
+        }
+        let Statement::VariableDeclaration(decl) = stmt else {
+            return Ok(());
+        };
+        for d in &decl.declarations {
+            let Some(init) = &d.init else { continue };
+            let Expression::CallExpression(call) = unwrap_paren(init) else {
+                continue;
+            };
+            let callee_name = match &call.callee {
+                Expression::Identifier(id) => id.name.as_str(),
+                _ => continue,
+            };
+            if callee_name != "useContext" {
+                continue;
+            }
+            let BindingPattern::BindingIdentifier(var_id) = &d.id else {
+                continue;
+            };
+            let var_name = var_id.name.to_string();
+            let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+                continue;
+            };
+            let (ctx_name, path) = match unwrap_paren(arg) {
+                Expression::Identifier(id) => {
+                    let name = id.name.to_string();
+                    let path = self.trace_ref(&name);
+                    (name, path)
+                }
+                other => (
+                    self.print_expr(other)?,
+                    Value::String(String::new()),
+                ),
+            };
+            let mut entry = Map::new();
+            entry.insert("name".to_string(), Value::String(ctx_name));
+            entry.insert("path".to_string(), path);
+            self.context_get.insert(var_name, Value::Object(entry));
+        }
+        Ok(())
+    }
+
+    fn collect_set_context(&mut self, call: &CallExpression) -> Result<(), String> {
+        let Some(key_arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+            return Ok(());
+        };
+        let Some(value_arg) = call.arguments.get(1).and_then(|a| a.as_expression()) else {
+            return Ok(());
+        };
+        match unwrap_paren(key_arg) {
+            Expression::Identifier(id) => {
+                let key_name = id.name.to_string();
+                let key_path = self.trace_ref(&key_name);
+                let key = match key_path {
+                    Value::String(s) => s,
+                    _ => String::new(),
+                };
+                let value = match unwrap_paren(value_arg) {
+                    Expression::ObjectExpression(obj) => self.context_object_value(obj)?,
+                    other => {
+                        let mut map = Map::new();
+                        map.insert("ref".to_string(), Value::String(self.print_expr(other)?));
+                        Value::Object(map)
+                    }
+                };
+                let mut entry = Map::new();
+                entry.insert("name".to_string(), Value::String(key_name));
+                entry.insert("value".to_string(), value);
+                self.context_set.insert(key, Value::Object(entry));
+            }
+            Expression::StringLiteral(s) => {
+                let key = s.value.as_str().unwrap_or("").to_string();
+                let mut entry = Map::new();
+                entry.insert("name".to_string(), Value::String(format!("\"{key}\"")));
+                entry.insert(
+                    "ref".to_string(),
+                    Value::String(self.print_expr(unwrap_paren(value_arg))?),
+                );
+                self.context_set.insert(key, Value::Object(entry));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn context_object_value(&self, obj: &ObjectExpression) -> Result<Value, String> {
+        let mut value = Map::new();
+        for prop in &obj.properties {
+            let ObjectPropertyKind::ObjectProperty(p) = prop else {
+                continue;
+            };
+            let prop_name = match &p.key {
+                PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                PropertyKey::StaticStringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+                _ => continue,
+            };
+            let mut entry = Map::new();
+            entry.insert("code".to_string(), Value::String(self.print_expr(&p.value)?));
+            entry.insert("type".to_string(), Value::String("property".to_string()));
+            entry.insert(
+                "propertyType".to_string(),
+                Value::String("normal".to_string()),
+            );
+            value.insert(prop_name, Value::Object(entry));
+        }
+        Ok(Value::Object(value))
     }
 
     fn collect_default_props(&mut self, stmt: &Statement) -> Result<(), String> {
