@@ -214,6 +214,51 @@ fn render_user_imports(component: &Value, target: &str, modern: bool) -> Vec<Str
     lines
 }
 
+fn state_map(component: &Value) -> Option<&Map<String, Value>> {
+    component.get("state").and_then(Value::as_object)
+}
+
+fn transform_code(code: &str, event_props: &[String]) -> String {
+    let mut out = normalize_quotes(code);
+    for prop in event_props {
+        let from = format!("props.{prop}");
+        let to = format!("this.{}", event_name(prop));
+        out = out.replace(&from, &to);
+    }
+    out = out.replace("state.", "this.");
+    out = out.replace("props.", "this.");
+    out
+}
+
+fn format_block(code: &str, base: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut depth: usize = 0;
+    for (i, raw) in code.lines().enumerate() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if i == 0 {
+            lines.push(format!("{}{}", " ".repeat(base), trimmed));
+        } else {
+            if trimmed.starts_with('}') {
+                depth = depth.saturating_sub(1);
+            }
+            lines.push(format!("{}{}", " ".repeat(base + depth * 2), trimmed));
+        }
+        let opens = trimmed.chars().filter(|c| *c == '{').count();
+        let closes = trimmed.chars().filter(|c| *c == '}').count();
+        if i == 0 {
+            depth = depth.saturating_add(opens).saturating_sub(closes);
+        } else {
+            let net_closes = closes.min(if trimmed.starts_with('}') { 1 } else { 0 });
+            let extra_closes = closes.saturating_sub(net_closes);
+            depth = depth.saturating_add(opens).saturating_sub(extra_closes);
+        }
+    }
+    lines
+}
+
 fn render_placeholder_node(node: &Value, indent: usize) -> String {
     let prec = " ".repeat(indent);
     let name = node_name(node);
@@ -240,6 +285,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         .and_then(Value::as_str)
         .unwrap_or("Component");
     let props = collect_props(component);
+    let event_props: Vec<String> = props.iter().filter(|p| is_event_prop(p)).cloned().collect();
     let default_props = component.get("defaultProps").and_then(Value::as_object);
     let mut prop_lines = Vec::new();
     for prop in &props {
@@ -252,14 +298,32 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         {
             prop_lines.push(format!(
                 "  @Prop() {prop}: any = {};",
-                normalize_quotes(code)
+                transform_code(code, &event_props)
             ));
         } else {
             prop_lines.push(format!("  @Prop() {prop}: any;"));
         }
     }
+    let mut state_lines: Vec<String> = Vec::new();
+    let mut member_lines: Vec<String> = Vec::new();
+    if let Some(state) = state_map(component) {
+        for (key, val) in state {
+            let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
+            let code = val.get("code").and_then(Value::as_str).unwrap_or("");
+            if kind == "getter" || kind == "method" {
+                let transformed = transform_code(code, &event_props);
+                member_lines.extend(format_block(&transformed, 2));
+            } else {
+                state_lines.push(format!(
+                    "  @State() {key} = {};",
+                    transform_code(code, &event_props)
+                ));
+            }
+        }
+    }
     let has_events = props.iter().any(|p| is_event_prop(p));
     let has_props = props.iter().any(|p| !is_event_prop(p));
+    let has_state = !state_lines.is_empty();
     let mut imports = vec!["Component", "h", "Fragment"];
     if has_events {
         imports.push("Event");
@@ -267,6 +331,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
     }
     if has_props {
         imports.push("Prop");
+    }
+    if has_state {
+        imports.push("State");
     }
     let mut out = String::new();
     let user_imports = render_user_imports(component, "stencil", options.modern);
@@ -277,19 +344,33 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         }
         out.push('\n');
     }
-    out.push_str(&format!(
-        "import {{ {} }} from \"@stencil/core\";\n\n",
-        imports.join(", ")
-    ));
-    out.push_str("@Component({\n");
+    let import_line = format!("import {{ {} }} from \"@stencil/core\";", imports.join(", "));
+    if import_line.len() <= 80 {
+        out.push_str(&import_line);
+        out.push('\n');
+    } else {
+        out.push_str("import {\n");
+        for item in &imports {
+            out.push_str(&format!("  {item},\n"));
+        }
+        out.push_str("} from \"@stencil/core\";\n");
+    }
+    out.push_str("\n@Component({\n");
     out.push_str(&format!("  tag: \"{}\",\n", dash_case(name)));
     out.push_str("})\n");
     out.push_str(&format!("export class {name} {{\n"));
-    for line in &prop_lines {
+    for line in prop_lines.iter().chain(state_lines.iter()) {
         out.push_str(line);
         out.push('\n');
     }
-    if !prop_lines.is_empty() {
+    if !prop_lines.is_empty() || !state_lines.is_empty() {
+        out.push('\n');
+    }
+    if !member_lines.is_empty() {
+        for line in &member_lines {
+            out.push_str(line);
+            out.push('\n');
+        }
         out.push('\n');
     }
     out.push_str("  componentDidLoad() {}\n\n");
