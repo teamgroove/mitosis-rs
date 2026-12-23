@@ -89,9 +89,21 @@ otherwise 1 with a list of failed files.
 
 ### Known Limitation
 
-The original additionally transpiles non-Mitosis JS/TS files (`.js`, `.ts`,
-etc.) with esbuild. `mitosis-rs` cannot do that (no JS bundler in Rust). Such
-files are skipped and listed as a warning at the end.
+The original hands non-Mitosis JS/TS files (`.js`, `.ts`, …) to
+`esbuild.transform(..., { target: 'es6' })`. `mitosis-rs` does the same work through
+oxc — parse, transform, codegen — in `crates/build/src/transpile.rs`, one file per
+target, and lowers the same syntax to ES6 (optional chaining, nullish coalescing,
+`**`, logical assignment, static blocks, `for await`, object rest/spread).
+
+Two differences remain:
+
+- **Private class fields (`#x`)** are left as they are. oxc's `class_properties`
+  transform pulls helper functions from `@oxc-project/runtime` into the generated
+  code; esbuild inlines its helpers instead. Rather than add a runtime dependency to
+  the output, the transform stays off.
+- esbuild's helper *style* (`__pow`, `__privateGet`, `== null ? void 0`, hoisted
+  `export { … }`) is not reproduced byte for byte. The semantics are the same; the
+  `--compat` formatting pass only covers the cases measured in `testdata/transpile`.
 
 ## Prerequisites
 
