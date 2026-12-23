@@ -1,0 +1,5 @@
+vendor/
+component.wasm
+*.o
+libmitosis.a
+test
