@@ -5,7 +5,7 @@ GitHub releases of `teamgroove/mitosis-rs`.
 
 ## Release workflow
 
-`.github/workflows/release.yml` runs on tag push (`v*`, e.g. `v0.0.1`) and
+`.github/workflows/release.yml` runs on tag push (`v*`, e.g. `v0.0.2`) and
 builds per target:
 
 | Target | Triple | Artifact |
@@ -41,8 +41,8 @@ Before the first release the hashes are intentionally placeholders
 After the release:
 
 ```sh
-gh release download v0.0.1 --pattern SHA256SUMS --dir /tmp/mitosis-release
-node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.0.1
+gh release download v0.0.2 --pattern SHA256SUMS --dir /tmp/mitosis-release
+node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.0.2
 ```
 
 The script replaces version and all four `sha256` values, checks for 64-character
@@ -55,7 +55,7 @@ hex values and aborts on missing entries. Then commit the generated file as
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.0.1 --dir "$HOME/bin"
+curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.0.2 --dir "$HOME/bin"
 ```
 
 The installer detects Linux/macOS and x86_64/arm64 (Linux x64 additionally
@@ -75,7 +75,7 @@ platform binary as an optional dependency (pattern like esbuild).
 release archives and can pack them directly:
 
 ```sh
-node scripts/npm-packages.mjs --version v0.0.1 --releases <release-assets> --out dist/npm --pack
+node scripts/npm-packages.mjs --version v0.0.2 --releases <release-assets> --out dist/npm --pack
 ```
 
 Not automatic in the release workflow because publication needs an npm account

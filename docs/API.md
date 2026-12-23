@@ -94,7 +94,7 @@ The intermediate state after the parser — for debugging inputs.
 ### `GET /health`
 
 ```json
-{ "status": "ok", "targets": 21, "version": "0.0.1" }
+{ "status": "ok", "targets": 21, "version": "0.0.2" }
 ```
 
 ### `GET /openapi.json`
