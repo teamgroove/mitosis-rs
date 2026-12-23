@@ -1,0 +1,13 @@
+[package]
+name = "mitosis-rs-edge"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "mitosis-edge"
+path = "src/main.rs"
+
+[dependencies]
+cgi = "0.8.0"
+mitosis-rs-core = { path = "../core" }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }

@@ -1,0 +1,17 @@
+[package]
+name = "wasmer-groove/mitosis-api"
+version = "0.1.0"
+private = true
+
+[[module]]
+name = "server"
+source = "../target/wasm32-wasip1/release/mitosis-edge.wasm"
+abi = "wasi"
+
+[[command]]
+name = "server"
+module = "server"
+runner = "https://webc.org/runner/wcgi"
+
+[command.annotations.wcgi]
+dialect = "rfc-3875"
