@@ -8,6 +8,7 @@ name = "mitosis-edge"
 path = "src/main.rs"
 
 [dependencies]
-cgi = "0.8.0"
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
 mitosis-rs-core = { path = "../core" }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }

@@ -11,8 +11,15 @@ Both hostnames serve **the same routes** — the host does not decide what happe
 This keeps the MCP endpoint reachable at `api/…/mcp` and prevents the REST endpoint
 from accidentally being dead on the MCP host.
 
-Transport: WCGI (`wasm32-wasip1`, `cgi` crate, `https://webc.org/runner/wcgi`) — one
-fresh instance per request, no state. Exactly what a compiler needs.
+Transport: WASIX HTTP server (Rust, axum; `wasm32-wasmer-wasi` via `cargo wasix`), deployed in
+Wasmer Edge proxy mode — the instance listens on port 80 and the Edge gateway forwards to it.
+
+The first design used WCGI (`cgi` crate, `wasm32-wasip1`). On Edge the WCGI runner does not
+deliver any CGI environment variables (`REQUEST_METHOD`, `PATH_INFO`, …), only `HOME`,
+`INSTANCE_ID` and `WASMER_*`, so the `cgi` crate panicked with `InvalidUri(Empty)`; the official
+WCGI example was down with the same `workload_failure` at the same time. Hence WASIX + axum.
+
+Still stateless: no sessions, no state, everything comes from the request.
 
 ---
 

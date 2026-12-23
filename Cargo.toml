@@ -1,3 +1,10 @@
 [workspace]
 resolver = "3"
 members = ["crates/core", "crates/cli", "crates/build", "crates/component", "crates/validate", "crates/edge"]
+
+# WASIX: oxc_sourcemap deklariert crate-type cdylib; cdylib-Linking verlangt beim
+# WASIX-Target shared memory/sctr1.o und scheitert. Vendor-Version nur mit rlib.
+[patch.crates-io]
+oxc_sourcemap = { path = "vendor/oxc_sourcemap" }
+# rustc 1.97 (WASIX-Toolchain) kennt Option::map_or_default noch nicht (stabil ab 1.98).
+oxc_transformer = { path = "vendor/oxc_transformer" }

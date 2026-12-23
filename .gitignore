@@ -9,3 +9,4 @@ agent.log
 
 # Build-Artefakt des jco-Transpilats
 /adapters/js/out/
+*.webc
