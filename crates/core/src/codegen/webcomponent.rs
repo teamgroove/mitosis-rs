@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 pub fn generate(
     component: &Value,
     _path: &str,
-    _options: super::Options,
+    options: super::Options,
 ) -> Result<String, String> {
-    Ok(generate_impl(component))
+    Ok(generate_impl(component, options.modern))
 }
 
 // ---------------------------------------------------------------------------
@@ -730,6 +730,9 @@ struct Handler {
 }
 
 struct RenderOpts {
+    /// Im Standardmodus werden Kind-Komponenten als Custom Elements ausgegeben
+    /// (`<Header>` waere in HTML ein <header>-Element und nie unsere Komponente).
+    modern: bool,
     names: HashMap<String, usize>,
     dom_names: HashMap<String, usize>,
     class_name: String,
@@ -743,8 +746,9 @@ struct RenderOpts {
 }
 
 impl RenderOpts {
-    fn new(class_name: &str, context_vars: Vec<String>) -> Self {
+    fn new(class_name: &str, context_vars: Vec<String>, modern: bool) -> Self {
         Self {
+            modern,
             names: HashMap::new(),
             dom_names: HashMap::new(),
             class_name: class_name.to_string(),
@@ -939,7 +943,19 @@ fn render_node(
     indent: usize,
 ) -> Vec<String> {
     let prec = " ".repeat(indent);
-    let name = node_name(node).to_string();
+    let mut name = node_name(node).to_string();
+    // Kind-Komponenten (grosser Anfangsbuchstabe) werden im Standardmodus zu Custom Elements.
+    // Ein Tag <Header> ist in HTML ein <header>-Element — nie unsere Komponente.
+    if opts.modern && name.chars().next().is_some_and(|c| c.is_uppercase()) {
+        let mut kebab = String::new();
+        for (i, ch) in name.char_indices() {
+            if ch.is_uppercase() && i > 0 {
+                kebab.push('-');
+            }
+            kebab.extend(ch.to_lowercase());
+        }
+        name = format!("my-{kebab}");
+    }
     if name == "Fragment" {
         return render_children(node_children(node), opts, scope_vars, indent);
     }
@@ -1427,7 +1443,7 @@ fn push_raw_lines(lines: &mut Vec<String>, raw: &str) {
     }
 }
 
-fn generate_impl(component: &Value) -> String {
+fn generate_impl(component: &Value, modern: bool) -> String {
     let class_name = component
         .get("name")
         .and_then(Value::as_str)
@@ -1475,7 +1491,7 @@ fn generate_impl(component: &Value) -> String {
     }
     let css = css_to_string(&css_ctx.styles);
 
-    let mut opts = RenderOpts::new(&class_name, context_vars.clone());
+    let mut opts = RenderOpts::new(&class_name, context_vars.clone(), modern);
     let mut html_lines = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
         html_lines.extend(render_children(children, &mut opts, &[], 6));
@@ -1776,8 +1792,16 @@ fn generate_impl(component: &Value) -> String {
 
     lines.push("}".to_string());
     lines.push(String::new());
+    // Custom-Element-Namen brauchen einen Bindestrich. Im Standardmodus bekommt der Tag
+    // dasselbe Praefix wie die Referenz im Elternteil (<my-header>) — sonst zeigen
+    // Elternteil und Definition auf verschiedene Namen.
+    let define_tag = if modern && !tag.contains('-') {
+        format!("my-{tag}")
+    } else {
+        tag.clone()
+    };
     lines.push(format!(
-        "customElements.define(\"{tag}\", {class_name});"
+        "customElements.define(\"{define_tag}\", {class_name});"
     ));
     lines.join("\n") + "\n"
 }
