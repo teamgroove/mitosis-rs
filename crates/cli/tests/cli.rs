@@ -76,7 +76,7 @@ fn unknown_option_exits_2() {
 #[test]
 fn unknown_target_exits_2() {
     let output = Command::new(bin())
-        .args(["-t", "alpine"])
+        .args(["-t", "gibtsnicht"])
         .output()
         .expect("starten");
     assert_eq!(output.status.code(), Some(2));

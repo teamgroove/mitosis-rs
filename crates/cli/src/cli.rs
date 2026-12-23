@@ -798,8 +798,16 @@ pub fn run() {
                 TARGETS.join(", ")
             ));
         }
-        eprintln!("no matching output target for \"{to}\"");
-        std::process::exit(1);
+        // Unbekanntes Ziel. Im Kompatibilitaetsmodus bilden wir den Wortlaut und den
+        // Exit-Code des Originals nach (1); im Standardmodus ist es ein Aufruffehler (2).
+        if compat_mode() {
+            eprintln!("no matching output target for \"{to}\"");
+            std::process::exit(1);
+        }
+        usage_error(&format!(
+            "unbekanntes Ziel: {raw} (bekannt: {})",
+            TARGETS.join(", ")
+        ));
     });
 
     let sources = load_sources(&opts.inputs);

@@ -2,7 +2,6 @@
 //!
 //! Naht: `generate(target, &component, path, options) -> Result<String, String>`
 mod alpine;
-mod custom_element;
 mod liquid;
 mod marko;
 mod mitosis;
@@ -13,6 +12,14 @@ mod swift;
 mod taro;
 mod template;
 mod webcomponent;
+/// Alle Ziele, die dieser Compiler kennt — die einzige Liste. CLI, Component und der
+/// Validator lesen sie hier, damit sie nicht wie bisher an drei Stellen getrennt wachsen muss.
+pub const TARGETS: &[&str] = &[
+    "react", "svelte", "vue", "html", "solid", "angular", "qwik", "stencil", "lit",
+    "preact", "rsc", "webcomponent", "customElement", "alpine", "liquid", "marko", "taro",
+    "mitosis", "template", "swift", "reactNative",
+];
+
 mod angular;
 mod html;
 mod lit;
@@ -139,7 +146,9 @@ pub fn generate(
         "stencil" => stencil::generate(component, path, options),
         "lit" => lit::generate(component, path, options),
         "alpine" => alpine::generate(component, path, options),
-        "customElement" => custom_element::generate(component, path, options),
+        // Das Original gibt fuer customElement genau dieselbe Ausgabe wie fuer webcomponent
+        // (gemessen: identisch). Deshalb ein Alias statt eines zweiten Generators.
+        "customElement" => webcomponent::generate(component, path, options),
         "liquid" => liquid::generate(component, path, options),
         "marko" => marko::generate(component, path, options),
         "mitosis" => mitosis::generate(component, path, options),

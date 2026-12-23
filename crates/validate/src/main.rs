@@ -94,7 +94,7 @@ fn main() -> ExitCode {
                 mitosis_rs_core::codegen::Options::MODERN,
             ) {
                 Ok(code) => code,
-                Err(err) if err.contains("noch nicht implementiert") => {
+                Err(err) if err.contains("nicht implementiert") || err.contains("nicht geprueft") => {
                     skipped.insert(target);
                     continue;
                 }
@@ -112,6 +112,11 @@ fn main() -> ExitCode {
                     .first()
                     .map(|m| one_line(m))
                     .unwrap_or_else(|| "Fehler ohne Meldung".to_string());
+                if first == mitosis_rs_validate::UEBERSPRUNGEN {
+                    // Ziel hat eine eigene Syntax — zählen, aber nicht als Fehler.
+                    skipped.insert(target);
+                    continue;
+                }
                 println!("{file}\t{target}\t{first}");
                 errors += 1;
             }
@@ -130,7 +135,7 @@ fn main() -> ExitCode {
         )
     } else {
         format!(
-            "{components} Komponenten × {target_count} Ziele geprüft ({cases} Fälle, {errors} Fehler; noch nicht implementiert: {})",
+            "{components} Komponenten × {target_count} Ziele geprüft ({cases} Fälle, {errors} Fehler; nicht geprueft, eigene Syntax: {})",
             skipped.into_iter().collect::<Vec<_>>().join(", ")
         )
     };

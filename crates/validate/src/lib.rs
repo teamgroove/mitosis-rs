@@ -12,11 +12,19 @@ use oxc_parser::Parser;
 use oxc_span::SourceType;
 
 /// Ziele, deren Ausgabe JavaScript/JSX/TypeScript ist und mit oxc geparst wird.
-pub const JS_TARGETS: &[&str] = &["react", "solid", "angular", "qwik", "stencil", "lit"];
+pub const JS_TARGETS: &[&str] = &[
+    "react", "solid", "angular", "qwik", "stencil", "lit", "preact", "rsc", "webcomponent",
+    "customElement", "taro", "reactNative",
+];
 
 /// Alle Ziele, die das Gültigkeits-Gate kennt.
+// Marko ist keine JavaScript-Syntax (eigene class {}/style {}-Blöcke) und wird
+// deshalb nicht mit oxc geprüft — ohne Marko-Compiler gibt es dafür keine Prüfung.
+pub const NICHT_JS_GEPRUEFT: &[&str] = &["marko", "alpine", "liquid", "swift", "mitosis", "template"];
+
 pub const TARGETS: &[&str] = &[
     "react", "solid", "svelte", "vue", "html", "angular", "qwik", "stencil", "lit",
+    "preact", "rsc", "webcomponent", "customElement", "marko", "taro", "reactNative",
 ];
 
 /// Parst JavaScript/TypeScript/JSX mit oxc und liefert jeden Fehler-Diagnose-Text.
@@ -342,7 +350,15 @@ pub fn validate_output(target: &str, source: &str, filename: &str) -> Result<(),
         validate_with_node(target, source, filename)
     } else if target == "html" {
         validate_html(source)
+    } else if NICHT_JS_GEPRUEFT.contains(&target) {
+        // Diese Ziele haben ihre eigene Syntax (Marko, Alpine, Liquid, Swift, Mitosis selbst)
+        // oder sind gar kein Code (template). Ohne den jeweiligen Compiler gibt es hier nichts
+        // zu prüfen — das ist ein Überspringen, kein Fehler.
+        Err(vec![UEBERSPRUNGEN.to_string()])
     } else {
         Err(vec![format!("keine Gültigkeitsprüfung für Ziel {target}")])
     }
 }
+
+/// Marker, den der Aufrufer als "übersprungen" wertet statt als Fehler.
+pub const UEBERSPRUNGEN: &str = "__uebersprungen__";
