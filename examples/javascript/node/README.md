@@ -14,8 +14,14 @@ npm install
 ## Run
 
 ```bash
-node compile.mjs ../../../testdata/components/counter.lite.tsx svelte
+node compile.mjs ../../../testdata/components/counter.lite.tsx -t svelte
 ```
+
+Invocation convention: `node compile.mjs <input> -t <target> [-o <outdir>]`.
+`-t/--target` (or `--to`) is required. `-o/--out-dir` is optional: with `-o`
+the code is written to `<outdir>/<stem><extension>` (e.g. `-o out` writes
+`out/counter.svelte`); without `-o` it goes to stdout. `-h/--help` prints the
+usage line.
 
 The first run transpiles the WebAssembly component with `jco` into `out/`
 (gitignored); later runs reuse it. By default it uses

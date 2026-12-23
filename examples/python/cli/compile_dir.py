@@ -1,10 +1,11 @@
 """mitosis-rs from the command line: compile every .lite.tsx in a directory.
 
-    python compile_dir.py testdata/components out -t svelte
+    python compile_dir.py testdata/components -t svelte [-o out]
 
 Uses the Python adapter around the WebAssembly component — no Node, no
-JavaScript. Prints one line per component and a summary, and exits non-zero
-if any component failed.
+JavaScript. With -o, writes one file per component and prints a line per
+component and a summary; without -o, prints the generated code to stdout.
+Exits non-zero if any component failed.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ EXTENSIONS = {
     "html": ".html",
 }
 
+USAGE = "%(prog)s <input> -t <target> [-o <outdir>]"
+
 
 def output_extension(target: str) -> str:
     return EXTENSIONS.get(target, ".js")
@@ -31,17 +34,30 @@ def output_extension(target: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Compile every *.lite.tsx below a directory with mitosis-rs."
+        usage=USAGE,
+        description="Compile every *.lite.tsx below a directory with mitosis-rs.",
     )
-    parser.add_argument("source", type=Path, help="directory to search recursively")
-    parser.add_argument("output", type=Path, help="directory for generated files")
+    parser.add_argument("input", type=Path, help="directory to search recursively")
     parser.add_argument(
-        "-t", "--target", default="react", help="target, e.g. svelte, vue, react"
+        "-t",
+        "--target",
+        "--to",
+        dest="target",
+        required=True,
+        help="target, e.g. svelte, vue, react",
+    )
+    parser.add_argument(
+        "-o",
+        "--out-dir",
+        dest="out_dir",
+        type=Path,
+        default=None,
+        help="directory for generated files (default: print to stdout)",
     )
     args = parser.parse_args(argv)
 
-    if not args.source.is_dir():
-        parser.error(f"source directory not found: {args.source}")
+    if not args.input.is_dir():
+        parser.error(f"source directory not found: {args.input}")
 
     known = mitosis_rs.targets()
     if args.target not in known:
@@ -49,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             f"unknown target: {args.target} (known: {', '.join(known)})"
         )
 
-    sources = sorted(args.source.rglob("*.lite.tsx"))
+    sources = sorted(args.input.rglob("*.lite.tsx"))
     extension = output_extension(args.target)
     compiled = 0
     failed = 0
@@ -58,9 +74,8 @@ def main(argv: list[str] | None = None) -> int:
     width = max((len(path.stem) for path in sources), default=0)
 
     for source_path in sources:
-        relative = source_path.relative_to(args.source).as_posix()
+        relative = source_path.relative_to(args.input).as_posix()
         name = relative[: -len(".lite.tsx")]
-        out_path = args.output / f"{name}{extension}"
 
         try:
             source = source_path.read_text(encoding="utf-8")
@@ -71,17 +86,27 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         data = code.encode("utf-8")
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(data)
+        if args.out_dir is not None:
+            out_path = args.out_dir / f"{name}{extension}"
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(data)
+            print(
+                f"{name:<{width}}  {args.target:<8}  {len(data):>6} bytes"
+                f"  -> {out_path}"
+            )
+        else:
+            sys.stdout.write(code)
+            if not code.endswith("\n"):
+                sys.stdout.write("\n")
 
         compiled += 1
         total_bytes += len(data)
-        print(f"{name:<{width}}  {args.target:<8}  {len(data):>6} bytes  -> {out_path}")
 
-    print(
-        f"{compiled} compiled, {failed} failed, "
-        f"{len(sources)} total, {total_bytes} bytes"
-    )
+    if args.out_dir is not None:
+        print(
+            f"{compiled} compiled, {failed} failed, "
+            f"{len(sources)} total, {total_bytes} bytes"
+        )
     return 1 if failed else 0
 
 

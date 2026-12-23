@@ -1,7 +1,8 @@
 # C · compile CLI
 
 A small C program that compiles a Mitosis `.lite.tsx` component to any of the
-21 targets and prints the generated code. It runs the embedded
+21 targets and prints the generated code (or writes it to an output directory
+with `-o`). It runs the embedded
 `wasm32-wasip2` component through the wasmtime C API.
 
 ## Build
@@ -21,11 +22,14 @@ drift).
 ## Run
 
 ```bash
-./compile ../../../testdata/components/counter.lite.tsx svelte
+./compile ../../../testdata/components/counter.lite.tsx -t svelte
 ```
 
-The first argument is the `.lite.tsx` file, the optional second argument is the
-target (default: `svelte`). Generated code goes to stdout; errors go to stderr.
+Invocation convention: `./compile <input> -t <target> [-o <outdir>]`.
+`-t/--target` (or `--to`) is required. `-o/--out-dir` is optional: with `-o`
+the program writes the code to `<outdir>/<stem><extension>` (e.g. `-o out`
+→ `out/counter.svelte`), without `-o` it goes to stdout. Errors go to stderr;
+`-h/--help` prints the usage line.
 
 Real output for `counter.lite.tsx` with target `svelte`:
 
