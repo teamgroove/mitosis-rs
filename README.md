@@ -7,6 +7,11 @@ compiler rewritten in Rust, as a binary and as a WebAssembly component.
 > nor endorsed by them. The original — documentation, issues, the original implementation —
 > lives at <https://github.com/BuilderIO/mitosis>.
 
+<p align="center">
+  <img src="docs/diagrams/construction.png" width="49%" alt="One core, three artifacts: BuilderIO/mitosis in JavaScript, the Rust core, and from it the CLI binary, the wasm component and the Edge service">
+  <img src="docs/diagrams/targets.png" width="49%" alt="One *.lite.tsx component compiled by mitosis-rs into 21 targets">
+</p>
+
 ## What Mitosis was, and what it is here
 
 Mitosis compiles a component (`*.lite.tsx`) into many targets: React, Svelte, Vue, Angular,
@@ -23,15 +28,11 @@ in the browser, in Node, in Python, in C. The compiler no longer depends on a ru
 For example: the [demo page](https://mitosis-wasm-demo.apps.aicore.run) compiles in the browser
 while you type — the same wasm component that drives the command line.
 
-![One core, three artifacts](docs/diagrams/construction.png)
-
 ## What it does
 
 **21 targets:** `react`, `svelte`, `vue`, `html`, `solid`, `angular`, `qwik`, `stencil`, `lit`,
 `alpine`, `customElement`, `liquid`, `marko`, `mitosis`, `preact`, `reactNative`, `rsc`, `swift`,
 `taro`, `template`, `webcomponent`.
-
-![One component, 21 targets](docs/diagrams/targets.png)
 
 **Two modes.**
 
