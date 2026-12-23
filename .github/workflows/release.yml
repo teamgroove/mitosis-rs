@@ -76,6 +76,12 @@ jobs:
         run: |
           echo "CC_x86_64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          # Der musl-gcc-Wrapper versteht -static-pie nicht; rustc linkt aber seit 1.59
+          # rcrt1.o (static-PIE-Start) ein. Das Ergebnis segfaultet in _start_c, bevor
+          # main laeuft — beobachtet auf ubuntu-22.04 (musl 1.2.2). relocation-model=static
+          # laesst rustc crt1.o waehlen, passend zum ET_EXEC von `musl-gcc -static`.
+          # Siehe rust-lang/rust#95926.
+          echo "RUSTFLAGS=-C target-feature=+crt-static -C relocation-model=static -C link-arg=-static" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
