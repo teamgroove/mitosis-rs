@@ -12,3 +12,9 @@ agent.log
 # Build-Artefakt des jco-Transpilats
 /adapters/js/out/
 *.webc
+
+# Python venvs in den Beispielen
+.venv/
+
+# setuptools-Artefakte aus pip install -e
+*.egg-info/
