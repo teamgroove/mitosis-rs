@@ -1,9 +1,11 @@
-name: Release
+name: Build, release, registry
 
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - main
   # Manueller Probelauf: baut alles, veröffentlicht aber nichts.
   workflow_dispatch:
 
@@ -326,6 +328,70 @@ jobs:
           name: dist-extras
           path: release-artifacts/
           if-no-files-found: error
+
+
+  publish-registry:
+    name: publish to the Wasmer registry
+    needs: [test, extras]
+    # Nur bei einem Merge/Push auf main. Ein Tag-Push veröffentlicht das GitHub-Release,
+    # nicht noch einmal dieselbe Version in die Registry.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    env:
+      WASMER_TOKEN: ${{ secrets.WASMER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasmer-registry
+
+      - name: Build the WASI modules from wasmer.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target wasm32-wasip1 \
+            -p mitosis-rs-cli -p mitosis-rs-build
+          ls -l target/wasm32-wasip1/release/mitosis-rs.wasm \
+                target/wasm32-wasip1/release/mitosis-rs-build.wasm
+
+      - name: Install wasmer CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://get.wasmer.io -o /tmp/install-wasmer.sh
+          sh /tmp/install-wasmer.sh >/dev/null
+          echo "$HOME/.wasmer/bin" >> "$GITHUB_PATH"
+          "$HOME/.wasmer/bin/wasmer" --version
+
+      - name: Publish the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${WASMER_TOKEN:-}" ]; then
+            echo "::warning::WASMER_TOKEN ist nicht gesetzt — Registry-Publish übersprungen."
+            echo "Lege das Repository-Secret WASMER_TOKEN an, dann läuft dieser Schritt."
+            exit 0
+          fi
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' wasmer.toml | head -1)"
+          echo "Package-Version aus wasmer.toml: $version"
+          set +e
+          out="$("$HOME/.wasmer/bin/wasmer" publish 2>&1)"
+          status=$?
+          set -e
+          printf '%s\n' "$out"
+          if [ "$status" -eq 0 ]; then
+            echo "veröffentlicht: teamgroove/mitosis-rs $version"
+          elif printf '%s' "$out" | grep -qiE 'already exists|already published|conflict'; then
+            echo "::notice::Version $version ist bereits in der Registry — nichts zu tun."
+          else
+            echo "::error::wasmer publish ist fehlgeschlagen"
+            exit 1
+          fi
 
   release:
     name: publish GitHub release

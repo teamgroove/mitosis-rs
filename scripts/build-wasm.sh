@@ -9,7 +9,10 @@ cd "$ROOT"
 TARGET="wasm32-wasip1"
 CLI_ARTIFACT="target/${TARGET}/release/mitosis-rs.wasm"
 BUILD_ARTIFACT="target/${TARGET}/release/mitosis-rs-build.wasm"
+# Getrennte Budgets: der Compiler soll klein bleiben, das Build-Binary traegt
+# zusaetzlich den Transpiler (oxc) und ist deshalb deutlich groesser.
 SIZE_BUDGET_MB="${SIZE_BUDGET_MB:-3}"
+SIZE_BUDGET_MB_BUILD="${SIZE_BUDGET_MB_BUILD:-8}"
 
 if ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then
     rustup target add "$TARGET"
@@ -21,6 +24,7 @@ cargo build --release --target "$TARGET" -p mitosis-rs-build
 check_artifact() {
     local artifact="$1"
     local label="$2"
+    local budget="$3"
     if [ ! -f "$artifact" ]; then
         echo "error: artifact not found: $artifact" >&2
         exit 1
@@ -33,11 +37,11 @@ check_artifact() {
     printf 'wasm %s: %s MB (%s Bytes)
 ' "$label" "$size_mb" "$bytes"
 
-    if awk -v s="$size_mb" -v b="$SIZE_BUDGET_MB" 'BEGIN { exit !(s > b) }'; then
-        echo "error: wasm size ${size_mb} MB exceeds the budget of ${SIZE_BUDGET_MB} MB" >&2
+    if awk -v s="$size_mb" -v b="$budget" 'BEGIN { exit !(s > b) }'; then
+        echo "error: wasm size ${size_mb} MB exceeds the budget of ${budget} MB" >&2
         exit 1
     fi
 }
 
-check_artifact "$CLI_ARTIFACT" "mitosis-rs"
-check_artifact "$BUILD_ARTIFACT" "mitosis-rs-build"
+check_artifact "$CLI_ARTIFACT" "mitosis-rs" "$SIZE_BUDGET_MB"
+check_artifact "$BUILD_ARTIFACT" "mitosis-rs-build" "$SIZE_BUDGET_MB_BUILD"
