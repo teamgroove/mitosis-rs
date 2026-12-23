@@ -1,5 +1,7 @@
 # mitosis-rs
 
+[![unofficial port of BuilderIO/mitosis](https://img.shields.io/badge/unofficial%20port%20of-BuilderIO%2Fmitosis-1f6feb?logo=github&logoColor=white)](https://github.com/BuilderIO/mitosis)
+
 An unofficial port of [BuilderIO/mitosis](https://github.com/BuilderIO/mitosis) — the Mitosis
 compiler rewritten in Rust, as a binary and as a WebAssembly component.
 
