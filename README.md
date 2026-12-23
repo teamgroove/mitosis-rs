@@ -1,100 +1,99 @@
 # mitosis-rs
 
-Ein inoffizieller Port von [BuilderIO/mitosis](https://github.com/BuilderIO/mitosis) — der
-Mitosis-Compiler, neu geschrieben in Rust, als Binary und als WebAssembly-Component.
+An unofficial port of [BuilderIO/mitosis](https://github.com/BuilderIO/mitosis) — the Mitosis
+compiler rewritten in Rust, as a binary and as a WebAssembly component.
 
-> **Nicht offiziell.** Dieses Projekt ist ein Fork und Port und steht in keiner Verbindung zu
-> Builder.io. Es wird nicht von ihnen unterstützt. Das Original — Dokumentation, Issues, die
-> ursprüngliche Implementierung — liegt unter <https://github.com/BuilderIO/mitosis>.
+> **Not official.** This project is a fork and port and is not affiliated with Builder.io,
+> nor endorsed by them. The original — documentation, issues, the original implementation —
+> lives at <https://github.com/BuilderIO/mitosis>.
 
-## Was Mitosis war, und was es hier ist
+## What Mitosis was, and what it is here
 
-Mitosis übersetzt eine Komponente (`*.lite.tsx`) in viele Ziele: React, Svelte, Vue, Angular,
-Solid, Lit und andere.
+Mitosis compiles a component (`*.lite.tsx`) into many targets: React, Svelte, Vue, Angular,
+Solid, Lit and others.
 
-Das Original ist ein JavaScript-Programm. Es läuft, wo Node läuft — und nirgends sonst. Auch der
-Versuch, es im Browser laufen zu lassen, blieb in JavaScript: ein mit Javy verpackter
-Node-Bundle, 14 MB, mit denselben Grenzen (kein Dateisystem, kein `argv`, ein Sekundenbruchteil
-pro Lauf).
+The original is a JavaScript program. It runs wherever Node runs — and nowhere else. Even the
+attempt to run it in the browser stayed in JavaScript: a Node bundle wrapped with Javy, 14 MB,
+with the same limits (no filesystem, no `argv`, a fraction of a second per run).
 
-`mitosis-rs` ist der Compiler als Rust-Binary und als WebAssembly-Component (`wasm32-wasip2`).
-Das Binary braucht kein Node. Die Component läuft überall, wo es einen wasm-Host gibt: im
-Browser, in Node, in Python, in C. Der Compiler hängt damit nicht mehr an einer Laufzeit.
+`mitosis-rs` is the compiler as a Rust binary and as a WebAssembly component
+(`wasm32-wasip2`). The binary needs no Node. The component runs wherever there is a wasm host:
+in the browser, in Node, in Python, in C. The compiler no longer depends on a runtime.
 
-Ein Beispiel: die [Demo-Seite](https://mitosis-wasm-demo.apps.aicore.run) kompiliert im Browser,
-während du tippst — dieselbe wasm-Component, die auch die Kommandozeile antreibt.
+For example: the [demo page](https://mitosis-wasm-demo.apps.aicore.run) compiles in the browser
+while you type — the same wasm component that drives the command line.
 
-## Was er kann
+## What it does
 
-**21 Ziele:** `react`, `svelte`, `vue`, `html`, `solid`, `angular`, `qwik`, `stencil`, `lit`,
+**21 targets:** `react`, `svelte`, `vue`, `html`, `solid`, `angular`, `qwik`, `stencil`, `lit`,
 `alpine`, `customElement`, `liquid`, `marko`, `mitosis`, `preact`, `reactNative`, `rsc`, `swift`,
 `taro`, `template`, `webcomponent`.
 
-**Zwei Modi.**
+**Two modes.**
 
-- *Standard* — die Ausgabe, die wir für richtig halten. Bekannte Fehler des Originals sind
-  repariert; was geändert wurde, steht in [`docs/COMPAT.md`](docs/COMPAT.md).
-- *Kompatibilität* (`--compat`) — die Ausgabe entspricht dem Original. Das ist die Messlatte
-  geblieben: 75 von 75 Fällen (`docs/GATE.md`).
+- *Standard* — the output we consider correct. Known bugs of the original are fixed; what was
+  changed is listed in [`docs/COMPAT.md`](docs/COMPAT.md).
+- *Compatibility* (`--compat`) — the output matches the original. That remains the yardstick:
+  75 of 75 cases (`docs/GATE.md`).
 
-Nicht unterstützt: `mitosis.config.js` (in Rust wird kein JavaScript ausgeführt — die
-Konfiguration ist JSON, siehe [`docs/BUILD.md`](docs/BUILD.md)) und `mitosis build` in wasm
-(esbuild ist ein natives Binary; dafür gibt es `mitosis-rs-build`).
+Not supported: `mitosis.config.js` (no JavaScript is executed in Rust — the configuration is
+JSON, see [`docs/BUILD.md`](docs/BUILD.md)) and `mitosis build` in wasm (esbuild is a native
+binary; `mitosis-rs-build` exists for that).
 
-## Benutzen
+## Usage
 
-Zwei Binaries: `mitosis-rs` (eine Datei oder stdin) und `mitosis-rs-build` (Projekt-Build über
+Two binaries: `mitosis-rs` (single file or stdin) and `mitosis-rs-build` (project build via
 `mitosis.config.json`).
 
-### Fertig installieren
+### Install
 
 ```sh
-# Release-Tarball (Linux, macOS)
+# Release tarball (Linux, macOS)
 curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
 
 # Homebrew
 brew install teamgroove/tap/mitosis-rs
 ```
 
-`install.sh` kennt `--version vX.Y.Z` und `--dir <pfad>` (Default `~/.local/bin`).
+`install.sh` accepts `--version vX.Y.Z` and `--dir <path>` (default `~/.local/bin`).
 
-### Aus dem Quelltext
+### From source
 
 ```sh
 cargo build --release
 ./target/release/mitosis-rs -t svelte testdata/components/counter.lite.tsx
 
-# Oder als Filter
-cat MeineKomp.lite.tsx | ./target/release/mitosis-rs -t react
+# Or as a filter
+cat MyComponent.lite.tsx | ./target/release/mitosis-rs -t react
 ```
 
-Als WebAssembly-Component (`wasm32-wasip2`, ca. 3 MB) über die WIT-Welt in
+As a WebAssembly component (`wasm32-wasip2`, about 3 MB) through the WIT world in
 [`wit/compiler.wit`](wit/compiler.wit): `compile`, `compile-project`, `emit-ir`, `targets`.
-Adapter, die sie ausführen:
+Adapters that drive it:
 
-| Sprache | Weg | Verzeichnis |
+| Language | Approach | Directory |
 |---|---|---|
-| JavaScript/TypeScript | jco-Transpilat (Browser und Node) | [`adapters/js`](adapters/js) |
+| JavaScript/TypeScript | jco transpilation (browser and Node) | [`adapters/js`](adapters/js) |
 | Python | wasmtime-py | [`adapters/python`](adapters/python) |
-| C | wasmtime-C-API, `libmitosis.a` + `mitosis.h` | [`adapters/c`](adapters/c) |
+| C | wasmtime C API, `libmitosis.a` + `mitosis.h` | [`adapters/c`](adapters/c) |
 
-In Rust nimmst du den Kern direkt (`mitosis-rs-core`) — dafür braucht es keinen Adapter.
+In Rust use the core crate directly (`mitosis-rs-core`) — no adapter needed.
 
-Für Sprachen ohne eigenen wasm-Host ist die HTTP-Schnittstelle gedacht (REST, OpenAPI, MCP) —
-festgelegt in [`docs/API.md`](docs/API.md).
+For languages without their own wasm host, the HTTP interface is intended (REST, OpenAPI,
+MCP) — specified in [`docs/API.md`](docs/API.md).
 
-## Dokumentation
+## Documentation
 
-| Datei | Inhalt |
+| File | Content |
 |---|---|
-| [`docs/BUILD.md`](docs/BUILD.md) | Projekt-Build mit `mitosis.config.json` |
-| [`docs/COMPAT.md`](docs/COMPAT.md) | Standard- vs. Kompatibilitätsmodus, die Abweichungen |
-| [`docs/GATE.md`](docs/GATE.md) | Die 75 Vergleichsfälle gegen das Original |
-| [`docs/ADAPTERS.md`](docs/ADAPTERS.md) | Die Component-Schnittstelle und die Adapter |
-| [`docs/API.md`](docs/API.md) | REST, OpenAPI und MCP |
+| [`docs/BUILD.md`](docs/BUILD.md) | Project build with `mitosis.config.json` |
+| [`docs/COMPAT.md`](docs/COMPAT.md) | Standard vs. compatibility mode, the differences |
+| [`docs/GATE.md`](docs/GATE.md) | The 75 comparison cases against the original |
+| [`docs/ADAPTERS.md`](docs/ADAPTERS.md) | The component interface and the adapters |
+| [`docs/API.md`](docs/API.md) | REST, OpenAPI and MCP |
 
-## Lizenz
+## License
 
-MIT, wie das Original. Die Original-Herkunft bleibt in der Lizenz stehen:
-Copyright (c) 2020 Builder.io, Inc — dazu Copyright (c) 2026 René Seimann.
-Siehe [`LICENSE`](LICENSE).
+MIT, like the original. The original copyright remains in the license:
+Copyright (c) 2020 Builder.io, Inc — plus Copyright (c) 2026 René Seimann.
+See [`LICENSE`](LICENSE).

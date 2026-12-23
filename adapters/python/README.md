@@ -1,9 +1,9 @@
-# mitosis-rs — Python-Adapter
+# mitosis-rs — Python adapter
 
-> mitosis-rs ist ein inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis, https://github.com/BuilderIO/mitosis). Nicht offiziell, nicht von Builder.io unterstützt.
+> mitosis-rs is an unofficial fork and port of Mitosis (BuilderIO/mitosis, https://github.com/BuilderIO/mitosis). Not official, not endorsed by Builder.io.
 
-Führt die WebAssembly-Component `mitosis_rs_component.wasm` (WIT-Welt `compiler`)
-mit [`wasmtime-py`](https://pypi.org/project/wasmtime/) aus.
+Runs the WebAssembly component `mitosis_rs_component.wasm` (WIT world `compiler`)
+with [`wasmtime-py`](https://pypi.org/project/wasmtime/).
 
 ## Installation
 
@@ -12,7 +12,7 @@ uv pip install --python .venv/bin/python wasmtime pytest
 uv pip install --python .venv/bin/python -e adapters/python
 ```
 
-## Beispiel
+## Example
 
 ```python
 from pathlib import Path
@@ -20,8 +20,8 @@ from mitosis_rs import compile, compile_project, emit_ir, targets
 
 source = Path("testdata/components/counter.lite.tsx").read_text()
 
-print(targets())                       # 21 Ziele, u. a. "react", "svelte", "webcomponent"
-print(compile(source, "svelte"))       # generierter Svelte-Code
+print(targets())                       # 21 targets, incl. "react", "svelte", "webcomponent"
+print(compile(source, "svelte"))       # generated Svelte code
 print(compile(source, "react", path="counter.lite.tsx"))
 
 files = compile_project(
@@ -33,19 +33,18 @@ files = compile_project(
     "react",
 )                                       # -> {"App.jsx": "...", "Header.jsx": "..."}
 
-print(emit_ir(source))                 # IR als JSON-String
+print(emit_ir(source))                 # IR as a JSON string
 ```
 
-## Fehler
+## Errors
 
-Compiler-Fehler werden als `MitosisError` mit der Originalmeldung der Component
-weitergegeben:
+Compiler errors are raised as `MitosisError` carrying the component's original message:
 
 ```python
 from mitosis_rs import compile, MitosisError
 
 try:
-    compile(source, "gibtsnicht")
+    compile(source, "doesnotexist")
 except MitosisError as e:
     print(e)
 ```

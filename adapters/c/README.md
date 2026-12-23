@@ -1,13 +1,13 @@
-# C-Adapter (`adapters/c`)
+# C adapter (`adapters/c`)
 
-> mitosis-rs ist ein inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis, https://github.com/BuilderIO/mitosis). Nicht offiziell, nicht von Builder.io unterstützt.
+> mitosis-rs is an unofficial fork and port of Mitosis (BuilderIO/mitosis, https://github.com/BuilderIO/mitosis). Not official, not endorsed by Builder.io.
 
-Dünne C-Bibliothek, die die WebAssembly-Component `mitosis-rs-component`
-(`wasm32-wasip2`, WIT-Welt `compiler` in `wit/compiler.wit`) über die
-**Wasmtime-C-API** ausführt. Sie ist der gemeinsame Unterbau für Sprachen ohne
-eigenes Component-Model-Hosting (PHP, Ruby, Lua, C#, Java/JNI, Go/cgo, …).
+A thin C library that runs the WebAssembly component `mitosis-rs-component`
+(`wasm32-wasip2`, WIT world `compiler` in `wit/compiler.wit`) through the
+**wasmtime C API**. It is the shared foundation for languages without their own
+component-model hosting (PHP, Ruby, Lua, C#, Java/JNI, Go/cgo, …).
 
-## Schnellstart / Abnahme
+## Quick start / acceptance
 
 ```bash
 cd adapters/c
@@ -15,21 +15,21 @@ cd adapters/c
 ./test
 ```
 
-`build.sh` baut die Component (falls `target/wasm32-wasip2/release/mitosis_rs_component.wasm`
-noch fehlt), holt bei Bedarf die Wasmtime-C-API-Tarball nach `vendor/wasmtime`
-und ruft `make` auf. Ergebnis:
+`build.sh` builds the component (if `target/wasm32-wasip2/release/mitosis_rs_component.wasm`
+is missing yet), fetches the wasmtime C API tarball into `vendor/wasmtime` when needed,
+and invokes `make`. Output:
 
-- `libmitosis.a` – `mitosis.o` + eingebettete Component (`component.o`)
-- `test` – die Abnahme-Tests
-- Header: `mitosis.h` (API), `vendor/wasmtime/include` (Wasmtime-C-API)
+- `libmitosis.a` – `mitosis.o` + embedded component (`component.o`)
+- `test` – the acceptance tests
+- headers: `mitosis.h` (API), `vendor/wasmtime/include` (wasmtime C API)
 
-Voraussetzungen: C-Compiler (`cc`, `ld`, `objcopy`, `ar`), `curl`, `tar` mit
-xz, sowie Rust/Cargo mit `wasm32-wasip2`-Target. Auf x86_64/aarch64-Linux wird
-die passende Tarball automatisch geladen.
+Prerequisites: a C compiler (`cc`, `ld`, `objcopy`, `ar`), `curl`, `tar` with xz,
+and Rust/Cargo with the `wasm32-wasip2` target. On x86_64/aarch64 Linux the matching
+tarball is fetched automatically.
 
-## Wasmtime-C-API beschaffen
+## Getting the wasmtime C API
 
-Standard ist Version `52.0.1` (überschreibbar mit `WASMTIME_VERSION=…`):
+Default is version `52.0.1` (override with `WASMTIME_VERSION=…`):
 
 ```bash
 curl -fL -o wasmtime.tar.xz \
@@ -39,29 +39,27 @@ mkdir -p vendor && cp -a wasmtime-v52.0.1-x86_64-linux-c-api/{include,lib} vendo
 make WASMTIME_DIR=vendor/wasmtime
 ```
 
-Die Tarball enthält `include/` und `lib/libwasmtime.a` sowie `lib/libwasmtime.so`.
-Der Link nutzt standardmäßig die Shared-Library mit
-`-Wl,-rpath,'$ORIGIN/vendor/wasmtime/lib'`; für statisches Linken in eigenen
-Programmen `vendor/wasmtime/lib/libwasmtime.a` statt `-lwasmtime` angeben (plus
-`-lpthread -ldl -lm`). Ein vorhandenes System-/eigenes Verzeichnis kann über
-`WASMTIME_DIR=/pfad/zu/wasmtime ./build.sh` genutzt werden. `vendor/` ist
-gitignoriert und wird von `build.sh` bei Bedarf neu geladen.
+The tarball contains `include/` and `lib/libwasmtime.a` as well as `lib/libwasmtime.so`.
+Linking uses the shared library by default with
+`-Wl,-rpath,'$ORIGIN/vendor/wasmtime/lib'`; for static linking in your own programs pass
+`vendor/wasmtime/lib/libwasmtime.a` instead of `-lwasmtime` (plus `-lpthread -ldl -lm`).
+An existing system/own directory can be used via
+`WASMTIME_DIR=/path/to/wasmtime ./build.sh`. `vendor/` is gitignored and re-fetched by
+`build.sh` when needed.
 
-Alternativ lässt sich die C-API aus dem Wasmtime-Quellbaum bauen:
-`cargo build --release -p wasmtime-c-api` (siehe
+Alternatively the C API can be built from the wasmtime source tree:
+`cargo build --release -p wasmtime-c-api` (see
 <https://github.com/bytecodealliance/wasmtime/tree/main/crates/c-api>).
 
-## Component: eingebettet
+## Component: embedded
 
-Die ca. 3 MB große Component wird **eingebettet**, nicht zur Laufzeit von der
-Platte geladen: `build.sh` kopiert
-`target/wasm32-wasip2/release/mitosis_rs_component.wasm` nach `component.wasm`,
-`ld -r -b binary` macht daraus `component.o` (Symbole
-`_binary_component_wasm_start/_end`), `objcopy` legt die Daten in `.rodata`.
-Damit ist das Ergebnis ein single-file-fähiges `libmitosis.a` ohne Pfadabhängig-
-keiten; neu gebaut wird die Component nur, wenn die WASM im Workspace-Target
-fehlt. Wer dynamisch laden will, kann `component.wasm` auch zur Laufzeit lesen
-und `wasmtime_component_new` damit füttern.
+The roughly 3 MB component is **embedded**, not loaded from disk at runtime: `build.sh`
+copies `target/wasm32-wasip2/release/mitosis_rs_component.wasm` to `component.wasm`,
+`ld -r -b binary` turns it into `component.o` (symbols
+`_binary_component_wasm_start/_end`), `objcopy` places the data in `.rodata`.
+The result is a single-file-capable `libmitosis.a` with no path dependencies; the
+component is only rebuilt when the wasm is missing from the workspace target. To load
+dynamically, read `component.wasm` at runtime and feed it to `wasmtime_component_new`.
 
 ## API (`mitosis.h`)
 
@@ -77,32 +75,29 @@ int          mitosis_emit_ir(mitosis_ctx *, const char *source,
 const char  *mitosis_last_error(mitosis_ctx *);
 ```
 
-- `mitosis_compile` übergibt intern in der WIT-Reihenfolge
-  `compile(source, path, target)` an die Component; die C-Signatur ist wie oben
-  vorgeschlagen `(source, target, path)`.
-- Rückgabe `0` (`MITOSIS_OK`) oder Fehlercode (`1` Puffer zu klein, `2` Component
-  lieferte `Err(string)`, `3` Wasmtime-Fehler/Trap, `4` ungültiges Argument).
-  Der Fehlertext steht in `mitosis_last_error` (nicht `NULL`).
-- `mitosis_targets` schreibt die 21 Ziele kommagetrennt, nul-terminiert.
-- Der Kontext kapselt Engine, Store (mit WASI-p2-Konfiguration), Linker,
-  Component-Instanz und die Export-Funktionen aus dem Interface-Export
-  `mitosis:compiler/compile`. Er ist nicht threadsicher; pro Thread/Kontext
-  instanziieren.
-- Aufruf-Beispiel und Abnahmetests: `test.c`.
+- `mitosis_compile` passes `compile(source, path, target)` to the component in WIT
+  order; the C signature is `(source, target, path)` as above.
+- Returns `0` (`MITOSIS_OK`) or an error code (`1` buffer too small, `2` component
+  returned `Err(string)`, `3` wasmtime error/trap, `4` invalid argument). The error
+  text is available from `mitosis_last_error` (never `NULL`).
+- `mitosis_targets` writes the 21 targets comma-separated, NUL-terminated.
+- The context wraps engine, store (with WASI-p2 configuration), linker, component
+  instance and the exported functions from the interface export
+  `mitosis:compiler/compile`. It is not thread-safe; instantiate per thread/context.
+- Call example and acceptance tests: `test.c`.
 
-## Abnahme und bekannter Unterschied zur Aufgabenbeschreibung
+## Acceptance and a known difference from the brief
 
-`./test` prüft:
+`./test` checks:
 
-1. `targets()` → 21 Ziele, kommagetrennt.
-2. `compile(counter.lite.tsx, "svelte")` → beginnt mit `<script>` (svelte-typisch).
-3. `compile(..., "gibtsnicht")` → Fehlertext `unbekanntes Ziel: gibtsnicht …`,
-   kein Absturz.
-4. `compile(counter.lite.tsx, "react")` → enthält `export default` und
-   `function Counter` sowie `useState`.
+1. `targets()` → 21 targets, comma-separated.
+2. `compile(counter.lite.tsx, "svelte")` → starts with `<script>` (typical for svelte).
+3. `compile(..., "doesnotexist")` → error text `unknown target: doesnotexist …`,
+   no crash.
+4. `compile(counter.lite.tsx, "react")` → contains `export default` and
+   `function Counter` as well as `useState`.
 
-Hinweis: Der React-Generator in `crates/core/src/codegen/react.rs` gibt
-`function Counter(props) { … }\n\nexport default Counter;` aus, **nicht** die
-zusammengezogene Form `export default function`. Der Test prüft deshalb die
-tatsächlich gelieferte Semantik (`export default` + `function`); an `crates/`
-wurde nichts geändert.
+Note: the React generator in `crates/core/src/codegen/react.rs` emits
+`function Counter(props) { … }\n\nexport default Counter;`, **not** the merged form
+`export default function`. The test therefore checks the semantics actually emitted
+(`export default` + `function`); nothing in `crates/` was changed.
