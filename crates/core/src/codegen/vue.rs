@@ -1,4 +1,4 @@
-//! IR → Vue. Referenz: testdata/golden/<name>.vue.txt
+//! IR → Vue. Reference: testdata/golden/<name>.vue.txt
 use serde_json::{Map, Value};
 
 fn node_name(node: &Value) -> &str {
@@ -584,9 +584,9 @@ fn render_children(children: &[Value], indent: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for (idx, child) in children.iter().enumerate() {
         lines.extend(render_node(child, indent));
-        // Das Original trennt einen Show-Block mit einer Leerzeile vom nächsten Block.
-        // Zwischen beiden kann ein reiner Textknoten (Whitespace) stehen — deshalb wird
-        // nicht `idx + 1` geprüft, sondern ob überhaupt noch ein echter Block folgt.
+        // The original separates a Show block from the next block with a blank line.
+        // A pure text node (whitespace) may sit between them — so we don't check
+        // `idx + 1`, but whether any real block still follows.
         if node_name(child) == "Show" && children[idx + 1..].iter().any(|c| !is_text_node(c)) {
             lines.push(String::new());
         }
@@ -1106,7 +1106,7 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
         }
         let prev_child = &children[idx - 1];
         let next_child = &children[idx];
-        // Das Original setzt nach einem Show-Block eine Leerzeile zum nächsten Block.
+        // The original inserts a blank line after a Show block before the next block.
         if node_name(prev_child) == "Show" {
             combined.push(String::new());
         }
@@ -1585,10 +1585,10 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     }
 
     let mut lines: Vec<String> = Vec::new();
-    // "Could not replace node." ist eine Diagnose des Originals, die dessen CLI nach stdout
-    // schreibt. Für das Byte-Gate wird sie nachgebildet — die Anzahl stammt aus `count_refs`,
-    // also einer Zählung von `props`/`state`-Vorkommen. Im Standardmodus hat sie nichts in der
-    // Ausgabe zu suchen: sie ist kein Vue-Code und landet sonst in der geschriebenen .vue-Datei.
+    // "Could not replace node." is a diagnostic from the original whose CLI writes it to
+    // stdout. It is reproduced for the byte gate — the count comes from `count_refs`,
+    // i.e. a count of `props`/`state` occurrences. In standard mode it has no place in the
+    // output: it is not Vue code and would otherwise end up in the written .vue file.
     if !options.modern {
         for _ in 0..noise {
             lines.push("Could not replace node.".to_string());

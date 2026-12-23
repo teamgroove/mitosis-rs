@@ -1,4 +1,4 @@
-//! Generator für Stencil.
+//! Generator for Stencil.
 use serde_json::{Map, Value};
 
 fn node_name(node: &Value) -> &str {
@@ -1006,10 +1006,10 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         out.push_str("} from \"@stencil/core\";\n");
     }
     out.push_str("\n@Component({\n");
-    // Ein Web-Component-Name MUSS einen Bindestrich enthalten (WHATWG-Spezifikation).
-    // Das Original gibt für "Counter" einfach "counter" aus — Stencil bricht dann ab.
-    // Im Standardmodus bekommt ein namenloses Tag das Präfix "x-" — kurz und kollisionsarm
-    // (das Lit-Ziel vergibt "my-", beide auf einer Seite wären sonst dasselbe Element).
+    // A web component name MUST contain a hyphen (WHATWG spec).
+    // The original simply emits "counter" for "Counter" — Stencil then fails.
+    // In standard mode an unnamed tag gets the prefix "x-" — short and collision-resistant
+    // (the Lit target uses "my-"; both on one page would otherwise be the same element).
     let mut tag = dash_case(name);
     if options.modern && !tag.contains('-') {
         tag = format!("x-{tag}");
@@ -1024,9 +1024,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
             out.push_str("\n  styles: `\n");
             out.push_str(&format!("          .{selector} {{\n"));
             for (key, value) in entries {
-                // Die Mitosis-Quelle schreibt Style-Schlüssel in React-Schreibweise
-                // (borderRadius). In einem CSS-Text ist das ungültig — dort gilt
-                // border-radius. (Derselbe Fehler steckte im Qwik-Generator.)
+                // The Mitosis source writes style keys in React case
+                // (borderRadius). That is invalid in a CSS text — there
+                // border-radius applies. (The same bug was in the Qwik generator.)
                 out.push_str(&format!("          {}: {value};\n", css_property_name(&key)));
             }
             out.push_str("        }\n`,\n");

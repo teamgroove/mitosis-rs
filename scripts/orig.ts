@@ -9,8 +9,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const origWrapper = path.join(repoRoot, 'scripts', 'orig.sh');
 
 /**
- * Ruft scripts/orig.sh <component> <target> auf und liefert dessen stdout.
- * Ein nicht-null Exit-Code wird als Fehler geworfen.
+ * Calls scripts/orig.sh <component> <target> and returns its stdout.
+ * A non-zero exit code is thrown as an error.
  */
 export function compile(component: Component, target: Target): string {
   try {

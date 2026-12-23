@@ -1,14 +1,14 @@
-//! Parser-Seite: oxc → AST, plus die Debug-Outline aus M0.
+//! Parser side: oxc → AST, plus the debug outline from M0.
 //!
-//! Diese Datei ist fertig und gehört keiner Lane mehr. Wer den AST für den
-//! IR-Builder braucht, parst in `builder` selbst (oxc ist billig) — so bleibt
-//! die Allocator-Lebensdauer lokal und es gibt keine geteilte Datei.
+//! This file is done and no longer belongs to any lane. Whoever needs the AST for
+//! the IR builder parses in `builder` itself (oxc is cheap) — that keeps
+//! the allocator lifetime local and avoids a shared file.
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-/// Debug-Ausgabe: der JSX-Baum als Outline. Beweist Parser und Walk.
+/// Debug output: the JSX tree as an outline. Proves parser and walk.
 pub fn outline(source: &str, name: &str) -> String {
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(name).unwrap_or_default();
@@ -19,7 +19,7 @@ pub fn outline(source: &str, name: &str) -> String {
         walk_statement(stmt, 0, &mut out);
     }
 
-    let mut text = format!("// {} — {} JSX-Knoten\n", name, out.elements.len());
+    let mut text = format!("// {} — {} JSX nodes\n", name, out.elements.len());
     for line in &out.elements {
         text.push_str(line);
         text.push('\n');

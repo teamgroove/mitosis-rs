@@ -1,46 +1,49 @@
-# Zwei Betriebsarten
+# Two Modes of Operation
 
-Seit dem 22.12.2026 hat `mitosis-rs` zwei Modi. Die Entscheidung: **aufgeräumt ist der Standard,
-byte-gleich ist der Kompatibilitätsmodus.** Das Messinstrument bleibt damit erhalten, ohne dass
-seine Eigenheiten das Produkt bestimmen.
+Since 2026-12-22, `mitosis-rs` has two modes. The decision: **cleaned up is the default,
+byte-exact is compatibility mode.** This keeps the measuring instrument without letting
+its quirks define the product.
 
-## Standard (ohne Schalter)
+## Standard (without a flag)
 
-- **Ein** abschließendes Newline nach der Ausgabe, keine Leerzeile.
-- Aufruffehler enden mit **Exit 2** (Unix-Konvention: 1 = Verarbeitungsfehler, 2 = Aufruf).
-- Das ist die Fassung, die ein Nutzer bekommt.
+- **One** trailing newline after the output, no blank line.
+- Usage errors end with **exit 2** (Unix convention: 1 = processing error, 2 = invocation).
+- This is the version a user gets.
 
 ## `--compat`
 
-Bildet die Original-CLI byte-genau nach, einschließlich ihrer Eigenheiten:
+Reproduces the original CLI byte-exactly, including its quirks:
 
-- hängt ein **zusätzliches** Newline an (das Original tut das über seinen `print`-Pfad),
-- beantwortet Aufruffehler mit **Exit 1**.
+- appends an **additional** newline (the original does that via its `print` path),
+- answers usage errors with **exit 1**.
 
-Dieser Modus ist die Grundlage von `scripts/gate.sh` (75 aufgezeichnete Fälle, byte-genau),
-`scripts/compare.py` und `scripts/challenges.py`. Alle drei rufen das Binary mit `--compat` auf —
-sie prüfen die Kompatibilität, nicht den Standard.
+This mode is the basis of `scripts/gate.sh` (75 recorded cases, byte-exact),
+`scripts/compare.py`, and `scripts/challenges.py`. All three invoke the binary with
+`--compat` — they check compatibility, not the standard.
 
-## Warum nicht einfach „nur noch besser"
+## Why Not Simply "Only Better"
 
-Ein Port, der während der Portierung „verbessert", kann Fehler und Absicht nicht mehr
-unterscheiden. Der byte-genaue Modus ist der einzige Zustand, in dem bewiesen ist, dass die
-Übersetzung stimmt. Er bleibt deshalb als Regressionsnetz — nicht als Produkt.
+A port that "improves" during porting can no longer distinguish errors from intent.
+The byte-exact mode is the only state in which it is proven that the translation is
+correct. It therefore remains a regression net — not a product.
 
-Beleg für den Nutzen: der Vue-Generator verlor beim Merge der Props-Lane eine Leerzeile nach
-`Show`-Blöcken. Die Quote im Herausforderungs-Korpus blieb unverändert (dort wird Whitespace
-normalisiert), `check.sh` war grün — **nur das Byte-Gate hat es gefunden.**
+Evidence of its value: the Vue generator lost a blank line after `Show` blocks during
+the merge of the Props lane. The rate in the challenge corpus remained unchanged
+(whitespace is normalized there), `check.sh` was green — **only the byte gate found
+it.**
 
-## Was noch aufgeräumt werden muss (Reihenfolge nach Sichtbarkeit)
+## What Still Needs Cleaning Up (Ordered by Visibility)
 
-1. **Builder.io-Reste im HTML**: `data-el="…"`-Attribute und `<!-- state.count -->`-Kommentare
-   sind Laufzeit-Artefakte der Builder-Plattform. In eigenständigem HTML sind sie sinnlos.
-2. **CSS-Klassennamen im Vue-Output**: `class="div"` entsteht aus der CSS-Namespace-Logik des
-   Originals und kollidiert mit echten Klassennamen.
-3. **Versteckte Laufzeit-Abhängigkeiten**: React-Ausgabe zieht `valtio/utils` (`useLocalProxy`),
-   Svelte-Ausgabe `on-change`. Beides wird nirgends deklariert; wer den Output einbaut, bekommt
-   einen Laufzeitfehler.
-4. **Babel-Altlast im Transpile**: `export const x` wird zu `const x;` + `export { x }` umgruppiert.
+1. **Builder.io remnants in HTML**: `data-el="…"` attributes and `<!-- state.count -->`
+   comments are runtime artifacts of the Builder platform. They are meaningless in
+   standalone HTML.
+2. **CSS class names in Vue output**: `class="div"` comes from the original's CSS
+   namespace logic and collides with real class names.
+3. **Hidden runtime dependencies**: React output pulls `valtio/utils` (`useLocalProxy`),
+   Svelte output `on-change`. Neither is declared anywhere; anyone embedding the output
+   gets a runtime error.
+4. **Babel legacy baggage in transpile**: `export const x` is regrouped into `const x;`
+   + `export { x }`.
 
-Punkte 1–3 sitzen im Generator und werden nach der Context-Lane angegangen (dieselben Dateien).
-Punkt 4 sitzt im Transpile und ist unabhängig.
+Items 1–3 are in the generator and will be addressed after the Context lane (the same
+files). Item 4 is in transpile and is independent.

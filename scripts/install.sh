@@ -1,16 +1,16 @@
 #!/bin/sh
-# Installiert mitosis-rs (und mitosis-rs-build) aus einem GitHub-Release.
+# Installs mitosis-rs (and mitosis-rs-build) from a GitHub release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
 #
-# Optionen:
-#   --version <tag>   Release-Tag, z. B. v0.0.1 (Default: neuestes Release)
-#   --dir <pfad>      Zielverzeichnis (Default: ~/.local/bin)
-#   -h, --help        Diese Hilfe
+# Options:
+#   --version <tag>   Release tag, e.g. v0.0.1 (default: latest release)
+#   --dir <path>      Destination directory (default: ~/.local/bin)
+#   -h, --help        This help
 #
-# Umgebung:
-#   MITOSIS_RS_REPO        GitHub-Repo (Default: teamgroove/mitosis-rs)
-#   MITOSIS_RS_BASE_URL    Basis-URL der Releases (Default: GitHub-Release-URL)
+# Environment:
+#   MITOSIS_RS_REPO        GitHub repo (default: teamgroove/mitosis-rs)
+#   MITOSIS_RS_BASE_URL    Base URL for releases (default: GitHub release URL)
 set -eu
 
 REPO="${MITOSIS_RS_REPO:-teamgroove/mitosis-rs}"
@@ -23,18 +23,18 @@ die() {
 
 usage() {
   cat <<'EOF'
-Installiert mitosis-rs aus einem GitHub-Release.
+Installs mitosis-rs from a GitHub release.
 
-Aufruf:
-  install.sh [--version <tag>] [--dir <pfad>]
+Usage:
+  install.sh [--version <tag>] [--dir <path>]
 
-Optionen:
-  --version <tag>   Release-Tag, z. B. v0.0.1 (Default: neuestes Release)
-  --dir <pfad>      Zielverzeichnis (Default: ~/.local/bin)
-  -h, --help        Diese Hilfe
+Options:
+  --version <tag>   Release tag, e.g. v0.0.1 (default: latest release)
+  --dir <path>      Destination directory (default: ~/.local/bin)
+  -h, --help        This help
 
-Der passende Tarball wird anhand von OS/Architektur (und bei Linux x64 anhand
-von glibc/musl) gewählt und gegen die SHA256SUMS des Releases geprüft.
+The matching tarball is chosen based on OS/architecture (and glibc/musl on
+Linux x64) and verified against the release's SHA256SUMS.
 EOF
 }
 
@@ -44,7 +44,7 @@ bindir=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version)
-      [ "$#" -ge 2 ] || die "--version braucht einen Wert"
+      [ "$#" -ge 2 ] || die "--version requires a value"
       version="$2"
       shift 2
       ;;
@@ -53,7 +53,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --dir)
-      [ "$#" -ge 2 ] || die "--dir braucht einen Pfad"
+      [ "$#" -ge 2 ] || die "--dir requires a path"
       bindir="$2"
       shift 2
       ;;
@@ -66,13 +66,13 @@ while [ "$#" -gt 0 ]; do
       exit 0
       ;;
     *)
-      die "unbekannte Option: $1 (siehe --help)"
+      die "unknown option: $1 (see --help)"
       ;;
   esac
 done
 
 if [ -z "$bindir" ]; then
-  [ -n "${HOME:-}" ] || die "HOME ist nicht gesetzt; bitte --dir angeben"
+  [ -n "${HOME:-}" ] || die "HOME is not set; please specify --dir"
   bindir="${HOME}/.local/bin"
 fi
 
@@ -109,7 +109,7 @@ case "$os" in
         triple="aarch64-unknown-linux-gnu"
         ;;
       *)
-        die "nicht unterstützte Architektur: $arch ($os)"
+        die "unsupported architecture: $arch ($os)"
         ;;
     esac
     ;;
@@ -122,12 +122,12 @@ case "$os" in
         triple="x86_64-apple-darwin"
         ;;
       *)
-        die "nicht unterstützte Architektur: $arch ($os)"
+        die "unsupported architecture: $arch ($os)"
         ;;
     esac
     ;;
   *)
-    die "nicht unterstütztes Betriebssystem: $os (Linux und macOS; Windows siehe Release-ZIP)"
+    die "unsupported operating system: $os (Linux and macOS; Windows see release ZIP)"
     ;;
 esac
 
@@ -143,7 +143,7 @@ fetch() {
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$dest" "$url"
   else
-    die "curl oder wget wird benötigt"
+    die "curl or wget is required"
   fi
 }
 
@@ -157,7 +157,7 @@ else
   sums_url="${release_base}/SHA256SUMS"
 fi
 
-printf 'Lade SHA256SUMS von %s\n' "$sums_url" >&2
+printf 'Downloading SHA256SUMS from %s\n' "$sums_url" >&2
 fetch "$sums_url" "${tmp}/SHA256SUMS"
 
 if [ -z "$tag" ]; then
@@ -167,14 +167,14 @@ if [ -z "$tag" ]; then
       exit
     }
   ' "${tmp}/SHA256SUMS")"
-  [ -n "$asset" ] || die "kein passendes Release-Artefakt für ${triple} in SHA256SUMS"
+  [ -n "$asset" ] || die "no matching release asset for ${triple} in SHA256SUMS"
   archive_url="${release_base}/${asset}"
 fi
 
 expected="$(awk -v f="$asset" '$2 == f { print $1; exit }' "${tmp}/SHA256SUMS")"
-[ -n "$expected" ] || die "kein SHA256-Eintrag für ${asset} in SHA256SUMS"
+[ -n "$expected" ] || die "no SHA256 entry for ${asset} in SHA256SUMS"
 
-printf 'Lade %s\n' "$archive_url" >&2
+printf 'Downloading %s\n' "$archive_url" >&2
 fetch "$archive_url" "${tmp}/${asset}"
 
 sha256_file() {
@@ -185,23 +185,23 @@ sha256_file() {
   elif command -v openssl >/dev/null 2>&1; then
     openssl dgst -sha256 "$1" | awk '{print $NF}'
   else
-    die "kein SHA256-Werkzeug gefunden (sha256sum, shasum oder openssl)"
+    die "no SHA256 tool found (sha256sum, shasum or openssl)"
   fi
 }
 
 actual="$(sha256_file "${tmp}/${asset}" | tr 'A-F' 'a-f')"
 expected="$(printf '%s' "$expected" | tr 'A-F' 'a-f')"
 if [ "$actual" != "$expected" ]; then
-  die "SHA256 passt nicht für ${asset}: erwartet ${expected}, erhalten ${actual}"
+  die "SHA256 mismatch for ${asset}: expected ${expected}, got ${actual}"
 fi
 printf 'SHA256 OK: %s\n' "$actual" >&2
 
 mkdir -p "${tmp}/unpack"
 if ! tar -xzf "${tmp}/${asset}" -C "${tmp}/unpack"; then
-  die "Tarball ${asset} konnte nicht entpackt werden"
+  die "failed to extract tarball ${asset}"
 fi
 
-[ -f "${tmp}/unpack/mitosis-rs" ] || die "mitosis-rs fehlt im Archiv"
+[ -f "${tmp}/unpack/mitosis-rs" ] || die "mitosis-rs missing from archive"
 
 mkdir -p "$bindir"
 if command -v install >/dev/null 2>&1; then
@@ -219,12 +219,12 @@ else
 fi
 
 installed_version="$("${bindir}/mitosis-rs" --version 2>/dev/null || true)"
-printf 'Installiert: %s (%s)\n' "${bindir}/mitosis-rs" "${installed_version:-unbekannte Version}"
+printf 'Installed: %s (%s)\n' "${bindir}/mitosis-rs" "${installed_version:-unknown version}"
 
 case ":${PATH:-}:" in
   *":${bindir}:"*) ;;
   *)
-    # shellcheck disable=SC2016 # $PATH soll als Hinweis wörtlich ausgegeben werden.
-    printf 'Hinweis: %s ist nicht in PATH. Z. B.:\n  export PATH="%s:$PATH"\n' "$bindir" "$bindir" >&2
+    # shellcheck disable=SC2016 # $PATH should be printed literally in the hint.
+    printf 'Note: %s is not in PATH. For example:\n  export PATH="%s:$PATH"\n' "$bindir" "$bindir" >&2
     ;;
 esac

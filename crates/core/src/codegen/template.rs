@@ -1,4 +1,4 @@
-//! IR → Template (String-Template). Kompatibilität bildet den Original-Generator nach.
+//! IR → Template (string template). Compatibility reproduces the original generator.
 use serde_json::{Map, Value};
 
 pub fn generate(

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Rust-Port: <komponente> <ziel> -> Zielcode auf stdout.
+# Rust port: <component> <target> -> target code on stdout.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-    echo "Aufruf: scripts/mine.sh <komponente> <ziel>" >&2
+    echo "usage: scripts/mine.sh <component> <target>" >&2
     exit 2
 fi
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Füllt die Homebrew-Formula mit den echten SHA256-Werten aus einer
-// SHA256SUMS-Datei des GitHub-Releases.
+// Fills the Homebrew formula with the real SHA256 values from a
+// SHA256SUMS file of the GitHub release.
 //
-// Aufruf:
+// Usage:
 //   node scripts/brew-formula.mjs <SHA256SUMS> [--version vX.Y.Z] \
-//     [--template packaging/homebrew/mitosis-rs.rb] [--out <datei|->]
+//     [--template packaging/homebrew/mitosis-rs.rb] [--out <file|->]
 //
-// Ohne --out wird die Formula in-place aktualisiert. Vor dem ersten Release
-// stehen in der Formula absichtlich Platzhalter (__SHA256_*__), weil die
-// Hashes erst nach dem Tag-Build bekannt sind.
+// Without --out the formula is updated in place. Before the first release the
+// formula intentionally contains placeholders (__SHA256_*__), because the
+// hashes are only known after the tag build.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,11 +23,11 @@ const TRIPLES = {
 
 function usage(message) {
   if (message) {
-    console.error(`Fehler: ${message}`);
+    console.error(`Error: ${message}`);
   }
   console.error(
-    'Aufruf: node scripts/brew-formula.mjs <SHA256SUMS> [--version vX.Y.Z] ' +
-      '[--template packaging/homebrew/mitosis-rs.rb] [--out <datei|->]',
+    'Usage: node scripts/brew-formula.mjs <SHA256SUMS> [--version vX.Y.Z] ' +
+      '[--template packaging/homebrew/mitosis-rs.rb] [--out <file|->]',
   );
   process.exit(message ? 1 : 0);
 }
@@ -44,23 +44,23 @@ for (let i = 0; i < args.length; i += 1) {
     usage();
   } else if (arg === '--version') {
     versionArg = args[++i];
-    if (!versionArg) usage('--version braucht einen Wert');
+    if (!versionArg) usage('--version requires a value');
   } else if (arg === '--template') {
     templatePath = args[++i];
-    if (!templatePath) usage('--template braucht einen Pfad');
+    if (!templatePath) usage('--template requires a path');
   } else if (arg === '--out') {
     outPath = args[++i];
-    if (!outPath) usage('--out braucht einen Pfad');
+    if (!outPath) usage('--out requires a path');
   } else if (arg.startsWith('-')) {
-    usage(`unbekannte Option: ${arg}`);
+    usage(`unknown option: ${arg}`);
   } else if (!sumsPath) {
     sumsPath = arg;
   } else {
-    usage(`unerwartetes Argument: ${arg}`);
+    usage(`unexpected argument: ${arg}`);
   }
 }
 
-if (!sumsPath) usage('SHA256SUMS-Pfad fehlt');
+if (!sumsPath) usage('SHA256SUMS path missing');
 
 const sums = new Map();
 const inferredVersions = new Set();
@@ -71,7 +71,7 @@ for (const rawLine of fs.readFileSync(sumsPath, 'utf8').split(/\r?\n/)) {
 
   const match = /^([0-9a-fA-F]{64})\s+\*?(.+)$/.exec(line);
   if (!match) {
-    usage(`ungültige Zeile in ${sumsPath}: ${rawLine}`);
+    usage(`invalid line in ${sumsPath}: ${rawLine}`);
   }
   const [, hash, fileName] = match;
   sums.set(fileName, hash.toLowerCase());
@@ -110,7 +110,7 @@ for (const [triple, placeholder] of Object.entries(TRIPLES)) {
 }
 
 if (missing.length > 0) {
-  usage(`keine SHA256-Zeile für: ${missing.join(', ')}`);
+  usage(`no SHA256 line for: ${missing.join(', ')}`);
 }
 
 let version;
@@ -120,16 +120,16 @@ if (versionArg) {
   const [only] = inferredVersions;
   version = only.replace(/^v/, '');
 } else if (inferredVersions.size > 1) {
-  usage(`mehrere Versionen in ${sumsPath}: ${[...inferredVersions].join(', ')}`);
+  usage(`multiple versions in ${sumsPath}: ${[...inferredVersions].join(', ')}`);
 } else {
   const formula = fs.readFileSync(templatePath, 'utf8');
   const current = /^\s*version "([^"]+)"/m.exec(formula);
-  if (!current) usage('Version nicht gefunden; --version angeben');
+  if (!current) usage('version not found; specify --version');
   version = current[1];
 }
 
 if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
-  usage(`unerwartete Version: ${version}`);
+  usage(`unexpected version: ${version}`);
 }
 
 let formula = fs.readFileSync(templatePath, 'utf8');
@@ -139,13 +139,13 @@ for (const [placeholder, hash] of Object.entries(hashes)) {
   const token = new RegExp(placeholder, 'g');
   const count = (formula.match(token) || []).length;
   if (count !== 1) {
-    usage(`Platzhalter ${placeholder} kommt ${count}-mal in ${templatePath} vor`);
+    usage(`placeholder ${placeholder} occurs ${count} times in ${templatePath}`);
   }
   formula = formula.replace(token, hash);
 }
 
 if (/__SHA256_[A-Z0-9_]+__/.test(formula)) {
-  usage('Formula enthält danach noch Platzhalter');
+  usage('formula still contains placeholders');
 }
 
 if (outPath === '-') {
@@ -153,5 +153,5 @@ if (outPath === '-') {
 } else {
   const destination = outPath || templatePath;
   fs.writeFileSync(destination, formula);
-  console.error(`Formula geschrieben: ${destination} (Version ${version})`);
+  console.error(`Formula written: ${destination} (version ${version})`);
 }

@@ -1,4 +1,4 @@
-//! Generator für `swift`.
+//! Generator for `swift`.
 use serde_json::Value;
 
 type PropScan<'a> = &'a dyn Fn(&str, &mut Vec<String>, &mut std::collections::HashSet<String>);

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Verhält sich wie das originale Mitosis-CLI: <komponente> <ziel> -> Zielcode auf stdout.
+# Behaves like the original Mitosis CLI: <component> <target> -> target code on stdout.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-    echo "Aufruf: scripts/orig.sh <komponente> <ziel>" >&2
+    echo "usage: scripts/orig.sh <component> <target>" >&2
     exit 2
 fi
 

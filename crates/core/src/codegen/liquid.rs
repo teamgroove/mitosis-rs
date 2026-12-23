@@ -1,4 +1,4 @@
-//! IR → Liquid. Bildet den Original-Generator (`liquid/generator.ts`) nach.
+//! IR → Liquid. Mirrors the original generator (`liquid/generator.ts`).
 use serde_json::{Map, Value};
 
 fn node_name(node: &Value) -> &str {
@@ -502,7 +502,7 @@ fn format_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
                 out.push(format!("{prec}{inline}"));
                 return;
             }
-            // Verschachtelte einzelne Liquid-Blöcke kleben wie im Original aneinander.
+            // Nested single Liquid blocks stick together like in the original.
             let mut opens = vec![open.clone()];
             let mut closes = vec![close.clone()];
             let mut current: &[Doc] = children;

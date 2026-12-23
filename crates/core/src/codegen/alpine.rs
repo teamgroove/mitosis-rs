@@ -1,4 +1,4 @@
-//! IR → Alpine.js. Bildet den Original-Generator (`alpine/generate.ts`) nach.
+//! IR → Alpine.js. Mirrors the original generator (`alpine/generate.ts`).
 use serde_json::{Map, Value};
 
 fn node_name(node: &Value) -> &str {
@@ -524,7 +524,7 @@ fn attrs_string(attrs: &[(String, String)]) -> String {
         .collect()
 }
 
-/// Liefert eine einzeilige Fassung, falls der Struktur nach möglich.
+/// Returns a single-line version if the structure allows it.
 fn inline_repr(doc: &Doc) -> Option<String> {
     match doc {
         Doc::Text(t) => Some(collapse_ws(t)),
@@ -763,7 +763,7 @@ fn build_state_lines(component: &Value, component_name: &str) -> Vec<String> {
     let has_watch = !watch_hooks.is_empty();
     let should_mount = !on_mount.is_empty() || has_watch;
 
-    // Objekt-Einträge als (inline/mehrzeilig) bauen.
+    // Build object entries as (inline/multi-line).
     let mut entries_lines: Vec<Vec<String>> = Vec::new();
     for entry in &entries {
         match entry.kind.as_str() {

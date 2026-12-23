@@ -1,8 +1,8 @@
-//! Projektlogik: Abhängigkeitsgraph, Reihenfolge, Import-Umschreibung.
+//! Project logic: dependency graph, order, import rewriting.
 //!
-//! Reine Funktionen über einer Liste von `(pfad, quelle)` — kein Dateisystem,
-//! keine Prozesse. `crates/build` liest/schreibt Dateien und nutzt dieselbe
-//! Logik; die WebAssembly-Component exportiert sie direkt.
+//! Pure functions over a list of `(path, source)` — no filesystem,
+//! no processes. `crates/build` reads/writes files and uses the same
+//! logic; the WebAssembly component exports it directly.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path};
@@ -17,7 +17,7 @@ pub fn validate_target(target: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "unbekanntes Ziel: {target} (bekannt: {})",
+            "unknown target: {target} (known: {})",
             SUPPORTED_TARGETS.join(", ")
         ))
     }
@@ -151,7 +151,7 @@ pub fn topological_order(
                             .unwrap_or(0);
                         let mut cycle = stack[start..].to_vec();
                         cycle.push(dep.clone());
-                        return Err(format!("Zyklus: {}", cycle.join(" -> ")));
+                        return Err(format!("Cycle: {}", cycle.join(" -> ")));
                     }
                     2 => {}
                     _ => visit(dep, edges, state, stack, order)?,
@@ -175,11 +175,11 @@ pub fn topological_order(
     Ok(order)
 }
 
-/// Baut den Graphen über `selected` aus den bereits gelesenen Quellen und
-/// liefert die topologische Reihenfolge (Abhängigkeiten vor Importeuren).
+/// Builds the graph over `selected` from the already-read sources and
+/// returns the topological order (dependencies before importers).
 ///
-/// `all_files` enthält alle im Projekt vorhandenen Pfade (auch Nicht-Komponenten
-/// wie CSS), damit ein Import auf eine vorhandene Datei nicht als fehlend gilt.
+/// `all_files` contains all paths present in the project (also non-components
+/// such as CSS), so an import of an existing file is not treated as missing.
 pub fn dependency_order(
     sources: &[(String, String)],
     all_files: &HashSet<String>,
@@ -194,12 +194,12 @@ pub fn dependency_order(
     for rel in selected {
         let source = source_map
             .get(rel.as_str())
-            .ok_or_else(|| format!("{rel}: Quelle fehlt"))?;
+            .ok_or_else(|| format!("{rel}: source missing"))?;
         let mut deps = Vec::new();
         for spec in source_relative_imports(source, rel) {
             let Some(resolved) = resolve_relative_import(rel, &spec, all_files) else {
                 return Err(format!(
-                    "Fehlender Import: {rel} importiert {spec} (Datei nicht gefunden)"
+                    "Missing import: {rel} imports {spec} (file not found)"
                 ));
             };
             if selected_set.contains(resolved.as_str()) {
@@ -213,10 +213,10 @@ pub fn dependency_order(
     topological_order(selected, &edges)
 }
 
-/// Übersetzt ein ganzes Projekt (alle Komponenten in `files`) in ein Ziel.
+/// Translates a whole project (all components in `files`) into one target.
 ///
-/// Die Ausgabepfade spiegeln die Quellpfade mit Zielendung. Die Reihenfolge
-/// folgt dem Abhängigkeitsgraphen (Abhängigkeiten zuerst).
+/// The output paths mirror the source paths with the target extension. The order
+/// follows the dependency graph (dependencies first).
 pub fn compile_project(
     files: &[(String, String)],
     entry: &str,
@@ -234,11 +234,11 @@ pub fn compile_project(
     components.dedup();
     if components.is_empty() {
         return Err(
-            "keine Komponenten gefunden: die Dateiliste enthält keine .lite.tsx-Datei".to_string(),
+            "no components found: the file list contains no .lite.tsx file".to_string(),
         );
     }
     if entry.is_empty() || !all_files.contains(entry) {
-        return Err(format!("Einstiegskomponente nicht gefunden: {entry}"));
+        return Err(format!("entry component not found: {entry}"));
     }
 
     let order = dependency_order(files, &all_files, &components)?;
@@ -250,7 +250,7 @@ pub fn compile_project(
     for rel in &order {
         let source = source_map
             .get(rel.as_str())
-            .ok_or_else(|| format!("{rel}: Quelle fehlt"))?;
+            .ok_or_else(|| format!("{rel}: source missing"))?;
         let component = crate::build(source).map_err(|e| format!("{rel}: {e}"))?;
         let code = crate::codegen::generate(
             target,

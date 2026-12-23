@@ -1,7 +1,7 @@
-// mitosis-rs — Mitosis-Komponenten nach Zielsprachen übersetzen.
+// mitosis-rs — compile Mitosis components to target languages.
 //
-// Dünnes CLI-Binary für eine Datei bzw. stdin. Die Compiler-Kette liegt in
-// `mitosis-rs-core`; der Projekt-Build ist ein eigenes Binary
+// Thin CLI binary for one file or stdin. The compiler chain lives in
+// `mitosis-rs-core`; the project build is a separate binary
 // (`mitosis-rs-build` in crates/build).
 mod cli;
 

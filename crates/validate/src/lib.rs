@@ -1,7 +1,7 @@
-//! Gültigkeitsprüfung für die Ausgabe aller Ziele.
+//! Validity check for the output of all targets.
 //!
-//! Die Prüfung ist absichtlich unabhängig von den Textvergleichen der Goldens:
-//! Zielcode muss sich mit dem jeweiligen Parser wieder einlesen lassen.
+//! The check is deliberately independent of the golden text comparisons:
+//! target code must be parseable again by the respective parser.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -11,15 +11,15 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-/// Ziele, deren Ausgabe JavaScript/JSX/TypeScript ist und mit oxc geparst wird.
+/// Targets whose output is JavaScript/JSX/TypeScript and is parsed with oxc.
 pub const JS_TARGETS: &[&str] = &[
     "react", "solid", "angular", "qwik", "stencil", "lit", "preact", "rsc", "webcomponent",
     "customElement", "taro", "reactNative",
 ];
 
-/// Alle Ziele, die das Gültigkeits-Gate kennt.
-// Marko ist keine JavaScript-Syntax (eigene class {}/style {}-Blöcke) und wird
-// deshalb nicht mit oxc geprüft — ohne Marko-Compiler gibt es dafür keine Prüfung.
+/// All targets known to the validity gate.
+// Marko is not JavaScript syntax (custom class {}/style {} blocks) and is
+// therefore not checked with oxc — without a Marko compiler there is no check for it.
 pub const NICHT_JS_GEPRUEFT: &[&str] = &["marko", "alpine", "liquid", "swift", "mitosis", "template"];
 
 pub const TARGETS: &[&str] = &[
@@ -27,7 +27,7 @@ pub const TARGETS: &[&str] = &[
     "preact", "rsc", "webcomponent", "customElement", "marko", "taro", "reactNative",
 ];
 
-/// Parst JavaScript/TypeScript/JSX mit oxc und liefert jeden Fehler-Diagnose-Text.
+/// Parses JavaScript/TypeScript/JSX with oxc and returns every error diagnostic text.
 pub fn validate_js(source: &str) -> Result<(), Vec<String>> {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, SourceType::tsx()).parse();
@@ -39,7 +39,7 @@ pub fn validate_js(source: &str) -> Result<(), Vec<String>> {
     if errors.is_empty() && !ret.fatal_error {
         Ok(())
     } else if errors.is_empty() {
-        Err(vec!["fataler Parserfehler ohne Diagnose".to_string()])
+        Err(vec!["fatal parser error without diagnostic".to_string()])
     } else {
         Err(errors)
     }
@@ -49,11 +49,11 @@ fn js_like(target: &str) -> bool {
     JS_TARGETS.contains(&target)
 }
 
-/// Prüft Svelte- bzw. Vue-Quelltext mit dem jeweiligen Original-Compiler.
+/// Checks Svelte or Vue source with the respective original compiler.
 ///
-/// Das Node-Skript `scripts/parse-check.mjs` wird mit `NODE_PATH` auf die
-/// vorhandenen Pakete gestellt. Fehlt ein Paket, ist das ein Fehler und wird
-/// nicht stillschweigend übersprungen.
+/// The Node script `scripts/parse-check.mjs` is run with `NODE_PATH` pointing
+/// at the available packages. A missing package is an error and is not
+/// silently skipped.
 pub fn validate_with_node(target: &str, source: &str, filename: &str) -> Result<(), Vec<String>> {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -61,7 +61,7 @@ pub fn validate_with_node(target: &str, source: &str, filename: &str) -> Result<
         .join("scripts")
         .join("parse-check.mjs");
     if !script.is_file() {
-        return Err(vec![format!("Prüfskript fehlt: {}", script.display())]);
+        return Err(vec![format!("check script missing: {}", script.display())]);
     }
 
     let node_path = {
@@ -83,18 +83,18 @@ pub fn validate_with_node(target: &str, source: &str, filename: &str) -> Result<
         .spawn()
     {
         Ok(child) => child,
-        Err(err) => return Err(vec![format!("node konnte nicht gestartet werden: {err}")]),
+        Err(err) => return Err(vec![format!("node could not be started: {err}")]),
     };
 
     if let Some(mut stdin) = child.stdin.take()
         && let Err(err) = stdin.write_all(source.as_bytes())
     {
-        return Err(vec![format!("node-Eingabe fehlgeschlagen: {err}")]);
+        return Err(vec![format!("node input failed: {err}")]);
     }
 
     let output = match child.wait_with_output() {
         Ok(output) => output,
-        Err(err) => return Err(vec![format!("node-Prüfung fehlgeschlagen: {err}")]),
+        Err(err) => return Err(vec![format!("node check failed: {err}")]),
     };
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -113,7 +113,7 @@ pub fn validate_with_node(target: &str, source: &str, filename: &str) -> Result<
         let text = stderr.trim();
         if text.is_empty() {
             messages.push(format!(
-                "{target}-Parser meldete Fehler ohne Meldung (Exit {:?})",
+                "{target} parser reported an error without a message (exit {:?})",
                 output.status.code()
             ));
         } else {
@@ -148,9 +148,9 @@ fn is_void_element(name: &str) -> bool {
     )
 }
 
-/// Prüft die HTML-Struktur: Tag-Klammern balanciert, schließende Tags passend,
-/// keine nackten `<template>`-Reste (die `data-bind`/`data-el`-Marker des
-/// HTML-Generators sind erlaubt) und keine rohen JSX-Kontrolltags.
+/// Checks HTML structure: balanced tag brackets, matching closing tags,
+/// no bare `<template>` leftovers (the `data-bind`/`data-el` markers of the
+/// HTML generator are allowed) and no raw JSX control tags.
 pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -176,33 +176,33 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
             continue;
         }
 
-        // Kommentar
+        // Comment
         if source[i..].starts_with("<!--") {
             if let Some(end) = source[i + 4..].find("-->") {
                 let next = i + 4 + end + 3;
                 advance_to(i, next, &mut line);
                 i = next;
             } else {
-                errors.push(format!("Zeile {line}: nicht geschlossener HTML-Kommentar"));
+                errors.push(format!("line {line}: unclosed HTML comment"));
                 break;
             }
             continue;
         }
 
-        // Doctype / Deklaration / Processing Instruction
+        // Doctype / declaration / processing instruction
         if source[i..].starts_with("<!") || source[i..].starts_with("<?") {
             if let Some(end) = source[i..].find('>') {
                 let next = i + end + 1;
                 advance_to(i, next, &mut line);
                 i = next;
             } else {
-                errors.push(format!("Zeile {line}: nicht geschlossene Deklaration"));
+                errors.push(format!("line {line}: unclosed declaration"));
                 break;
             }
             continue;
         }
 
-        // Schließendes Tag
+        // Closing tag
         if source[i..].starts_with("</") {
             let tag_line = line;
             let start = i + 2;
@@ -212,35 +212,35 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
             }
             let name = source[start..j].to_ascii_lowercase();
             let Some(end) = source[j..].find('>') else {
-                errors.push(format!("Zeile {tag_line}: schließendes Tag </{name}> nicht beendet"));
+                errors.push(format!("line {tag_line}: closing tag </{name}> not terminated"));
                 break;
             };
             let next = j + end + 1;
             advance_to(i, next, &mut line);
             i = next;
             if name.is_empty() {
-                errors.push(format!("Zeile {tag_line}: leeres schließendes Tag"));
+                errors.push(format!("line {tag_line}: empty closing tag"));
                 continue;
             }
             match stack.pop() {
                 Some((open, _open_line)) if open == name => {}
                 Some((open, open_line)) => {
                     errors.push(format!(
-                        "Zeile {tag_line}: </{name}> passt nicht zu <{open}> aus Zeile {open_line}"
+                        "line {tag_line}: </{name}> does not match <{open}> from line {open_line}"
                     ));
                 }
                 None => errors.push(format!(
-                    "Zeile {tag_line}: schließendes Tag </{name}> ohne geöffnetes Tag"
+                    "line {tag_line}: closing tag </{name}> without an opening tag"
                 )),
             }
             continue;
         }
 
-        // Öffnendes Tag
+        // Opening tag
         let tag_line = line;
         let start = i + 1;
         if start >= len || !bytes[start].is_ascii_alphabetic() {
-            errors.push(format!("Zeile {tag_line}: ungültige Tag-Klammer"));
+            errors.push(format!("line {tag_line}: invalid tag bracket"));
             i += 1;
             continue;
         }
@@ -253,7 +253,7 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
         let name_raw = &source[start..j];
         let name = name_raw.to_ascii_lowercase();
 
-        // Attribute bis zum schließenden '>' durchlaufen, Quoting beachten.
+        // Walk attributes up to the closing '>', respecting quoting.
         let mut quote: Option<u8> = None;
         let mut end = None;
         let mut k = j;
@@ -273,7 +273,7 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
         }
         let Some(gt) = end else {
             errors.push(format!(
-                "Zeile {tag_line}: öffnende Tag-Klammer <{name_raw}> nicht geschlossen"
+                "line {tag_line}: opening tag bracket <{name_raw}> not closed"
             ));
             break;
         };
@@ -287,18 +287,18 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
 
         if matches!(name.as_str(), "show" | "for" | "fragment") {
             errors.push(format!(
-                "Zeile {tag_line}: roher JSX-Rest <{name_raw}> in HTML-Ausgabe"
+                "line {tag_line}: raw JSX leftover <{name_raw}> in HTML output"
             ));
         }
 
         if name == "template" && attrs_clean.is_empty() {
             errors.push(format!(
-                "Zeile {tag_line}: nackter <template>-Rest in HTML-Ausgabe"
+                "line {tag_line}: bare <template> leftover in HTML output"
             ));
         }
 
         if name == "script" || name == "style" || name == "textarea" || name == "title" {
-            // Raw-Text-Inhalt bis zum passenden schließenden Tag überspringen.
+            // Skip raw-text content up to the matching closing tag.
             let lower_rest = source[i..].to_ascii_lowercase();
             let needle = format!("</{name}");
             if let Some(rel) = lower_rest.find(&needle) {
@@ -307,7 +307,7 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
                     Some(off) => close_start + off + 1,
                     None => {
                         errors.push(format!(
-                            "Zeile {tag_line}: schließendes Tag </{name}> nicht beendet"
+                            "line {tag_line}: closing tag </{name}> not terminated"
                         ));
                         break;
                     }
@@ -316,7 +316,7 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
                 i = close_end;
             } else {
                 errors.push(format!(
-                    "Zeile {tag_line}: <{name_raw}> ohne schließendes Tag"
+                    "line {tag_line}: <{name_raw}> without closing tag"
                 ));
                 break;
             }
@@ -331,7 +331,7 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
 
     for (name, line_no) in stack.into_iter().rev() {
         errors.push(format!(
-            "Zeile {line_no}: geöffnetes Tag <{name}> wurde nicht geschlossen"
+            "line {line_no}: opening tag <{name}> was not closed"
         ));
     }
 
@@ -342,7 +342,7 @@ pub fn validate_html(source: &str) -> Result<(), Vec<String>> {
     }
 }
 
-/// Prüft Zielcode unabhängig vom Zielnamen.
+/// Checks target code independently of the target name.
 pub fn validate_output(target: &str, source: &str, filename: &str) -> Result<(), Vec<String>> {
     if js_like(target) {
         validate_js(source)
@@ -351,14 +351,14 @@ pub fn validate_output(target: &str, source: &str, filename: &str) -> Result<(),
     } else if target == "html" {
         validate_html(source)
     } else if NICHT_JS_GEPRUEFT.contains(&target) {
-        // Diese Ziele haben ihre eigene Syntax (Marko, Alpine, Liquid, Swift, Mitosis selbst)
-        // oder sind gar kein Code (template). Ohne den jeweiligen Compiler gibt es hier nichts
-        // zu prüfen — das ist ein Überspringen, kein Fehler.
+        // These targets have their own syntax (Marko, Alpine, Liquid, Swift, Mitosis itself)
+        // or are not code at all (template). Without the respective compiler there is nothing
+        // to check here — that is a skip, not an error.
         Err(vec![UEBERSPRUNGEN.to_string()])
     } else {
-        Err(vec![format!("keine Gültigkeitsprüfung für Ziel {target}")])
+        Err(vec![format!("no validity check for target {target}")])
     }
 }
 
-/// Marker, den der Aufrufer als "übersprungen" wertet statt als Fehler.
+/// Marker that the caller treats as "skipped" instead of an error.
 pub const UEBERSPRUNGEN: &str = "__uebersprungen__";

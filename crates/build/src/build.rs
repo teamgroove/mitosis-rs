@@ -1,12 +1,12 @@
-//! Projekt-Build: mehrere Komponenten, mehrere Ziele, ein Aufruf.
+//! Project build: multiple components, multiple targets, one call.
 //!
-//! Das Layout ist am Original gemessen:
-//!   <dest>/<ziel>/<relativer-quellpfad-mit-zielendung>
-//! z. B. `dist/react/src/nested/gamma.jsx` für `src/nested/gamma.lite.tsx`.
+//! The layout is measured against the original:
+//!   <dest>/<target>/<relative-source-path-with-target-extension>
+//! e.g. `dist/react/src/nested/gamma.jsx` for `src/nested/gamma.lite.tsx`.
 //!
-//! Bekannte Grenze: Das Original transpiliert zusätzlich Nicht-Mitosis-JS/TS-
-//! Dateien mit esbuild. Wir haben keinen JS-Bundler und überspringen solche
-//! Dateien; sie werden am Ende als Warnung aufgelistet.
+//! Known limitation: the original also transpiles non-Mitosis JS/TS files
+//! with esbuild. We have no JS bundler and skip such files; they are listed
+//! as a warning at the end.
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -62,21 +62,21 @@ struct BuildArgs {
 }
 
 fn build_usage() -> &'static str {
-    "mitosis-rs-build — Projekt-Build für Mitosis-Komponenten\n\
+    "mitosis-rs-build — project build for Mitosis components\n\
      \n\
      Usage:\n\
      \x20 mitosis-rs-build [OPTIONS]\n\
      \n\
      \n\
-     Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis\n\
+     Unofficial fork and port of Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis\n\
      \n\
      Options:\n\
-     \x20 -c, --config <datei>     Konfigurationsdatei (Default: mitosis.config.json)\n\
-     \x20     --out-dir <dir>       Ausgabeverzeichnis (überschreibt dest)\n\
-     \x20     --targets <a,b>       Ziele (überschreibt targets)\n\
-     \x20     --exclude-targets <a,b>  Ziele ausschließen\n\
-     \x20     --dry-run             nur ausgeben, was geschrieben würde\n\
-     \x20 -h, --help              Hilfe anzeigen\n"
+     \x20 -c, --config <file>     config file (default: mitosis.config.json)\n\
+     \x20     --out-dir <dir>       output directory (overrides dest)\n\
+     \x20     --targets <a,b>       targets (overrides targets)\n\
+     \x20     --exclude-targets <a,b>  exclude targets\n\
+     \x20     --dry-run             only print what would be written\n\
+     \x20 -h, --help              show help\n"
 }
 
 fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
@@ -99,14 +99,14 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
                 i += 1;
                 match args.get(i) {
                     Some(value) if !value.is_empty() => parsed.config = Some(value.clone()),
-                    _ => return Err(format!("fehlender Wert für {arg}")),
+                    _ => return Err(format!("missing value for {arg}")),
                 }
             }
             "--out-dir" => {
                 i += 1;
                 match args.get(i) {
                     Some(value) if !value.is_empty() => parsed.out_dir = Some(value.clone()),
-                    _ => return Err("fehlender Wert für --out-dir".to_string()),
+                    _ => return Err("missing value for --out-dir".to_string()),
                 }
             }
             "--targets" => {
@@ -115,7 +115,7 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
                     Some(value) if !value.is_empty() => {
                         parsed.targets = Some(split_list(value));
                     }
-                    _ => return Err("fehlender Wert für --targets".to_string()),
+                    _ => return Err("missing value for --targets".to_string()),
                 }
             }
             "--exclude-targets" => {
@@ -124,41 +124,41 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
                     Some(value) if !value.is_empty() => {
                         parsed.exclude_targets = split_list(value);
                     }
-                    _ => return Err("fehlender Wert für --exclude-targets".to_string()),
+                    _ => return Err("missing value for --exclude-targets".to_string()),
                 }
             }
             value if value.starts_with("--config=") => {
                 let value = &value["--config=".len()..];
                 if value.is_empty() {
-                    return Err("fehlender Wert für --config".to_string());
+                    return Err("missing value for --config".to_string());
                 }
                 parsed.config = Some(value.to_string());
             }
             value if value.starts_with("--out-dir=") => {
                 let value = &value["--out-dir=".len()..];
                 if value.is_empty() {
-                    return Err("fehlender Wert für --out-dir".to_string());
+                    return Err("missing value for --out-dir".to_string());
                 }
                 parsed.out_dir = Some(value.to_string());
             }
             value if value.starts_with("--targets=") => {
                 let value = &value["--targets=".len()..];
                 if value.is_empty() {
-                    return Err("fehlender Wert für --targets".to_string());
+                    return Err("missing value for --targets".to_string());
                 }
                 parsed.targets = Some(split_list(value));
             }
             value if value.starts_with("--exclude-targets=") => {
                 let value = &value["--exclude-targets=".len()..];
                 if value.is_empty() {
-                    return Err("fehlender Wert für --exclude-targets".to_string());
+                    return Err("missing value for --exclude-targets".to_string());
                 }
                 parsed.exclude_targets = split_list(value);
             }
             value if value.starts_with('-') => {
-                return Err(format!("unbekannte Option: {value}"));
+                return Err(format!("unknown option: {value}"));
             }
-            value => return Err(format!("unerwartetes Argument: {value}")),
+            value => return Err(format!("unexpected argument: {value}")),
         }
         i += 1;
     }
@@ -192,21 +192,21 @@ fn resolve_config(explicit: Option<&str>) -> Result<PathBuf, String> {
                 .map(|stem| format!("{stem}.json"))
                 .unwrap_or_else(|| "mitosis.config.json".to_string());
             return Err(format!(
-                "{} ist eine JavaScript-Konfiguration; mitosis-rs führt kein JavaScript aus. Bitte die JSON-Variante {} mit denselben Feldern (files, targets, dest) anlegen.",
+                "{} is a JavaScript configuration; mitosis-rs does not execute JavaScript. Please create the JSON variant {} with the same fields (files, targets, dest).",
                 path.display(),
                 json_name
             ));
         }
         if !path.is_file() {
             return Err(format!(
-                "Konfigurationsdatei nicht gefunden: {}",
+                "config file not found: {}",
                 path.display()
             ));
         }
         return Ok(path);
     }
 
-    let cwd = std::env::current_dir().map_err(|e| format!("kann cwd nicht bestimmen: {e}"))?;
+    let cwd = std::env::current_dir().map_err(|e| format!("cannot determine cwd: {e}"))?;
     let json = cwd.join("mitosis.config.json");
     if json.is_file() {
         return Ok(json);
@@ -215,12 +215,12 @@ fn resolve_config(explicit: Option<&str>) -> Result<PathBuf, String> {
         let candidate = cwd.join(format!("mitosis.config.{ext}"));
         if candidate.is_file() {
             return Err(format!(
-                "mitosis.config.{ext} gefunden, aber mitosis-rs kann JavaScript-Konfigurationen nicht ausführen. Bitte die JSON-Variante mitosis.config.json mit denselben Feldern (files, targets, dest) anlegen."
+                "mitosis.config.{ext} found, but mitosis-rs cannot execute JavaScript configurations. Please create the JSON variant mitosis.config.json with the same fields (files, targets, dest)."
             ));
         }
     }
     Err(
-        "keine Konfiguration gefunden: mitosis.config.json fehlt (oder --config <datei> angeben)"
+        "no configuration found: mitosis.config.json is missing (or pass --config <file>)"
             .to_string(),
     )
 }
@@ -355,9 +355,9 @@ fn walk_files(
 fn execute(args: BuildArgs) -> Result<bool, String> {
     let config_path = resolve_config(args.config.as_deref())?;
     let config_text = fs::read_to_string(&config_path)
-        .map_err(|e| format!("kann {} nicht lesen: {e}", config_path.display()))?;
+        .map_err(|e| format!("cannot read {}: {e}", config_path.display()))?;
     let config: Config = serde_json::from_str(&config_text)
-        .map_err(|e| format!("{} ist kein gültiges JSON: {e}", config_path.display()))?;
+        .map_err(|e| format!("{} is not valid JSON: {e}", config_path.display()))?;
 
     let patterns: Vec<String> = {
         let patterns = config.files.into_vec();
@@ -381,32 +381,31 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         targets.retain(|target| !excluded.contains(target));
     }
     if targets.is_empty() {
-        return Err("keine Ziele konfiguriert (targets fehlt oder ist leer)".to_string());
+        return Err("no targets configured (targets missing or empty)".to_string());
     }
     for target in &targets {
         mitosis_rs_core::project::validate_target(target)?;
     }
 
-    // Projektwurzel ist das Verzeichnis der Konfigurationsdatei, nicht das
-    // Arbeitsverzeichnis: `mitosis-rs-build --config pfad/zu/config.json` muss
-    // dieselben Dateien finden und `dest` relativ dazu auflösen — egal, aus
-    // welchem cwd der Aufruf kommt.
+    // Project root is the config file's directory, not the working directory:
+    // `mitosis-rs-build --config path/to/config.json` must find the same files
+    // and resolve `dest` relative to it — regardless of the invocation's cwd.
     let root = config_path
         .parent()
         .map(Path::to_path_buf)
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     let root = fs::canonicalize(&root).unwrap_or(root);
-    let cwd = std::env::current_dir().map_err(|e| format!("kann cwd nicht bestimmen: {e}"))?;
+    let cwd = std::env::current_dir().map_err(|e| format!("cannot determine cwd: {e}"))?;
     let out_root = if let Some(out_dir) = args.out_dir {
         if out_dir.trim().is_empty() {
-            return Err("Ausgabeverzeichnis ist leer".to_string());
+            return Err("output directory is empty".to_string());
         }
         let path = PathBuf::from(out_dir);
         if path.is_absolute() { path } else { cwd.join(path) }
     } else {
         if config.dest.trim().is_empty() {
-            return Err("Ausgabeverzeichnis ist leer".to_string());
+            return Err("output directory is empty".to_string());
         }
         let path = PathBuf::from(&config.dest);
         if path.is_absolute() { path } else { root.join(path) }
@@ -430,11 +429,11 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
     }
     components.sort();
     components.dedup();
-    // Ein Glob, der nichts trifft, ist ein Fehler und kein Erfolg. Sonst sieht
-    // ein Aufruf aus dem falschen Verzeichnis wie ein grüner Build aus.
+    // A glob that matches nothing is an error, not a success. Otherwise a call
+    // from the wrong directory looks like a green build.
     if components.is_empty() {
         return Err(format!(
-            "keine Komponenten gefunden: die Muster {:?} treffen unter {} auf keine Datei",
+            "no components found: patterns {:?} match no files under {}",
             patterns,
             root.display()
         ));
@@ -455,7 +454,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
     for rel in &selected {
         let source_path = root.join(rel);
         let source = fs::read_to_string(&source_path)
-            .map_err(|e| format!("{rel}: kann nicht lesen: {e}"))?;
+            .map_err(|e| format!("{rel}: cannot read: {e}"))?;
         sources.push((rel.clone(), source));
     }
     let order =
@@ -467,7 +466,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
             .iter()
             .find(|(path, _)| path == rel)
             .map(|(_, source)| source.as_str())
-            .ok_or_else(|| format!("{rel}: Quelle fehlt"))?;
+            .ok_or_else(|| format!("{rel}: source missing"))?;
         if component_set.contains(rel) {
             let component = match mitosis_rs_core::build(source) {
                 Ok(component) => component,
@@ -494,10 +493,10 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                 let output_rel =
                     mitosis_rs_core::project::replace_component_extension(rel, target, typescript);
                 let output_path = out_root.join(target).join(&output_rel);
-                // Byte-gleich zu `mitosis-rs -t <ziel> <datei>`: die CLI hängt beim
-                // Schreiben nach stdout genau ein Newline an.
-                // Byte-gleich zum Einzelaufruf in der jeweiligen Betriebsart:
-                // aufgeräumt = genau ein abschließendes Newline, kompatibel = das zusätzliche des Originals.
+                // Byte-equal to `mitosis-rs -t <target> <file>`: the CLI appends
+                // exactly one newline when writing to stdout.
+                // Byte-equal to the single invocation in the respective mode:
+                // cleaned up = exactly one trailing newline, compatible = the original's extra one.
                 let content = if std::env::var_os("MITOSIS_COMPAT").is_some() {
                     format!("{code}\n")
                 } else {
@@ -512,7 +511,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                     && let Err(e) = fs::create_dir_all(parent)
                 {
                     failures.push(format!(
-                        "{}: kann Verzeichnis nicht anlegen: {e}",
+                        "{}: cannot create directory: {e}",
                         output_path.display()
                     ));
                     continue;
@@ -522,8 +521,8 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                 }
             }
         } else {
-            // Nicht-Mitosis-JS/TS: durch dieselbe oxc-Kette wie der Parser (transpile.rs),
-            // pro Ziel eine Datei — wie das Original, das sie an esbuild gibt.
+            // Non-Mitosis JS/TS: through the same oxc chain as the parser (transpile.rs),
+            // one file per target — like the original, which hands them to esbuild.
             for target in &targets {
                 let code = match crate::transpile::transpile(source, rel, target) {
                     Ok(code) => code,
@@ -541,7 +540,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                     && let Err(e) = fs::create_dir_all(parent)
                 {
                     failures.push(format!(
-                        "{}: kann Verzeichnis nicht anlegen: {e}",
+                        "{}: cannot create directory: {e}",
                         output_path.display()
                     ));
                     continue;
@@ -555,7 +554,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
 
     if !failures.is_empty() {
         eprintln!(
-            "Build fehlgeschlagen: {} Datei(en) nicht übersetzt:",
+            "Build failed: {} file(s) not translated:",
             failures.len()
         );
         for failure in &failures {
@@ -567,7 +566,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
     Ok(true)
 }
 
-/// `.ts`/`.tsx`/`.jsx` werden zu `.js`; die Endung bestimmt die Ausgabedatei.
+/// `.ts`/`.tsx`/`.jsx` become `.js`; the extension determines the output file.
 fn to_js_extension(rel: &str) -> String {
     let path = Path::new(rel);
     match path.extension().and_then(|e| e.to_str()) {

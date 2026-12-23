@@ -1,4 +1,4 @@
-//! IR → Solid. Referenz: testdata/golden/<name>.solid.txt
+//! IR → Solid. Reference: testdata/golden/<name>.solid.txt
 use serde_json::{Map, Value};
 
 fn node_name(node: &Value) -> &str {
@@ -63,8 +63,8 @@ fn normalize_quotes(code: &str) -> String {
     out
 }
 
-/// Wie `normalize_quotes`, aber backtick- und string-sicher: Template-Strings und
-/// verschachtelte Anführungszeichen bleiben inhaltlich unangetastet.
+/// Like `normalize_quotes`, but backtick- and string-safe: template strings and
+/// nested quotes remain untouched in content.
 fn normalize_style_quotes(code: &str) -> String {
     let chars: Vec<char> = code.chars().collect();
     let len = chars.len();
@@ -889,9 +889,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     out.push_str("}\n\nexport default ");
     out.push_str(name);
     out.push_str(";\n");
-    // Auf einer Seite, deren tsconfig Qwik als jsxImportSource setzt (für @qwikdev/astro),
-    // braucht diese Ausgabe ihr eigenes Gegenstück — sonst kompiliert der Bundler ihr JSX
-    // mit Qwiks Runtime. Nur im Standardmodus, damit --compat byte-gleich bleibt.
+    // On a page whose tsconfig sets Qwik as jsxImportSource (for @qwikdev/astro),
+    // this output needs its own counterpart — otherwise the bundler compiles its JSX
+    // with Qwik's runtime. Only in standard mode so --compat stays byte-identical.
     if options.modern {
         out = format!("/** @jsxImportSource solid-js */\n{out}");
     }

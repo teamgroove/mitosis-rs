@@ -1,8 +1,8 @@
-//! HTTP-Dienst auf Wasmer Edge über WCGI.
+//! HTTP service on Wasmer Edge via WCGI.
 //!
-//! Die gesamte Logik liegt in [`api::route`] und ist damit auch nativ testbar.
-//! `main` ist nur die dünne WCGI-Hülle: Request entpacken, Route aufrufen,
-//! JSON-Antwort schreiben.
+//! All logic lives in [`api::route`] and is therefore also testable natively.
+//! `main` is only the thin WCGI shell: unpack the request, call the route,
+//! write the JSON response.
 
 mod api;
 

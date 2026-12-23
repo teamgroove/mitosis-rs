@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Ein einzelner Fall, gegenübergestellt: Original vs. unser Port.
+"""A single case side by side: original vs. our port.
 
     python3 scripts/case.py angular counter
-    python3 scripts/case.py angular counter --ir      # zusätzlich das IR
-    python3 scripts/case.py angular counter --full    # ohne Zeilenbegrenzung
+    python3 scripts/case.py angular counter --ir      # also the IR
+    python3 scripts/case.py angular counter --full    # no line limit
 
-Warum es das gibt: `challenges.py` meldet nur "ABWEICHUNG". Wer dann die Ursache sucht,
-liest Original und Ausgabe vollständig und vergleicht im Kopf — genau dabei geht der Kontext
-verloren. Dieses Werkzeug zeigt den Unterschied, nicht die beiden Ganzen.
+Why this exists: `challenges.py` only reports "MISMATCH". Whoever then looks for the cause
+reads the original and the output in full and compares mentally — and that is exactly where
+context is lost. This tool shows the difference, not both whole outputs.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def find(name: str) -> Path:
         for cand in (d / f"{name}.lite.tsx", d / name):
             if cand.is_file():
                 return cand
-    sys.exit(f"Komponente nicht gefunden: {name} (gesucht in {', '.join(str(d) for d in DIRS)})")
+    sys.exit(f"component not found: {name} (searched in {', '.join(str(d) for d in DIRS)})")
 
 
 def run(cmd: list[str]) -> tuple[int, str]:
@@ -41,37 +41,37 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("target")
     ap.add_argument("component")
-    ap.add_argument("--ir", action="store_true", help="IR der Komponente mit ausgeben")
-    ap.add_argument("--full", action="store_true", help="Diff ohne Zeilenbegrenzung")
-    ap.add_argument("--modern", action="store_true", help="unseren Standardmodus statt --compat prüfen")
+    ap.add_argument("--ir", action="store_true", help="also print the component IR")
+    ap.add_argument("--full", action="store_true", help="diff without line limit")
+    ap.add_argument("--modern", action="store_true", help="check our standard mode instead of --compat")
     args = ap.parse_args()
 
     comp = find(args.component)
 
     code_o, out_o = run([str(ORIGINAL), "compile", "-t", args.target, str(comp)])
     if code_o != 0:
-        print(f"Original scheitert für {args.target}:\n{out_o[:1500]}")
+        print(f"original fails for {args.target}:\n{out_o[:1500]}")
         return 2
 
     mode = [] if args.modern else ["--compat"]
     code_m, out_m = run([str(BIN), *mode, "-t", args.target, str(comp)])
     if code_m != 0:
-        print(f"Unser Port scheitert:\n{out_m[:800]}")
-        # Trotzdem das Original zeigen — das ist der Zielzustand.
-        print(f"\n=== erwartet (Original, {len(out_o.splitlines())} Zeilen) ===")
+        print(f"our port fails:\n{out_m[:800]}")
+        # Still show the original — that is the desired state.
+        print(f"\n=== expected (original, {len(out_o.splitlines())} lines) ===")
         print(out_o[:4000])
         return 1
 
     if out_o == out_m and not args.modern:
-        print(f"identisch ({len(out_o.splitlines())} Zeilen) — nichts zu tun")
+        print(f"identical ({len(out_o.splitlines())} lines) — nothing to do")
         return 0
 
     diff = list(
         difflib.unified_diff(
             out_o.splitlines(),
             out_m.splitlines(),
-            fromfile="erwartet (Original)",
-            tofile=f"unser Port{' (modern)' if args.modern else ' (--compat)'}",
+            fromfile="expected (original)",
+            tofile=f"our port{' (modern)' if args.modern else ' (--compat)'}",
             lineterm="",
             n=3,
         )
@@ -80,12 +80,12 @@ def main() -> int:
         diff = diff[:120]
     print("\n".join(diff))
     if not args.full and len(diff) >= 120:
-        print("… (gekürzt; --full zeigt alles)")
+        print("… (truncated; --full shows everything)")
 
     if args.ir:
         code_i, out_i = run([str(BIN), "--emit-ir", str(comp)])
         if code_i == 0:
-            print("\n=== IR (gekürzt auf 60 Zeilen) ===")
+            print("\n=== IR (truncated to 60 lines) ===")
             print("\n".join(out_i.splitlines()[:60]))
 
     return 0 if not diff else 1

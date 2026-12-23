@@ -34,7 +34,7 @@ module.exports = function run(tool) {
   const key = platformKey();
   if (!key) {
     console.error(
-      `mitosis-rs: keine passende Plattform-Binary für ${process.platform}/${process.arch}`,
+      `mitosis-rs: no matching platform binary for ${process.platform}/${process.arch}`,
     );
     process.exit(1);
   }
@@ -45,8 +45,8 @@ module.exports = function run(tool) {
     packageJsonPath = require.resolve(`${packageName}/package.json`);
   } catch {
     console.error(
-      `mitosis-rs: Optional-Dependency ${packageName} ist nicht installiert. ` +
-        'Bitte das npm-Paket ohne --omit=optional installieren.',
+      `mitosis-rs: optional dependency ${packageName} is not installed. ` +
+        'Please install the npm package without --omit=optional.',
     );
     process.exit(1);
   }
@@ -54,7 +54,7 @@ module.exports = function run(tool) {
   const executable = process.platform === 'win32' ? `${tool}.exe` : tool;
   const binary = path.join(path.dirname(packageJsonPath), 'bin', executable);
   if (!fs.existsSync(binary)) {
-    console.error(`mitosis-rs: Binary fehlt: ${binary}`);
+    console.error(`mitosis-rs: binary missing: ${binary}`);
     process.exit(1);
   }
   if (process.platform !== 'win32') {
@@ -67,7 +67,7 @@ module.exports = function run(tool) {
 
   const result = spawnSync(binary, process.argv.slice(2), { stdio: 'inherit' });
   if (result.error) {
-    console.error(`mitosis-rs: konnte ${binary} nicht starten: ${result.error.message}`);
+    console.error(`mitosis-rs: could not start ${binary}: ${result.error.message}`);
     process.exit(1);
   }
   if (result.signal) {

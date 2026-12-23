@@ -12,33 +12,33 @@ fn run_stdin(args: &[&str], input: &str) -> std::process::Output {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("binary starten");
+        .expect("start binary");
     child
         .stdin
         .take()
         .expect("stdin")
         .write_all(input.as_bytes())
-        .expect("stdin schreiben");
-    child.wait_with_output().expect("binary warten")
+        .expect("write stdin");
+    child.wait_with_output().expect("wait for binary")
 }
 
 #[test]
 fn list_lists_all_targets_and_exits_zero() {
-    let output = Command::new(bin()).arg("--list").output().expect("starten");
+    let output = Command::new(bin()).arg("--list").output().expect("start");
     assert!(output.status.success(), "status: {:?}", output.status);
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     for target in ["react", "svelte", "vue", "html", "solid"] {
         assert!(
             stdout.lines().any(|line| line.trim() == target),
-            "Ziel {target} fehlt in: {stdout}"
+            "target {target} missing from: {stdout}"
         );
     }
 }
 
 #[test]
 fn help_exits_zero_and_shows_usage() {
-    let output = Command::new(bin()).arg("--help").output().expect("starten");
+    let output = Command::new(bin()).arg("--help").output().expect("start");
     assert!(output.status.success(), "status: {:?}", output.status);
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -51,7 +51,7 @@ fn help_exits_zero_and_shows_usage() {
 #[test]
 fn missing_target_value_exits_2() {
     for flag in ["-t", "--to"] {
-        let output = Command::new(bin()).arg(flag).output().expect("starten");
+        let output = Command::new(bin()).arg(flag).output().expect("start");
         assert_eq!(
             output.status.code(),
             Some(2),
@@ -67,10 +67,10 @@ fn unknown_option_exits_2() {
     let output = Command::new(bin())
         .arg("--gibt-es-nicht")
         .output()
-        .expect("starten");
+        .expect("start");
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("unbekannte Option"));
+    assert!(stderr.contains("unknown option"));
 }
 
 #[test]
@@ -78,10 +78,10 @@ fn unknown_target_exits_2() {
     let output = Command::new(bin())
         .args(["-t", "gibtsnicht"])
         .output()
-        .expect("starten");
+        .expect("start");
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("unbekanntes Ziel"));
+    assert!(stderr.contains("unknown target"));
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn version_exits_zero() {
     let output = Command::new(bin())
         .arg("--version")
         .output()
-        .expect("starten");
+        .expect("start");
     assert!(output.status.success());
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -122,16 +122,16 @@ fn unreadable_file_exits_1() {
     let output = Command::new(bin())
         .arg("/tmp/definitiv-nicht-vorhanden-xyz.lite.tsx")
         .output()
-        .expect("starten");
+        .expect("start");
     assert_eq!(output.status.code(), Some(1));
 }
 
 #[test]
 fn compat_mode_keeps_original_exit_code() {
-    // Das Original beantwortet Aufruffehler mit 1; --compat bildet das nach.
+    // The original answers invocation errors with 1; --compat reproduces that.
     let output = Command::new(bin())
         .args(["--compat", "--gibt-es-nicht"])
         .output()
-        .expect("starten");
+        .expect("start");
     assert_eq!(output.status.code(), Some(1));
 }

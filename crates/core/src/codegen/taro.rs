@@ -1,7 +1,7 @@
 //! IR → Taro.
 //!
-//! Taro nutzt denselben Renderer wie React; zuvor werden Knoten auf die
-//! `@tarojs/components`-Tags abgebildet und `class`/`className` entfernt.
+//! Taro uses the same renderer as React; beforehand, nodes are mapped to
+//! `@tarojs/components` tags and `class`/`className` is removed.
 use serde_json::{Value, json};
 
 pub fn generate(

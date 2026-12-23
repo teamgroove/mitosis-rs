@@ -1,10 +1,10 @@
 //! IR → Lit.
 //!
-//! Kompatibilitätsmodus: bildet den Original-Generator
-//! (`packages/core/src/generators/lit/generate.ts`) nach, einschließlich
-//! seiner Eigenheiten (statische Klassen werden verworfen, unquotierte
-//! Attributausdrücke etc.). Im Modern-Modus entsteht sauberer, eigenständiger
-//! Lit-Code ohne diese Artefakte.
+//! Compatibility mode: reproduces the original generator
+//! (`packages/core/src/generators/lit/generate.ts`), including
+//! its quirks (static classes are dropped, unquoted
+//! attribute expressions, etc.). Modern mode produces cleaner, self-contained
+//! Lit code without these artifacts.
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -99,7 +99,7 @@ fn is_ident_start(c: char) -> bool {
 }
 
 fn dash_case(s: &str) -> String {
-    // Lodash kebabCase für die hier vorkommenden Komponenten-/Node-Namen.
+    // Lodash kebabCase for the component/node names occurring here.
     let mut out = String::new();
     let mut prev_alnum_lower = false;
     for c in s.chars() {
@@ -231,7 +231,7 @@ fn normalize_quotes_safe(code: &str) -> String {
     out
 }
 
-/// Ersetzt `state.x`/`props.x` durch `this.x` (wie `stripStateAndPropsRefs`).
+/// Replaces `state.x`/`props.x` with `this.x` (like `stripStateAndPropsRefs`).
 fn process_binding(code: &str) -> String {
     let chars: Vec<char> = code.chars().collect();
     let mut out = String::new();
@@ -334,7 +334,7 @@ fn has_top_level_assignment(code: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Kompatibilitätsmodus
+// Compatibility mode
 // ---------------------------------------------------------------------------
 
 fn collect_props(component: &Value) -> Vec<String> {
@@ -405,7 +405,7 @@ fn collect_props(component: &Value) -> Vec<String> {
     };
     let _ = scan_hook_value;
 
-    // 1. hooks in IR-Reihenfolge
+    // 1. hooks in IR order
     if let Some(hooks) = component.get("hooks").and_then(Value::as_object) {
         for (_key, value) in hooks {
             let entries: Vec<&Value> = if let Some(arr) = value.as_array() {
@@ -460,7 +460,7 @@ fn collect_props(component: &Value) -> Vec<String> {
             }
         }
     }
-    // 4. Knoten (prä-order)
+    // 4. nodes (pre-order)
     fn scan_node(node: &Value, push_code: &mut dyn FnMut(&str)) {
         if let Some(b) = bindings(node) {
             for (_key, val) in b {
@@ -753,7 +753,7 @@ fn raw_attr_for_binding(
     }
 }
 
-/// Unformatierte Original-HTML (für Längenentscheidungen und Vorschauen).
+/// Unformatted original HTML (for length decisions and previews).
 fn raw_preview(node: &Value) -> String {
     if let Some(text) = prop_string(node, "_text") {
         return text;
@@ -1088,7 +1088,7 @@ fn render_node_compat(
             attrs.push((format!("{key}=\"{val}\""), false));
         }
     }
-    // dynamische Klasse (kompatibel: nur die Bindung, ohne statische Klassen)
+    // dynamic class (compat: only the binding, without static classes)
     if let Some(b) = bindings(node) {
         let mut dynamic_classes = Vec::new();
         for key in ["class", "className"] {
@@ -1716,7 +1716,7 @@ fn collect_local_names(code: &str, scope: &[String], extra: &[String]) -> HashSe
             }
         } else if tok.text == "=>" {
             if k > 0 && tokens[sig[k - 1]].text == ")" {
-                // passende öffnende Klammer rückwärts suchen
+                // search backwards for the matching opening bracket
                 let mut depth = 0i32;
                 let mut open = None;
                 let mut p = k - 1;
@@ -3580,7 +3580,7 @@ fn render_modern_context_fields(info: &ModernInfo) -> Vec<String> {
         match &ctx.init {
             ContextInit::Missing => {
                 lines.push(format!(
-                    "  // IR-Lücke: kein passender context.set-Eintrag im IR; `{}` startet leer.",
+                    "  // IR gap: no matching context.set entry in the IR; `{}` starts empty.",
                     ctx.name
                 ));
                 lines.push(format!("  @state() {}: any = {{}};", ctx.name));
@@ -3745,19 +3745,19 @@ fn generate_modern(component: &Value, _path: &str) -> String {
     }
     if has_for_node(&comp) {
         out_lines.push(
-            "// IR-Lücke: Der For-Key wird im IR nicht abgebildet; Listen werden ohne Key-Attribut gerendert."
+            "// IR gap: the For key is not represented in the IR; lists are rendered without a key attribute."
                 .to_string(),
         );
     }
     if has_context {
         out_lines.push(
-            "// IR-Lücke: Lit-Kontext (Provide/Consume) ist im IR nicht abgebildet; Kontextwerte werden lokal als @state initialisiert."
+            "// IR gap: Lit context (Provide/Consume) is not represented in the IR; context values are initialized locally as @state."
                 .to_string(),
         );
     }
     if has_show_else_binding(&comp) {
         out_lines.push(
-            "// IR-Lücke: Show-else liegt im IR nur als unstrukturiertes Binding vor und wird nicht gerendert."
+            "// IR gap: Show-else only exists in the IR as an unstructured binding and is not rendered."
                 .to_string(),
         );
     }
@@ -3809,7 +3809,7 @@ fn generate_modern(component: &Value, _path: &str) -> String {
         let mut section = Vec::new();
         for name in &info.free_names {
             section.push(format!(
-                "  // IR-Lücke: freie Variable `{name}` wird im IR nicht als Prop/State geführt; lokaler @state-Platzhalter."
+                "  // IR gap: free variable `{name}` is not tracked as a prop/state in the IR; local @state placeholder."
             ));
             section.push(format!("  @state() {name}: any = undefined;"));
         }

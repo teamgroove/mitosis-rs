@@ -1,9 +1,9 @@
 //! IR → Preact.
 //!
-//! Preact teilt die React-Ausgabe bis auf wenige Punkte: eigener Header
-//! (`h`/`Fragment` aus `preact`), Hooks aus `preact/hooks` und `Fragment`
-//! statt der JSX-Kurzform `<>` an Stellen, an denen der Original-Generator
-//! `openFrag`/`closeFrag` verwendet.
+//! Preact shares the React output except for a few points: its own header
+//! (`h`/`Fragment` from `preact`), hooks from `preact/hooks`, and `Fragment`
+//! instead of the JSX shorthand `<>` in places where the original generator
+//! uses `openFrag`/`closeFrag`.
 use serde_json::Value;
 
 pub fn generate(
@@ -55,8 +55,8 @@ fn convert_to_preact(source: &str, _modern: bool) -> String {
     format!("{header}\n{body}\n")
 }
 
-/// Wandelt die JSX-Fragment-Kurzform in `<Fragment>` um — mit Ausnahme der
-/// `Slot`-Ausgabe des React-Generators, die auch im Original als `<>` bleibt.
+/// Converts the JSX fragment shorthand into `<Fragment>` — except for the
+/// `Slot` output of the React generator, which also stays `<>` in the original.
 fn replace_fragments(code: &str) -> String {
     let mut out_lines = Vec::new();
     for line in code.lines() {
@@ -72,8 +72,8 @@ fn replace_fragments(code: &str) -> String {
     out_lines.join("\n")
 }
 
-/// Prettier bricht einzeilige Elemente um, sobald sie 80 Spalten überschreiten.
-/// Durch `<Fragment>` statt `<>` kann das nach der Umwandlung passieren.
+/// Prettier wraps single-line elements once they exceed 80 columns.
+/// `<Fragment>` instead of `<>` can cause that to happen after conversion.
 fn reflow_long_inline_line(line: &str) -> Vec<String> {
     if line.chars().count() <= 80 {
         return vec![line.to_string()];

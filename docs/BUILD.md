@@ -1,42 +1,42 @@
-# Build & Paketierung
+# Build & Packaging
 
-## Crate-Struktur
+## Crate Structure
 
-Der Code liegt im Workspace mit drei Crates:
+The code lives in the workspace with three crates:
 
 ```text
 crates/
   core/    lib  mitosis-rs-core   parse.rs, ir.rs, builder/, codegen/
-  cli/     bin  mitosis-rs        Argumente, stdin/Datei, -t, --emit-ir
-  build/   bin  mitosis-rs-build  Glob, Config, Projekt-Ausgabe; build.rs + transpile.rs
+  cli/     bin  mitosis-rs        arguments, stdin/file, -t, --emit-ir
+  build/   bin  mitosis-rs-build  glob, config, project output; build.rs + transpile.rs
 ```
 
-`crates/core` enthält die byte-genaue Compiler-Kette ohne Prozess- und
-Datei-Logik; öffentliche API sind `build`, `codegen::generate`, die `ir`-Typen
-und `parse::outline`. Beide Binaries sind dünn und rufen den Kern auf.
+`crates/core` contains the byte-exact compiler chain without process and file
+logic; the public API is `build`, `codegen::generate`, the `ir` types, and
+`parse::outline`. Both binaries are thin and call the core.
 
-Der Projekt-Build liegt im eigenen Binary `mitosis-rs-build` (gleiche Optionen
-wie unten mit `mitosis-rs build` beschrieben; `mitosis-rs-build [OPTIONS]`).
-Die wasm-Schnittstelle hat entsprechend zwei Module/Commands: `mitosis` (cli,
-`target/wasm32-wasip1/release/mitosis-rs.wasm`) und `mitosis-build` (build,
+The project build lives in its own binary `mitosis-rs-build` (same options as
+described below with `mitosis-rs build`; `mitosis-rs-build [OPTIONS]`).
+The wasm interface accordingly has two modules/commands: `mitosis` (cli,
+`target/wasm32-wasip1/release/mitosis-rs.wasm`) and `mitosis-build` (build,
 `target/wasm32-wasip1/release/mitosis-rs-build.wasm`).
 
-## Projekt-Build
+## Project Build
 
-`mitosis-rs build` übersetzt ein ganzes Projekt mit mehreren Komponenten und
-Zielen in einem Aufruf:
+`mitosis-rs build` translates an entire project with multiple components and
+targets in one invocation:
 
 ```bash
-mitosis-rs build                              # Konfiguration aus dem Arbeitsverzeichnis
-mitosis-rs build --config x.json              # explizite Konfigurationsdatei
+mitosis-rs build                              # config from the working directory
+mitosis-rs build --config x.json              # explicit config file
 mitosis-rs build --out-dir dist --targets react,svelte
-mitosis-rs build --dry-run                    # nur ausgeben, was geschrieben würde
+mitosis-rs build --dry-run                    # only print what would be written
 ```
 
-### Konfiguration: `mitosis.config.json`
+### Configuration: `mitosis.config.json`
 
-Das Original liest `mitosis.config.js`. Ein Rust-Binary kann JavaScript nicht
-ausführen; deshalb gibt es die JSON-Variante mit denselben Feldern:
+The original reads `mitosis.config.js`. A Rust binary cannot execute JavaScript;
+therefore there is the JSON variant with the same fields:
 
 ```json
 {
@@ -51,75 +51,75 @@ ausführen; deshalb gibt es die JSON-Variante mit denselben Feldern:
 }
 ```
 
-| Feld | Bedeutung |
+| Field | Meaning |
 |---|---|
-| `files` | Glob relativ zum Arbeitsverzeichnis (String oder Liste); Default `**/*.lite.tsx` |
-| `targets` | Ziele, z. B. `["react", "svelte"]` (unterstützt: `react`, `svelte`, `vue`, `html`, `solid`) |
-| `dest` | Ausgabeverzeichnis; Default `dist`, per `--out-dir` überschreibbar |
-| `exclude` | optionale Ausschluss-Globs (String oder Liste) |
-| `options` | optional; `options.<ziel>.typescript: true` erzeugt bei `react`/`solid` `.tsx` statt `.jsx` |
+| `files` | Glob relative to the working directory (string or list); default `**/*.lite.tsx` |
+| `targets` | Targets, e.g. `["react", "svelte"]` (supported: `react`, `svelte`, `vue`, `html`, `solid`) |
+| `dest` | Output directory; default `dist`, overridable via `--out-dir` |
+| `exclude` | optional exclude globs (string or list) |
+| `options` | optional; `options.<target>.typescript: true` generates `.tsx` instead of `.jsx` for `react`/`solid` |
 
-Gibt es nur eine `mitosis.config.js` (oder `.ts`/`.mjs`/`.cjs`) und keine
-`.json`, bricht `build` mit einer Fehlermeldung ab und verweist auf
-`mitosis.config.json` — es werden keine Defaults geraten.
+If there is only a `mitosis.config.js` (or `.ts`/`.mjs`/`.cjs`) and no
+`.json`, `build` aborts with an error message and points to
+`mitosis.config.json` — no defaults are guessed.
 
-### Ausgabelayout
+### Output Layout
 
-Wie beim Original gemessen:
+As measured on the original:
 
 ```text
-<dest>/<ziel>/<relativer-quellpfad-mit-zielendung>
+<dest>/<target>/<relative-source-path-with-target-extension>
 ```
 
-Beispiel für `src/nested/badge.lite.tsx` mit Zielen `react` und `svelte`:
+Example for `src/nested/badge.lite.tsx` with targets `react` and `svelte`:
 
 ```text
 dist/react/src/nested/badge.jsx
 dist/svelte/src/nested/badge.svelte
 ```
 
-Unterordner bleiben erhalten. Endungen pro Ziel: `react`/`solid` → `.jsx`
-(mit `typescript: true` `.tsx`), `svelte` → `.svelte`, `vue` → `.vue`,
+Subdirectories are preserved. Extensions per target: `react`/`solid` → `.jsx`
+(with `typescript: true` `.tsx`), `svelte` → `.svelte`, `vue` → `.vue`,
 `html` → `.html`.
 
-`--targets` überschreibt die Ziele aus der Konfiguration,
-`--exclude-targets` entfernt Ziele. `--dry-run` schreibt nichts und gibt nur
-die geplanten Ausgabepfade aus. Exit-Code 0 nur, wenn alles übersetzt wurde;
-sonst 1 mit einer Liste der fehlgeschlagenen Dateien.
+`--targets` overrides the targets from the configuration,
+`--exclude-targets` removes targets. `--dry-run` writes nothing and only prints
+the planned output paths. Exit code 0 only if everything was translated;
+otherwise 1 with a list of failed files.
 
-### Bekannte Grenze
+### Known Limitation
 
-Das Original transpiliert zusätzlich Nicht-Mitosis-JS/TS-Dateien (`.js`, `.ts`
-usw.) mit esbuild. Das kann `mitosis-rs` nicht (kein JS-Bundler in Rust). Solche
-Dateien werden übersprungen und am Ende als Warnung aufgelistet.
+The original additionally transpiles non-Mitosis JS/TS files (`.js`, `.ts`,
+etc.) with esbuild. `mitosis-rs` cannot do that (no JS bundler in Rust). Such
+files are skipped and listed as a warning at the end.
 
-## Voraussetzungen
+## Prerequisites
 
-- Rust-Toolchain mit `cargo` und `rustup`
-- Target `wasm32-wasip1` (wird von `scripts/build-wasm.sh` bei Bedarf ergänzt)
-- [Wasmer](https://wasmer.io/) CLI, z. B. unter `~/.wasmer/bin/wasmer`
+- Rust toolchain with `cargo` and `rustup`
+- Target `wasm32-wasip1` (added as needed by `scripts/build-wasm.sh`)
+- [Wasmer](https://wasmer.io/) CLI, e.g. under `~/.wasmer/bin/wasmer`
 
-## wasm bauen
+## Building wasm
 
 ```bash
 scripts/build-wasm.sh
 ```
 
-Das Skript:
+The script:
 
-1. installiert `wasm32-wasip1` via `rustup target add`, falls es fehlt,
-2. baut `cargo build --release --target wasm32-wasip1`,
-3. gibt die Größe von `target/wasm32-wasip1/release/mitosis-rs.wasm` aus,
-4. bricht mit Exit-Code != 0 ab, wenn das Artefakt größer als
-   `SIZE_BUDGET_MB` (Default `3`) ist.
+1. installs `wasm32-wasip1` via `rustup target add` if missing,
+2. builds `cargo build --release --target wasm32-wasip1`,
+3. prints the size of `target/wasm32-wasip1/release/mitosis-rs.wasm`,
+4. aborts with exit code != 0 if the artifact is larger than
+   `SIZE_BUDGET_MB` (default `3`).
 
-Budget überschreiben:
+Override the budget:
 
 ```bash
 SIZE_BUDGET_MB=2.5 scripts/build-wasm.sh
 ```
 
-Manuell bauen:
+Build manually:
 
 ```bash
 rustup target add wasm32-wasip1
@@ -127,48 +127,48 @@ cargo build --release --target wasm32-wasip1
 ls -lh target/wasm32-wasip1/release/mitosis-rs.wasm
 ```
 
-## Smoke-Test
+## Smoke Test
 
 ```bash
 scripts/smoke.sh
 ```
 
-Baut das wasm, schreibt `testdata/smoke/button.lite.tsx` (Mitosis-Komponente
-mit `<button>` und `onClick`), führt den Compiler unter Wasmer aus und prüft
-Exit-Code 0 sowie nicht-leere Ausgabe. `wasmer` wird unter
-`~/.wasmer/bin/wasmer` gesucht (bzw. über `WASMER`).
+Builds the wasm, writes `testdata/smoke/button.lite.tsx` (a Mitosis component
+with `<button>` and `onClick`), runs the compiler under Wasmer, and checks
+exit code 0 as well as non-empty output. `wasmer` is looked up under
+`~/.wasmer/bin/wasmer` (or via `WASMER`).
 
-## Paket bauen
+## Building the Package
 
 ```bash
 ~/.wasmer/bin/wasmer package build
 ```
 
-Das Manifest `wasmer.toml` definiert das private Paket `teamgroove/mitosis-rs`
-(Version `0.0.1`, MIT) mit dem Modul `mitosis` (WASI, Quelle
-`target/wasm32-wasip1/release/mitosis-rs.wasm`) und dem Command `mitosis`
-über den WASI-Runner `https://webc.org/runner/wasi`. Vorher muss das wasm
-gebaut sein.
+The manifest `wasmer.toml` defines the private package `teamgroove/mitosis-rs`
+(version `0.0.1`, MIT) with the module `mitosis` (WASI, source
+`target/wasm32-wasip1/release/mitosis-rs.wasm`) and the command `mitosis`
+via the WASI runner `https://webc.org/runner/wasi`. The wasm must be built
+beforehand.
 
-## WASI-Ziel: Grenzen und Preopens
+## WASI Target: Limits and Preopens
 
-Das WASI-Sandbox-Modell hat standardmäßig keinen Zugriff auf das Host-Dateisystem.
-Damit der Compiler eine Komponentendatei lesen oder Dateien schreiben kann,
-muss das gewünschte Host-Verzeichnis als Preopen eingebunden werden.
+The WASI sandbox model has no access to the host file system by default.
+So the compiler can read a component file or write files, the desired host
+directory must be mapped as a preopen.
 
-Mit Wasmer (aktuelle Syntax mit `--volume`, `--dir` ist deprecated):
+With Wasmer (current syntax with `--volume`, `--dir` is deprecated):
 
 ```bash
 ~/.wasmer/bin/wasmer run target/wasm32-wasip1/release/mitosis-rs.wasm \
   --volume .:/ -- testdata/smoke/button.lite.tsx
 ```
 
-Ohne Preopen schlägt der Dateizugriff fehl (`No such file or directory`), und
-der Prozess kann `argv`-Pfade nicht lesen. Weitere Grenzen:
+Without a preopen, file access fails (`No such file or directory`), and
+the process cannot read `argv` paths. Further limits:
 
-- Keine Netzwerk-, Thread- oder Prozess-APIs ohne entsprechende WASI-Features.
-- Der Zugriff beschränkt sich auf explizit gemappte Verzeichnisse; Pfade werden
-  relativ zum Guest-Pfad (hier `/`) aufgelöst.
-- `--cwd` wirkt bei WASI-preview-1-Modulen nicht; Pfade daher relativ zum
-  Preopen-Mapping angeben.
-- Das Binary liest alternativ von `stdin`, falls kein Dateipfad übergeben wird.
+- No network, thread, or process APIs without corresponding WASI features.
+- Access is limited to explicitly mapped directories; paths are resolved
+  relative to the guest path (here `/`).
+- `--cwd` has no effect with WASI preview 1 modules; therefore specify paths
+  relative to the preopen mapping.
+- The binary alternatively reads from `stdin` if no file path is passed.

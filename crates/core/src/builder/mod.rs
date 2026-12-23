@@ -1,8 +1,8 @@
-//! AST → Mitosis-IR. Gehört Lane E.
+//! AST → Mitosis IR. Belongs to lane E.
 //!
-//! Naht: `build(&source) -> Result<serde_json::Value, String>`
-//! Der Rückgabewert entspricht strukturell dem, was Mitosis' parseJsx liefert
-//! (siehe testdata/golden/*.ir.json).
+//! Seam: `build(&source) -> Result<serde_json::Value, String>`
+//! The return value structurally matches what Mitosis' parseJsx returns
+//! (see testdata/golden/*.ir.json).
 use std::collections::{BTreeMap, HashMap};
 
 use oxc_allocator::Allocator;
@@ -13,14 +13,14 @@ use serde_json::{Map, Value};
 
 use crate::ir::{Binding, Component, Context, Hooks, Meta, Node, Scope, StateProperty};
 
-/// Dateiname, wenn der Aufrufer keinen kennt (z. B. direkte Kern-Nutzung).
-const DEFAULT_FILE: &str = "<eingabe>";
+/// Filename when the caller does not know one (e.g. direct core use).
+const DEFAULT_FILE: &str = "<input>";
 
 pub fn build(source: &str) -> Result<Value, String> {
     build_with_file(source, DEFAULT_FILE)
 }
 
-/// Wie [`build`], nimmt aber den Dateinamen in jede Fehlermeldung auf.
+/// Like [`build`], but includes the filename in every error message.
 pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, SourceType::tsx()).parse();
@@ -40,14 +40,14 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
             build_error(
                 file,
                 "name",
-                "anonyme Komponentenfunktion wird nicht unterstützt",
+                "anonymous component function is not supported",
             )
         })?;
 
     let body = function
         .body
         .as_ref()
-        .ok_or_else(|| build_error(file, "body", "Komponente ohne Body"))?;
+        .ok_or_else(|| build_error(file, "body", "component without body"))?;
 
     let imports = collect_imports(program);
 
@@ -81,7 +81,7 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         }
     }
     if !found_return {
-        return Err(build_error(file, "return", "Komponente ohne return-JSX"));
+        return Err(build_error(file, "return", "component without return JSX"));
     }
 
     let component = Component {
@@ -111,7 +111,7 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         extra: Map::new(),
     };
 
-    serde_json::to_value(&component).map_err(|e| format!("IR nicht serialisierbar: {e}"))
+    serde_json::to_value(&component).map_err(|e| format!("IR not serializable: {e}"))
 }
 
 fn find_component_function<'a>(program: &'a Program<'a>) -> Result<&'a Function<'a>, String> {
@@ -127,7 +127,7 @@ fn find_component_function<'a>(program: &'a Program<'a>) -> Result<&'a Function<
             return Ok(f);
         }
     }
-    Err("keine Komponentenfunktion gefunden".to_string())
+    Err("no component function found".to_string())
 }
 
 fn build_error(file: &str, field: &str, reason: &str) -> String {
@@ -259,7 +259,7 @@ impl<'s> Ctx<'s> {
     fn src(&self, span: Span) -> Result<&'s str, String> {
         self.source
             .get(span.start as usize..span.end as usize)
-            .ok_or_else(|| self.fail("span", "Quelltext-Span liegt außerhalb der Eingabe"))
+            .ok_or_else(|| self.fail("span", "source span lies outside the input"))
     }
 
     fn trace_ref(&self, name: &str) -> Value {
@@ -412,14 +412,14 @@ impl<'s> Ctx<'s> {
         else {
             return Err(self.fail(
                 "defaultProps",
-                "useDefaultProps ohne Objekt-Argument wird nicht unterstützt",
+                "useDefaultProps without object argument is not supported",
             ));
         };
         for prop in &obj.properties {
             let ObjectPropertyKind::ObjectProperty(p) = prop else {
                 return Err(self.fail(
                     "defaultProps",
-                    "nicht abbildbare Eigenschaft im useDefaultProps-Objekt",
+                    "non-representable property in useDefaultProps object",
                 ));
             };
             let key = self.print_property_key(&p.key)?;
@@ -432,7 +432,7 @@ impl<'s> Ctx<'s> {
             };
             let field = format!("defaultProps.{key}");
             let v = serde_json::to_value(value)
-                .map_err(|e| self.fail(&field, format!("nicht serialisierbar: {e}")))?;
+                .map_err(|e| self.fail(&field, format!("not serializable: {e}")))?;
             self.default_props.insert(key, v);
         }
         Ok(())
@@ -458,7 +458,7 @@ impl<'s> Ctx<'s> {
                         let Some(first) = pattern.elements.first() else {
                             return Err(self.fail(
                                 "state",
-                                "useState-Destrukturierung ohne Zustandsvariable wird nicht unterstützt",
+                                "useState destructuring without state variable is not supported",
                             ));
                         };
                         let Some(BindingPattern::BindingIdentifier(state_id)) =
@@ -466,7 +466,7 @@ impl<'s> Ctx<'s> {
                         else {
                             return Err(self.fail(
                                 "state",
-                                "nicht abbildbares useState-Destrukturierungsziel wird nicht unterstützt",
+                                "non-representable useState destructuring target is not supported",
                             ));
                         };
                         let state_name = state_id.name.to_string();
@@ -483,7 +483,7 @@ impl<'s> Ctx<'s> {
                             .first()
                             .and_then(|a| a.as_expression())
                             .ok_or_else(|| {
-                                self.fail(&field, "useState ohne Initialwert wird nicht unterstützt")
+                                self.fail(&field, "useState without initial value is not supported")
                             })?;
                         let code = self.print_expr(init_expr)?;
                         self.state.insert(state_name.clone(), code.clone());
@@ -503,12 +503,12 @@ impl<'s> Ctx<'s> {
                             .first()
                             .and_then(|a| a.as_expression())
                             .ok_or_else(|| {
-                                self.fail("state", "useState ohne Initialwert wird nicht unterstützt")
+                                self.fail("state", "useState without initial value is not supported")
                             })?;
                         let Expression::ObjectExpression(obj) = unwrap_paren(init_expr) else {
                             return Err(self.fail(
                                 "state",
-                                "useState mit Objekt-Bindung erwartet ein Objekt-Argument",
+                                "useState with object binding expects an object argument",
                             ));
                         };
                         self.collect_object_state(obj, "useState")?;
@@ -516,7 +516,7 @@ impl<'s> Ctx<'s> {
                     _ => {
                         return Err(self.fail(
                             "state",
-                            "nicht abbildbares useState-Bindungsmuster wird nicht unterstützt",
+                            "non-representable useState binding pattern is not supported",
                         ));
                     }
                 }
@@ -529,7 +529,7 @@ impl<'s> Ctx<'s> {
                 else {
                     return Err(self.fail(
                         "state",
-                        "useStore ohne Objekt-Argument wird nicht unterstützt",
+                        "useStore without object argument is not supported",
                     ));
                 };
                 self.collect_object_state(obj, "useStore")?;
@@ -550,7 +550,7 @@ impl<'s> Ctx<'s> {
                         let key = self.print_property_key(&p.key)?;
                         return Err(self.fail(
                             format!("state.{key}"),
-                            format!("private Schlüssel im {hook}-Objekt werden nicht unterstützt"),
+                            format!("private keys in {hook} object are not supported"),
                         ));
                     }
                     let key = self.print_property_key(&p.key)?;
@@ -572,7 +572,7 @@ impl<'s> Ctx<'s> {
                         return Err(self.fail(
                             format!("state.{key}"),
                             format!(
-                                "Generator-Methoden im {hook}-Objekt werden nicht unterstützt"
+                                "generator methods in {hook} object are not supported"
                             ),
                         ));
                     }
@@ -597,7 +597,7 @@ impl<'s> Ctx<'s> {
                 ObjectPropertyKind::SpreadProperty(_) => {
                     return Err(self.fail(
                         "state",
-                        format!("Spread-Eigenschaften im {hook}-Objekt werden nicht unterstützt"),
+                        format!("spread properties in {hook} object are not supported"),
                     ));
                 }
             }
@@ -630,7 +630,7 @@ impl<'s> Ctx<'s> {
             let Some(callback) = call.arguments.first().and_then(|a| a.as_expression()) else {
                 return Err(self.fail(
                     format!("hooks.{callee}"),
-                    "Hook ohne Callback-Funktion wird nicht unterstützt",
+                    "hook without callback function is not supported",
                 ));
             };
             let code = self.hook_callback_code(callback)?;
@@ -696,21 +696,21 @@ impl<'s> Ctx<'s> {
                 } else if let Some(expr) = arrow.body.as_expression() {
                     self.print_expr(expr)
                 } else {
-                    Err(self.fail("hooks", "Hook-Callback ohne Body wird nicht unterstützt"))
+                    Err(self.fail("hooks", "hook callback without body is not supported"))
                 }
             }
             Expression::FunctionExpression(f) => {
                 let body = f.body.as_ref().ok_or_else(|| {
                     self.fail(
                         "hooks",
-                        "Hook-Callback ohne Body wird nicht unterstützt",
+                        "hook callback without body is not supported",
                     )
                 })?;
                 self.print_hook_statements(&body.statements)
             }
             _ => Err(self.fail(
                 "hooks",
-                "Hook-Callback ist keine Funktion und wird nicht unterstützt",
+                "hook callback is not a function and is not supported",
             )),
         }
     }
@@ -723,7 +723,7 @@ impl<'s> Ctx<'s> {
             }
         }
         let joined = lines.join("\n");
-        // Optional: ein einzelnes abschließendes Semikolon darf entfallen.
+        // Optional: a single trailing semicolon may be omitted.
         Ok(joined
             .strip_suffix(';')
             .map(str::to_string)
@@ -740,7 +740,7 @@ impl<'s> Ctx<'s> {
                 if if_stmt.alternate.is_some() {
                     return Err(self.fail(
                         "hooks",
-                        "else-Zweig im Hook wird nicht unterstützt",
+                        "else branch in hook is not supported",
                     ));
                 }
                 let test = self.print_expr(&if_stmt.test)?;
@@ -762,14 +762,14 @@ impl<'s> Ctx<'s> {
                     other => self.hook_statement(other)?.ok_or_else(|| {
                         self.fail(
                             "hooks",
-                            "nicht abbildbare Anweisung im if-Zweig des Hooks",
+                            "non-representable statement in hook if branch",
                         )
                     })?,
                 };
                 Ok(Some(format!("if ({test}) {block}")))
             }
             Statement::EmptyStatement(_) => Ok(None),
-            _ => Err(self.fail("hooks", "nicht abbildbare Anweisung im Hook")),
+            _ => Err(self.fail("hooks", "non-representable statement in hook")),
         }
     }
 
@@ -802,11 +802,11 @@ impl<'s> Ctx<'s> {
             let JSXAttributeItem::Attribute(attr) = attr else {
                 return Err(self.fail(
                     "attribute",
-                    "Spread-Attribute in JSX werden nicht unterstützt",
+                    "spread attributes in JSX are not supported",
                 ));
             };
             let raw_name = jsx_attr_name(&attr.name);
-            // Mitosis' For-Key wird im IR nicht als Binding abgelegt.
+            // Mitosis' For key is not stored as a binding in the IR.
             if tag == "For" && raw_name == "key" {
                 continue;
             }
@@ -824,7 +824,7 @@ impl<'s> Ctx<'s> {
                     let value = s.value.as_str().ok_or_else(|| {
                         self.fail(
                             format!("attr.{name}"),
-                            "String-Attribut enthält keine gültige Zeichenkette",
+                            "string attribute does not contain a valid string",
                         )
                     })?;
                     properties.insert(name, Value::String(value.to_string()));
@@ -849,7 +849,7 @@ impl<'s> Ctx<'s> {
                 Some(JSXAttributeValue::Fragment(_)) => {
                     return Err(self.fail(
                         format!("attr.{name}"),
-                        "Fragment als JSX-Attributwert wird nicht unterstützt",
+                        "fragment as JSX attribute value is not supported",
                     ));
                 }
             }
@@ -968,7 +968,7 @@ impl<'s> Ctx<'s> {
             JSXChild::Spread(_) => {
                 return Err(self.fail(
                     "children",
-                    "Spread-Kind in JSX wird nicht unterstützt",
+                    "spread child in JSX is not supported",
                 ));
             }
         }
@@ -987,12 +987,12 @@ impl<'s> Ctx<'s> {
             self.push_branch_node(&cond.alternate, &mut alt)?;
             if alt.len() == 1 {
                 let v = serde_json::to_value(&alt[0]).map_err(|e| {
-                    self.fail("Show", format!("else-Zweig nicht serialisierbar: {e}"))
+                    self.fail("Show", format!("else branch not serializable: {e}"))
                 })?;
                 meta.extra.insert("else".to_string(), v);
             } else if !alt.is_empty() {
                 let v = serde_json::to_value(&alt).map_err(|e| {
-                    self.fail("Show", format!("else-Zweig nicht serialisierbar: {e}"))
+                    self.fail("Show", format!("else branch not serializable: {e}"))
                 })?;
                 meta.extra.insert("else".to_string(), v);
             }
@@ -1015,7 +1015,7 @@ impl<'s> Ctx<'s> {
                 let value = s.value.as_str().ok_or_else(|| {
                     self.fail(
                         "Show",
-                        "String-Literal im Show-Zweig enthält keine gültige Zeichenkette",
+                        "string literal in Show branch does not contain a valid string",
                     )
                 })?;
                 out.push(text_property_node(value));
@@ -1067,7 +1067,7 @@ impl<'s> Ctx<'s> {
                 } else if let Some(body_expr) = arrow.body.as_expression() {
                     self.print_expr(body_expr)?
                 } else {
-                    return Err(self.fail(field, "Arrow-Funktion ohne Body wird nicht unterstützt"));
+                    return Err(self.fail(field, "arrow function without body is not supported"));
                 };
                 (args, code)
             }
@@ -1079,7 +1079,7 @@ impl<'s> Ctx<'s> {
                     .filter_map(|p| binding_name(&p.pattern))
                     .collect();
                 let body = f.body.as_ref().ok_or_else(|| {
-                    self.fail(field, "FunctionExpression ohne Body wird nicht unterstützt")
+                    self.fail(field, "FunctionExpression without body is not supported")
                 })?;
                 let code = self.print_statements(&body.statements)?;
                 (args, code)
@@ -1112,7 +1112,7 @@ impl<'s> Ctx<'s> {
                 _ => {
                     return Err(self.fail(
                         "binding",
-                        "nicht abbildbare Anweisung im Funktionsrumpf",
+                        "non-representable statement in function body",
                     ));
                 }
             }
@@ -1176,7 +1176,7 @@ impl<'s> Ctx<'s> {
                         .ok_or_else(|| {
                             self.fail(
                                 &field,
-                                "Setter-Aufruf ohne Argument wird nicht unterstützt",
+                                "setter call without argument is not supported",
                             )
                         })?;
                     let rhs = self.print_expr(rhs_expr)?;
@@ -1206,7 +1206,7 @@ impl<'s> Ctx<'s> {
                 let cutoff = u.argument.span().start.saturating_sub(u.span.start) as usize;
                 let op_raw = raw
                     .get(..cutoff)
-                    .ok_or_else(|| self.fail("operator", "Unary-Operator nicht lesbar"))?
+                    .ok_or_else(|| self.fail("operator", "unary operator not readable"))?
                     .trim();
                 let arg = self.print_expr(&u.argument)?;
                 if op_raw.chars().last().is_some_and(|c| c.is_ascii_alphabetic()) {
@@ -1235,9 +1235,9 @@ impl<'s> Ctx<'s> {
             Expression::AssignmentExpression(a) => {
                 let rhs = self.print_expr(&a.right)?;
                 let raw = self.src(a.span)?;
-                // Der Operator wird aus dem Quelltext gelesen, aber nicht am ersten '='
-                // abgeschnitten: `state.count += 1` enthält zwei Zeichen vor dem '='.
-                // Vorher entstand daraus `state.count + = 1` — ungültiges JavaScript.
+                // The operator is read from the source, but not cut at the first '=':
+                // `state.count += 1` contains two characters before the '='.
+                // Previously this produced `state.count + = 1` — invalid JavaScript.
                 if let Some(pos) = raw.find('=') {
                     let two = if pos >= 2 { &raw[pos - 2..pos] } else { "" };
                     let one = if pos >= 1 { &raw[pos - 1..pos] } else { "" };
@@ -1308,7 +1308,7 @@ impl<'s> Ctx<'s> {
             }
             _ => {
                 let expr = arg.as_expression().ok_or_else(|| {
-                    self.fail("argument", "nicht abbildbares Argument wird nicht unterstützt")
+                    self.fail("argument", "non-representable argument is not supported")
                 })?;
                 self.print_expr(expr)
             }
@@ -1336,7 +1336,7 @@ impl<'s> Ctx<'s> {
                 ObjectPropertyKind::MethodProperty(_) => {
                     return Err(self.fail(
                         "object",
-                        "Methoden im Objekt-Ausdruck werden nicht unterstützt",
+                        "methods in object expression are not supported",
                     ));
                 }
             }
@@ -1363,7 +1363,7 @@ impl<'s> Ctx<'s> {
                 } else {
                     Err(self.fail(
                         "key",
-                        "nicht abbildbarer Property-Schlüssel wird nicht unterstützt",
+                        "non-representable property key is not supported",
                     ))
                 }
             }
@@ -1387,7 +1387,7 @@ impl<'s> Ctx<'s> {
             .ok_or_else(|| {
                 self.fail(
                     "operator",
-                    "Operator zwischen Ausdrücken liegt außerhalb der Eingabe",
+                    "operator between expressions lies outside the input",
                 )
             })
     }
@@ -1418,9 +1418,9 @@ impl<'s> Ctx<'s> {
                     out.push_str("state.");
                 }
                 out.push_str(ident);
-                // Optional: `ident` ist hier garantiert nicht leer (mindestens
-                // ein Identifier-Zeichen wurde gelesen); der Fallback ist nur
-                // ein unerreichbarer Platzhalter.
+                // Optional: `ident` is guaranteed non-empty here (at least
+                // one identifier character was read); the fallback is only
+                // an unreachable placeholder.
                 prev_non_ws = ident.chars().last().unwrap_or('\0');
             } else {
                 let Some(ch) = text[i..].chars().next() else {

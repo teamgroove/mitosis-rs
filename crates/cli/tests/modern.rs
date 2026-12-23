@@ -1,11 +1,11 @@
-//! Der Standardmodus ist das Produkt — und wird hier am Binary geprüft, nicht am Generator.
+//! Standard mode is the product — and is checked here at the binary, not at the generator.
 //!
-//! Grund: das Options-Objekt, das die CLI baut, beeinflusst die Ausgabe. Ein Test, der
-//! `codegen::generate` direkt aufruft, prüft deshalb einen anderen Pfad als den, den ein
-//! Nutzer bekommt.
+//! Reason: the options object that the CLI builds affects the output. A test that
+//! calls `codegen::generate` directly checks a different path than the one a user
+//! gets.
 //!
-//! Die Golden-Tests in `codegen/*.rs` prüfen `Options::COMPAT`, also die byte-genaue
-//! Nachbildung. Ohne diese Datei wäre ausgerechnet die Standardausgabe ungetestet.
+//! The golden tests in `codegen/*.rs` check `Options::COMPAT`, i.e. the byte-exact
+//! reproduction. Without this file, the standard output would be the one thing untested.
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -13,7 +13,7 @@ fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_mitosis-rs")
 }
 
-/// Gültige Mitosis-Form: `useState` je Wert über Destrukturierung.
+/// Valid Mitosis form: `useState` per value via destructuring.
 const COUNTER: &str = r#"import { useState, Show, For } from '@builder.io/mitosis';
 
 export default function Counter(props) {
@@ -30,7 +30,7 @@ export default function Counter(props) {
 }
 "#;
 
-/// Objekt-State über `useStore` — dafür erzeugt das Original `useLocalProxy` aus valtio.
+/// Object state via `useStore` — for this the original emits `useLocalProxy` from valtio.
 const STORE: &str = r#"import { useStore } from '@builder.io/mitosis';
 
 export default function Holder(props) {
@@ -46,14 +46,14 @@ fn run_with(source: &str, args: &[&str]) -> String {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("starten");
+        .expect("start");
     child
         .stdin
         .as_mut()
         .expect("stdin")
         .write_all(source.as_bytes())
-        .expect("schreiben");
-    let out = child.wait_with_output().expect("warten");
+        .expect("write");
+    let out = child.wait_with_output().expect("wait");
     assert!(
         out.status.success(),
         "exit {:?}: {}",
@@ -70,8 +70,8 @@ fn run(args: &[&str]) -> String {
 #[test]
 fn react_has_no_undocumented_runtime_dependency() {
     let out = run(&["-t", "react"]);
-    assert!(!out.contains("valtio"), "React zieht weiter valtio:\n{out}");
-    assert!(out.contains("useState"), "kein useState in:\n{out}");
+    assert!(!out.contains("valtio"), "React still pulls in valtio:\n{out}");
+    assert!(out.contains("useState"), "no useState in:\n{out}");
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn svelte_has_no_undocumented_runtime_dependency() {
     let out = run(&["-t", "svelte"]);
     assert!(
         !out.contains("on-change"),
-        "Svelte zieht weiter on-change:\n{out}"
+        "Svelte still pulls in on-change:\n{out}"
     );
 }
 
@@ -87,13 +87,13 @@ fn svelte_has_no_undocumented_runtime_dependency() {
 fn html_has_no_builder_artefacts() {
     let out = run(&["-t", "html"]);
     assert!(!out.contains("data-el"), "data-el in HTML:\n{out}");
-    assert!(!out.contains("<!--"), "Kommentar-Artefakt in HTML:\n{out}");
+    assert!(!out.contains("<!--"), "comment artifact in HTML:\n{out}");
 }
 
 #[test]
 fn vue_has_no_invented_class_names() {
     let out = run(&["-t", "vue"]);
-    assert!(!out.contains("class=\"div\""), "erfundene Klasse:\n{out}");
+    assert!(!out.contains("class=\"div\""), "invented class:\n{out}");
 }
 
 #[test]
@@ -102,51 +102,51 @@ fn every_target_ends_with_exactly_one_newline() {
         let out = run(&["-t", target]);
         assert!(
             out.ends_with('\n') && !out.ends_with("\n\n"),
-            "{target}: erwartet genau ein abschließendes Newline"
+            "{target}: expected exactly one trailing newline"
         );
     }
 }
 
-/// Gegenprobe: der Kompatibilitätsmodus muss die Eigenheiten weiter nachbilden.
-/// Fällt dieser Test, prüft das Gate nichts mehr.
+/// Counter-check: compatibility mode must keep reproducing the quirks.
+/// If this test fails, the gate no longer checks anything.
 #[test]
 fn compat_mode_still_reproduces_the_original_warts() {
     assert!(
         run_with(STORE, &["--compat", "-t", "react"]).contains("useLocalProxy("),
-        "Kompatibilitätsmodus hat useLocalProxy verloren — das Gate ist dann blind"
+        "compatibility mode lost useLocalProxy — the gate is blind then"
     );
     assert!(
         run(&["--compat", "-t", "svelte"]).contains("on-change"),
-        "Kompatibilitätsmodus hat on-change verloren"
+        "compatibility mode lost on-change"
     );
     assert!(
         run(&["--compat", "-t", "html"]).contains("data-el"),
-        "Kompatibilitätsmodus hat die data-el-Attribute verloren"
+        "compatibility mode lost the data-el attributes"
     );
     assert!(
         run(&["--compat", "-t", "react"]).ends_with("\n\n"),
-        "Kompatibilitätsmodus muss das zusätzliche Newline des Originals behalten"
+        "compatibility mode must keep the extra newline of the original"
     );
 }
 
-/// Im Standardmodus darf aus `useStore` keine valtio-Abhängigkeit werden.
+/// In standard mode, `useStore` must not become a valtio dependency.
 #[test]
 fn modern_store_has_no_valtio_either() {
     let out = run_with(STORE, &["-t", "react"]);
     assert!(!out.contains("valtio"), "useStore zieht valtio:\n{out}");
 }
 
-/// Die Vue-Ausgabe des Originals trägt eine Diagnose in stdout: "Could not replace node."
-/// Im Standardmodus ist das kein Vue-Code und darf nicht in der Datei landen.
+/// The original's Vue output carries a diagnostic on stdout: "Could not replace node."
+/// In standard mode that is not Vue code and must not end up in the file.
 #[test]
 fn vue_output_carries_no_foreign_diagnostics() {
     let out = run(&["-t", "vue"]);
     assert!(
         !out.contains("Could not replace node"),
-        "Diagnose des Originals in der Standardausgabe:\n{out}"
+        "original diagnostic in standard output:\n{out}"
     );
     assert!(
         out.trim_start().starts_with("<template>"),
-        "Vue-Ausgabe muss mit <template> beginnen:\n{out}"
+        "Vue output must start with <template>:\n{out}"
     );
 }

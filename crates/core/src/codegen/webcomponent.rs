@@ -1,7 +1,7 @@
 //! IR → Web Component (Custom Element).
 //!
-//! Kompatibilitätsmodus bildet den Original-Generator (`customElement`/Web
-//! Component) nach. `custom_element` delegiert an diese Datei.
+//! Compatibility mode reproduces the original generator (`customElement`/Web
+//! Component). `custom_element` delegates to this file.
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -621,7 +621,7 @@ fn collect_component_props(component: &Value) -> Vec<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Zustand / Hooks
+// State / Hooks
 // ---------------------------------------------------------------------------
 
 fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
@@ -719,7 +719,7 @@ fn format_hook_code(
 }
 
 // ---------------------------------------------------------------------------
-// Template-Renderer (gleiche Regeln wie HTML-Generator im Compat-Modus)
+// Template renderer (same rules as the HTML generator in compat mode)
 // ---------------------------------------------------------------------------
 
 struct Handler {
@@ -730,8 +730,8 @@ struct Handler {
 }
 
 struct RenderOpts {
-    /// Im Standardmodus werden Kind-Komponenten als Custom Elements ausgegeben
-    /// (`<Header>` waere in HTML ein <header>-Element und nie unsere Komponente).
+    /// In standard mode, child components are emitted as custom elements
+    /// (`<Header>` would be a <header> element in HTML and never our component).
     modern: bool,
     names: HashMap<String, usize>,
     dom_names: HashMap<String, usize>,
@@ -944,8 +944,8 @@ fn render_node(
 ) -> Vec<String> {
     let prec = " ".repeat(indent);
     let mut name = node_name(node).to_string();
-    // Kind-Komponenten (grosser Anfangsbuchstabe) werden im Standardmodus zu Custom Elements.
-    // Ein Tag <Header> ist in HTML ein <header>-Element — nie unsere Komponente.
+    // Child components (capitalized first letter) become custom elements in standard mode.
+    // A <Header> tag is a <header> element in HTML — never our component.
     if opts.modern && name.chars().next().is_some_and(|c| c.is_uppercase()) {
         let mut kebab = String::new();
         for (i, ch) in name.char_indices() {
@@ -1792,9 +1792,9 @@ fn generate_impl(component: &Value, modern: bool) -> String {
 
     lines.push("}".to_string());
     lines.push(String::new());
-    // Custom-Element-Namen brauchen einen Bindestrich. Im Standardmodus bekommt der Tag
-    // dasselbe Praefix wie die Referenz im Elternteil (<my-header>) — sonst zeigen
-    // Elternteil und Definition auf verschiedene Namen.
+    // Custom element names need a hyphen. In standard mode the tag gets
+    // the same prefix as the reference in the parent (<my-header>) — otherwise
+    // parent and definition point to different names.
     let define_tag = if modern && !tag.contains('-') {
         format!("my-{tag}")
     } else {

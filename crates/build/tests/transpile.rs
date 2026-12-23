@@ -1,8 +1,8 @@
-//! Gemessene Testvektoren für Nicht-Mitosis-JS/TS-Dateien.
+//! Measured test vectors for non-Mitosis JS/TS files.
 //!
-//! Die Erwartungen unter `testdata/transpile/**` stammen byte-genau aus der
-//! Original-CLI (`mitosis build`, esbuild/Babel). Der Projekt-Build muss für
-//! jede Eingabe exakt dieselbe Ausgabe schreiben.
+//! The expectations under `testdata/transpile/**` come byte-exactly from the
+//! original CLI (`mitosis build`, esbuild/Babel). The project build must write
+//! exactly the same output for every input.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ fn temp_dir(case: &str) -> PathBuf {
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp dir anlegen");
+    fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
 
@@ -36,29 +36,29 @@ fn check_case(case: &str) {
     } else {
         ("input.js", vector.join("input.js"))
     };
-    let source = fs::read(&input_path).expect("eingabe lesen");
-    let expected = fs::read(vector.join("expected.js")).expect("erwartung lesen");
+    let source = fs::read(&input_path).expect("read input");
+    let expected = fs::read(vector.join("expected.js")).expect("read expectation");
 
     let dir = temp_dir(case);
-    fs::create_dir_all(dir.join("src")).expect("src anlegen");
+    fs::create_dir_all(dir.join("src")).expect("create src");
     fs::write(
         dir.join("mitosis.config.json"),
         r#"{"files":"src/**/*","targets":["react"],"dest":"dist"}"#,
     )
-    .expect("config schreiben");
-    // Der Build bricht ohne Mitosis-Komponente ab, auch wenn nur die
-    // Nicht-Mitosis-Datei geprüft werden soll.
+    .expect("write config");
+    // The build aborts without a Mitosis component, even when only the
+    // non-Mitosis file is to be checked.
     fs::write(
         dir.join("src/comp.lite.tsx"),
         "export default function Comp(props) { return <div>{props.x}</div>; }\n",
     )
-    .expect("komponente schreiben");
-    fs::write(dir.join("src").join(input_name), &source).expect("eingabe schreiben");
+    .expect("write component");
+    fs::write(dir.join("src").join(input_name), &source).expect("write input");
 
     let output = Command::new(bin())
         .current_dir(&dir)
         .output()
-        .expect("build starten");
+        .expect("start build");
     assert!(
         output.status.success(),
         "{case}: status {:?}\nstderr: {}",
@@ -68,7 +68,7 @@ fn check_case(case: &str) {
 
     let actual = fs::read(dir.join("dist/react/src/input.js")).unwrap_or_else(|err| {
         panic!(
-            "{case}: ausgabe fehlt ({err})\nstdout: {}\nstderr: {}",
+            "{case}: output missing ({err})\nstdout: {}\nstderr: {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         )
@@ -76,9 +76,9 @@ fn check_case(case: &str) {
     assert_eq!(
         String::from_utf8_lossy(&actual),
         String::from_utf8_lossy(&expected),
-        "{case}: ausgabe weicht von der Original-CLI ab"
+        "{case}: output differs from the original CLI"
     );
-    assert_eq!(actual, expected, "{case}: nicht byte-gleich");
+    assert_eq!(actual, expected, "{case}: not byte-identical");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -133,7 +133,7 @@ fn all_vectors_are_covered() {
         .join("../..")
         .join("testdata/transpile");
     let mut cases: Vec<String> = fs::read_dir(&root)
-        .expect("vektoren lesen")
+        .expect("read vectors")
         .flatten()
         .filter(|entry| entry.path().is_dir())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())

@@ -1,12 +1,12 @@
-//! IR → React. Gehört Lane B.
+//! IR → React. Lane B.
 //!
-//! Referenz: testdata/golden/<name>.react.txt — dort steht, was herauskommen muss.
-//! Solange der IR-Builder (Lane E) nicht liefert, arbeitet dieser Generator gegen
-//! die Golden-JSONs direkt.
+//! Reference: testdata/golden/<name>.react.txt — that is what the output must match.
+//! As long as the IR builder (Lane E) does not provide output yet, this generator
+//! works directly against the golden JSONs.
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// Generiert React-Native-Code aus einer Mitosis-IR-Komponente.
+/// Generates React Native code from a Mitosis IR component.
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> Result<String, String> {
     let mut transformed = component.clone();
     transform_native_tree(&mut transformed);
@@ -646,9 +646,9 @@ struct ModernState {
     component: Value,
     declarations: Vec<String>,
     uses_use_state: bool,
-    /// Der State enthält Getter/Setter/Methoden — mit `useState` je Feld ist das nicht
-    /// abbildbar, ohne die Semantik zu ändern (ein Getter würde zur Funktionsreferenz).
-    /// Dann bleibt es bei `useLocalProxy`, aber **mit deklariertem Import**.
+    /// The state contains getters/setters/methods — with `useState` per field this cannot
+    /// be represented without changing semantics (a getter would become a function reference).
+    /// Then it stays on `useLocalProxy`, but **with a declared import**.
     needs_valtio_import: bool,
 }
 
@@ -690,9 +690,9 @@ fn prepare_modern(component: &Value) -> ModernState {
 
     let mut declarations = Vec::new();
     let mut uses_use_state = false;
-    // Getter/Setter/Methoden lassen sich nicht auf `useState` je Feld abbilden, ohne die
-    // Semantik zu ändern (aus `state.fullName` würde eine Funktionsreferenz). Dann bleibt
-    // der Store ein Proxy — aber mit deklariertem Import.
+    // Getters/setters/methods cannot be represented with `useState` per field without
+    // changing semantics (`state.fullName` would become a function reference). Then the
+    // store stays a proxy — but with a declared import.
     let needs_valtio_import = entries
         .iter()
         .any(|(_, _, v)| !matches!(modern_state_kind(v), ModernStateKind::Property));
@@ -769,8 +769,8 @@ fn prepare_modern(component: &Value) -> ModernState {
     }
 
     let mut transformed = component.clone();
-    // Nur umschreiben, wenn wirklich auf useState je Feld abgebildet wird. Sonst bleiben
-    // `state.…`-Zugriffe stehen und treffen den Proxy.
+    // Only rewrite when actually mapped to useState per field. Otherwise
+    // `state.…` accesses remain and hit the proxy.
     if !needs_valtio_import {
         rewrite_react_component_value(&mut transformed, &kinds);
     }
@@ -1585,7 +1585,7 @@ fn render_node(node: &Value, indent: usize, modern: bool) -> String {
 fn render_node_ex(node: &Value, indent: usize, is_root: bool, modern: bool) -> String {
     let pad = " ".repeat(indent);
 
-    // Textknoten: React Native braucht fur Textinhalt ein <Text>-Element.
+    // Text nodes: React Native needs a <Text> element for text content.
     if let Some(text) = prop_str(node, "_text")
         && !text.is_empty()
     {

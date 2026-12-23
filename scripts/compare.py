@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Merge-Gate: vergleicht mitosis-rs gegen die Goldens (testdata/golden/).
+"""Merge gate: compares mitosis-rs against the goldens (testdata/golden/).
 
-    scripts/compare.py            # alle Komponenten, alle Ziele
-    scripts/compare.py react      # nur ein Ziel
-    scripts/compare.py -v         # Abweichungen ausgeben
+    scripts/compare.py            # all components, all targets
+    scripts/compare.py react      # only one target
+    scripts/compare.py -v         # print deviations
 
-Vergleich ist whitespace-unabhängig (Prettier-Formatierung wird nicht erwartet).
-Exit 0 nur, wenn alles übereinstimmt — sonst ist die Lane nicht fertig.
+Comparison is whitespace-independent (Prettier formatting is not expected).
+Exit 0 only if everything matches — otherwise the lane is not done.
 """
 import json
 import re
@@ -31,17 +31,17 @@ def main() -> int:
     targets = args if args else TARGETS
 
     if not BIN.exists():
-        print(f"fehlt: {BIN} — erst `cargo build`", file=sys.stderr)
+        print(f"missing: {BIN} — run `cargo build` first", file=sys.stderr)
         return 2
 
     components = sorted(p.name[: -len(".lite.tsx")] for p in COMP.glob("*.lite.tsx"))
     if not components:
-        print("keine Komponenten unter testdata/components/", file=sys.stderr)
+        print("no components under testdata/components/", file=sys.stderr)
         return 2
 
     failures = 0
 
-    # 1) IR gegen Mitosis' eigene Ausgabe
+    # 1) IR against Mitosis' own output
     print("IR:")
     for c in components:
         golden = json.loads((GOLD / f"{c}.ir.json").read_text())
@@ -50,38 +50,38 @@ def main() -> int:
         try:
             mine = json.loads(out.stdout)
         except json.JSONDecodeError:
-            print(f"  {c:12} FEHLER: kein JSON ({out.stderr.strip()[:60]})")
+            print(f"  {c:12} ERROR: no JSON ({out.stderr.strip()[:60]})")
             failures += 1
             continue
         if mine == golden:
             print(f"  {c:12} ok")
         else:
             failures += 1
-            print(f"  {c:12} ABWEICHUNG")
+            print(f"  {c:12} MISMATCH")
             if verbose:
                 for k in sorted(set(golden) | set(mine)):
                     if golden.get(k) != mine.get(k):
                         print(f"      {k}: golden={str(golden.get(k))[:60]} mine={str(mine.get(k))[:60]}")
 
-    # 2) Zielcode gegen die Goldens
+    # 2) target code against the goldens
     for t in targets:
         print(f"{t}:")
         for c in components:
             p = GOLD / f"{c}.{t}.txt"
             if not p.exists():
-                print(f"  {c:12} kein Golden")
+                print(f"  {c:12} no golden")
                 continue
             out = subprocess.run([BIN, "--compat", "-t", t, COMP / f"{c}.lite.tsx"],
                                  capture_output=True, text=True)
             if out.returncode != 0:
-                print(f"  {c:12} FEHLER: {out.stderr.strip()[:60]}")
+                print(f"  {c:12} ERROR: {out.stderr.strip()[:60]}")
                 failures += 1
                 continue
             if norm(out.stdout) == norm(p.read_text()):
                 print(f"  {c:12} ok")
             else:
                 failures += 1
-                print(f"  {c:12} ABWEICHUNG")
+                print(f"  {c:12} MISMATCH")
                 if verbose:
                     import difflib
                     d = difflib.unified_diff(norm(p.read_text()).split(" "),
@@ -90,7 +90,7 @@ def main() -> int:
                     print("      " + "\n      ".join(list(d)[:12]))
 
     print()
-    print("GRÜN" if failures == 0 else f"{failures} Abweichung(en)")
+    print("GREEN" if failures == 0 else f"{failures} mismatch(es)")
     return 0 if failures == 0 else 1
 
 

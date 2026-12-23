@@ -7,7 +7,7 @@ mod ir;
 mod builder;
 
 #[test]
-fn nicht_abbildbarer_use_store_bricht_mit_datei_feld_und_grund_ab() {
+fn unrepresentable_use_store_fails_with_file_field_and_reason() {
     let generator = r#"
 export default function GenStore(props) {
   const state = useStore({
@@ -17,12 +17,12 @@ export default function GenStore(props) {
 }
 "#;
     let err = builder::build_with_file(generator, "src/gen-store.lite.tsx")
-        .expect_err("Generator-Methode im useStore darf nicht still akzeptiert werden");
+        .expect_err("generator method in useStore must not be silently accepted");
     assert!(
         err.starts_with("src/gen-store.lite.tsx: state.items: "),
-        "Dateiname und Feld fehlen: {err}"
+        "filename and field missing: {err}"
     );
-    assert!(err.contains("Generator-Methoden"), "Grund fehlt: {err}");
+    assert!(err.contains("generator methods"), "reason missing: {err}");
 
     let spread = r#"
 export default function SpreadStore(props) {
@@ -34,10 +34,10 @@ export default function SpreadStore(props) {
 }
 "#;
     let err = builder::build_with_file(spread, "src/spread-store.lite.tsx")
-        .expect_err("Spread im useStore darf nicht still ignoriert werden");
+        .expect_err("spread in useStore must not be silently ignored");
     assert!(
         err.starts_with("src/spread-store.lite.tsx: state: "),
-        "Dateiname und Feld fehlen: {err}"
+        "filename and field missing: {err}"
     );
-    assert!(err.contains("Spread-Eigenschaften"), "Grund fehlt: {err}");
+    assert!(err.contains("spread properties"), "reason missing: {err}");
 }

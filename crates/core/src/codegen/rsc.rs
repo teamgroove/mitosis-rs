@@ -1,9 +1,9 @@
 //! IR → React Server Components.
 //!
-//! Für Client-Komponenten entspricht die Ausgabe der React-Ausgabe (inklusive
-//! `"use client"`). Server-Komponenten (ohne Client-Merkmale oder mit
-//! explizitem `rsc.componentType: "server"`) verlieren Hooks, Refs, Kontext
-//! und Ref-Bindings — wie im Original-Transformationsplugin.
+//! For client components the output matches the React output (including
+//! `"use client"`). Server components (without client traits or with
+//! explicit `rsc.componentType: "server"`) lose hooks, refs, context
+//! and ref bindings — like in the original transformation plugin.
 use serde_json::Value;
 
 pub fn generate(
@@ -15,14 +15,14 @@ pub fn generate(
     let transformed = prepare_component(component);
     let mut out = super::react::generate(&transformed, path, options);
     if options.modern {
-        // Im RSC-Betrieb braucht jede interaktive Komponente die Client-Direktive;
-        // Reacts Modern-Modus lässt sie sonst weg.
+        // In RSC mode every interactive component needs the client directive;
+        // React's modern mode otherwise omits it.
         if !server && !out.starts_with("\"use client\";") {
             out = format!("\"use client\";\n{out}");
         }
     } else if server && let Some(rest) = out.strip_prefix("\"use client\";\n") {
-        // Manche Server-Komponenten (z. B. mit Getter-State) gelten im React-Port
-        // pauschal als Client; das Original setzt hier keine Direktive.
+        // Some server components (e.g. with getter state) count as client in the React port
+        // across the board; the original sets no directive here.
         out = rest.to_string();
     }
     Ok(out)

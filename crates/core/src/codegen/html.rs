@@ -1,4 +1,4 @@
-//! IR → HTML. Referenz: testdata/golden/<name>.html.txt
+//! IR → HTML. Reference: testdata/golden/<name>.html.txt
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 

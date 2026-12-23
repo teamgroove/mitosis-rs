@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Herausforderungs-Korpus: Komponenten, die mehr können als unsere Testmenge.
+"""Challenge corpus: components that can do more than our test set.
 
-Anders als `compare.py` (gespeicherte Goldens) vergleicht dieses Skript **live**
-gegen die Original-CLI. Die Referenz kann also nicht veralten, und neue Fälle
-brauchen keine Golden-Datei.
+Unlike `compare.py` (stored goldens), this script compares **live**
+against the original CLI. The reference therefore cannot go stale, and new cases
+need no golden file.
 
-    scripts/challenges.py            # Tabelle + Quote, Exit 0
-    scripts/challenges.py --strict   # Exit 1, wenn nicht alles grün ist
-    scripts/challenges.py context    # nur Dateien, deren Name "context" enthält
+    scripts/challenges.py            # table + summary, exit 0
+    scripts/challenges.py --strict   # exit 1 if not everything is green
+    scripts/challenges.py context    # only files whose name contains "context"
 
-Aufbau: jede Datei testdata/challenges/<name>.lite.tsx wird für die Ziele
-react, svelte, vue, html, solid übersetzt und byte-genau mit dem Output der
-Original-CLI verglichen. Die Original-Ausgabe hängt beim Schreiben nach stdout
-ein Newline an — beide Seiten laufen deshalb durch dieselbe Normalisierung
-(genau ein abschließendes Newline).
+Layout: every file testdata/challenges/<name>.lite.tsx is compiled for the targets
+react, svelte, vue, html, solid and compared byte-exactly with the output of the
+original CLI. The original output appends a newline to stdout when writing — so
+both sides go through the same normalization (exactly one trailing newline).
 """
 import re
 import subprocess
@@ -26,7 +25,7 @@ ORIG = pathlib.Path(
     "/home/agents/workspace/projects/mitosis-wasm/node_modules/.bin/mitosis"
 )
 CHALLENGE_DIR = ROOT / "testdata" / "challenges"
-# Ziele, gegen die gemessen wird. Über die Umgebungsvariable TARGETS einschränkbar:
+# Targets measured against. Can be restricted via the TARGETS environment variable:
 #   TARGETS=angular python3 scripts/challenges.py
 import os as _os
 
@@ -47,7 +46,7 @@ def original(path: pathlib.Path, target: str) -> str:
         text=True,
     )
     if out.returncode != 0:
-        raise RuntimeError(out.stderr.strip()[:200] or "Original fehlgeschlagen")
+        raise RuntimeError(out.stderr.strip()[:200] or "original failed")
     return out.stdout
 
 
@@ -56,27 +55,27 @@ def ours(path: pathlib.Path, target: str) -> str:
         [str(BIN), "--compat", "-t", target, str(path)], capture_output=True, text=True
     )
     if out.returncode != 0:
-        raise RuntimeError(out.stderr.strip()[:200] or "mitosis-rs fehlgeschlagen")
+        raise RuntimeError(out.stderr.strip()[:200] or "mitosis-rs failed")
     return out.stdout
 
 
 def ensure_binary() -> None:
-    """Baut das Binary, wenn es fehlt oder älter als die Quellen ist.
+    """Builds the binary if it is missing or older than the sources.
 
-    Ohne diesen Schritt misst das Skript ein veraltetes Binary und meldet
-    Abweichungen, die längst behoben sind — ein stiller Fehlbefund.
+    Without this step the script measures a stale binary and reports
+    deviations that have long been fixed — a silent false finding.
     """
     sources = list((ROOT / "crates").rglob("*.rs")) + [ROOT / "Cargo.toml"]
     newest = max((p.stat().st_mtime for p in sources if p.exists()), default=0.0)
     if BIN.exists() and BIN.stat().st_mtime >= newest:
         return
-    print("(Quellen neuer als das Binary — baue neu)", file=sys.stderr)
+    print("(sources newer than the binary — rebuilding)", file=sys.stderr)
     res = subprocess.run(
         ["cargo", "build", "--quiet"], cwd=ROOT, capture_output=True, text=True
     )
     if res.returncode != 0:
         print(res.stderr.strip()[:500], file=sys.stderr)
-        raise SystemExit("cargo build fehlgeschlagen")
+        raise SystemExit("cargo build failed")
 
 
 def main() -> int:
@@ -89,7 +88,7 @@ def main() -> int:
     if filt:
         files = [f for f in files if any(x in f.stem for x in filt)]
     if not files:
-        print("kein Herausforderungs-Korpus gefunden (testdata/challenges/)")
+        print("no challenge corpus found (testdata/challenges/)")
         return 0
 
     total = ok = 0
@@ -100,22 +99,22 @@ def main() -> int:
             try:
                 a, b = original(f, t), ours(f, t)
             except RuntimeError as e:
-                rows.append((f.stem, t, f"FEHLER: {e}"))
+                rows.append((f.stem, t, f"ERROR: {e}"))
                 continue
             if norm(a) == norm(b):
                 ok += 1
                 rows.append((f.stem, t, "ok"))
             else:
-                rows.append((f.stem, t, "ABWEICHUNG"))
+                rows.append((f.stem, t, "MISMATCH"))
 
     width = max(len(r[0]) for r in rows) + 2
     for name, t, res in rows:
         if res != "ok":
             print(f"  {name:<{width}} {t:<7} {res}")
-    grün = sum(1 for r in rows if r[2] == "ok")
-    print(f"\n{grün}/{total} Fälle grün ({len(files)} Komponenten × {len(TARGETS)} Ziele)")
+    green = sum(1 for r in rows if r[2] == "ok")
+    print(f"\n{green}/{total} cases green ({len(files)} components × {len(TARGETS)} targets)")
 
-    if strict and grün != total:
+    if strict and green != total:
         return 1
     return 0
 

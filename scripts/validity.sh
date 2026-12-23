@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Gültigkeits-Gate: erzeugt Zielcode für alle Komponenten und alle Ziele und
-# prüft, ob sich jede Ausgabe wieder einlesen lässt.
-# Exit 0 nur, wenn alles parst (noch nicht implementierte Ziele werden als
-# solche gemeldet und nicht mitgezählt).
+# Validity gate: generates target code for all components and all targets and
+# checks whether every output can be parsed again.
+# Exit 0 only if everything parses (not-yet-implemented targets are reported
+# as such and not counted).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,7 +14,7 @@ fi
 shopt -s nullglob
 files=(testdata/challenges/*.lite.tsx testdata/components/*.lite.tsx)
 if [ "${#files[@]}" -eq 0 ]; then
-  echo "keine Komponenten gefunden" >&2
+  echo "no components found" >&2
   exit 2
 fi
 

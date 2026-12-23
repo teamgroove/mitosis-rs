@@ -1,12 +1,12 @@
-//! IR → React. Gehört Lane B.
+//! IR → React. Lane B.
 //!
-//! Referenz: testdata/golden/<name>.react.txt — dort steht, was herauskommen muss.
-//! Solange der IR-Builder (Lane E) nicht liefert, arbeitet dieser Generator gegen
-//! die Golden-JSONs direkt.
+//! Reference: testdata/golden/<name>.react.txt — that is what the output must match.
+//! As long as the IR builder (Lane E) does not provide output yet, this generator
+//! works directly against the golden JSONs.
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// Generiert React-Code aus einer Mitosis-IR-Komponente (als `serde_json::Value`).
+/// Generates React code from a Mitosis IR component (as `serde_json::Value`).
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let modern = options.modern.then(|| prepare_modern(component));
     let is_modern = options.modern;
@@ -26,7 +26,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         out.push_str("import { useState } from \"react\";\n");
     }
     if modern.as_ref().is_some_and(|m| m.needs_valtio_import) {
-        // Der Store wird als Proxy ausgegeben; die Abhängigkeit wird jetzt deklariert.
+        // The store is emitted as a proxy; the dependency is now declared.
         out.push_str("import { useLocalProxy } from \"valtio/utils\";\n");
     }
     let on_mount = hook_array(component, "onMount");
@@ -82,7 +82,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             && let Some(state) = component.get("state").and_then(Value::as_object)
             && !state.is_empty()
         {
-            // Getter/Setter/Methoden: Proxy behalten, statt sie in Funktionen zu verwandeln.
+            // Getters/setters/methods: keep the proxy instead of converting them into functions.
             out.push_str(&format!(
                 "  const state = useLocalProxy({});\n\n",
                 render_state_object(state)
@@ -177,7 +177,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     } else if children.is_empty() {
         String::new()
     } else {
-        // Mehrere Wurzeln: als Fragment rendern.
+        // Multiple roots: render as a fragment.
         let mut inner = Vec::new();
         for child in children {
             inner.push(render_node(child, 4, is_modern));
@@ -213,9 +213,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
 
     out.push_str("}\n\n");
     out.push_str(&format!("export default {name};\n"));
-    // Auf einer Seite, deren tsconfig Qwik als jsxImportSource setzt (für @qwikdev/astro),
-    // braucht diese Ausgabe ihr eigenes Gegenstück — sonst kompiliert der Bundler ihr JSX
-    // mit Qwiks Runtime. Nur im Standardmodus, damit --compat byte-gleich bleibt.
+    // On a page whose tsconfig sets Qwik as jsxImportSource (for @qwikdev/astro),
+    // this output needs its own counterpart — otherwise the bundler compiles its JSX
+    // with Qwik's runtime. Only in standard mode so --compat stays byte-identical.
     if options.modern {
         out = format!("/** @jsxImportSource react */\n{out}");
     }
@@ -333,9 +333,9 @@ struct ModernState {
     component: Value,
     declarations: Vec<String>,
     uses_use_state: bool,
-    /// Der State enthält Getter/Setter/Methoden — mit `useState` je Feld ist das nicht
-    /// abbildbar, ohne die Semantik zu ändern (ein Getter würde zur Funktionsreferenz).
-    /// Dann bleibt es bei `useLocalProxy`, aber **mit deklariertem Import**.
+    /// The state contains getters/setters/methods — with `useState` per field this cannot
+    /// be represented without changing semantics (a getter would become a function reference).
+    /// Then it stays on `useLocalProxy`, but **with a declared import**.
     needs_valtio_import: bool,
 }
 
@@ -377,9 +377,9 @@ fn prepare_modern(component: &Value) -> ModernState {
 
     let mut declarations = Vec::new();
     let mut uses_use_state = false;
-    // Getter/Setter/Methoden lassen sich nicht auf `useState` je Feld abbilden, ohne die
-    // Semantik zu ändern (aus `state.fullName` würde eine Funktionsreferenz). Dann bleibt
-    // der Store ein Proxy — aber mit deklariertem Import.
+    // Getters/setters/methods cannot be represented with `useState` per field without
+    // changing semantics (`state.fullName` would become a function reference). Then the
+    // store stays a proxy — but with a declared import.
     let needs_valtio_import = entries
         .iter()
         .any(|(_, _, v)| !matches!(modern_state_kind(v), ModernStateKind::Property));
@@ -456,8 +456,8 @@ fn prepare_modern(component: &Value) -> ModernState {
     }
 
     let mut transformed = component.clone();
-    // Nur umschreiben, wenn wirklich auf useState je Feld abgebildet wird. Sonst bleiben
-    // `state.…`-Zugriffe stehen und treffen den Proxy.
+    // Only rewrite when actually mapped to useState per field. Otherwise
+    // `state.…` accesses remain and hit the proxy.
     if !needs_valtio_import {
         rewrite_react_component_value(&mut transformed, &kinds);
     }
@@ -1332,7 +1332,7 @@ fn render_node(node: &Value, indent: usize, modern: bool) -> String {
 fn render_node_ex(node: &Value, indent: usize, is_root: bool, modern: bool) -> String {
     let pad = " ".repeat(indent);
 
-    // Textknoten (Mitosis kodiert sie als Knoten mit _text-Binding/-Property).
+    // Text nodes (Mitosis encodes them as a node with a _text binding/property).
     if let Some(text) = child_text_inline(node) {
         return format!("{pad}{text}");
     }
@@ -1392,7 +1392,7 @@ fn render_node_ex(node: &Value, indent: usize, is_root: bool, modern: bool) -> S
         .collect::<Vec<_>>()
         .join(" ");
 
-    // Kann das Element komplett in einer Zeile stehen?
+    // Can the element fit completely on one line?
     let mut inline_candidate: Option<String> = None;
     if let Some(content) = &text_content
         && all_attrs_inline
@@ -1479,7 +1479,7 @@ fn render_node_ex(node: &Value, indent: usize, is_root: bool, modern: bool) -> S
         return out;
     }
 
-    // Kinder
+    // Children
     if let Some(content) = &text_content {
         out.push('\n');
         out.push_str(&format!("{pad}  {content}"));
@@ -1923,19 +1923,19 @@ mod tests {
 
         let mut failures = Vec::new();
         for (name, ir, expected) in cases {
-            let component: Value = serde_json::from_str(ir).expect("gültige IR");
+            let component: Value = serde_json::from_str(ir).expect("valid IR");
             let actual = generate(&component, &format!("{name}.lite.tsx"), crate::codegen::Options::COMPAT);
             let actual_norm = normalize(&actual);
             let expected_norm = normalize(expected);
             if actual_norm != expected_norm {
                 failures.push(format!(
-                    "=== {name} ===\n--- erwartet ---\n{expected_norm}\n--- erhalten ---\n{actual_norm}"
+                    "=== {name} ===\n--- expected ---\n{expected_norm}\n--- got ---\n{actual_norm}"
                 ));
             }
         }
         assert!(
             failures.is_empty(),
-            "React-Golden-Abweichungen:\n{}",
+            "React golden mismatches:\n{}",
             failures.join("\n\n")
         );
     }

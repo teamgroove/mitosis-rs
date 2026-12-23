@@ -1,4 +1,4 @@
-//! IR → Mitosis. Kompatibilität bildet den Original-Generator nach.
+//! IR → Mitosis. Compatibility reproduces the original generator.
 use serde_json::{Map, Value};
 
 pub fn generate(

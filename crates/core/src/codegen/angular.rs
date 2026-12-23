@@ -1,7 +1,7 @@
 //! IR → Angular.
 //!
-//! `options.modern == false` bildet die Original-CLI byte-genau nach; `modern`
-//! ist die aufgeräumte Variante.
+//! `options.modern == false` reproduces the original CLI byte-exactly; `modern`
+//! is the cleaned-up variant.
 use serde_json::{Map, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -91,7 +91,7 @@ fn is_ident_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_' || c == '$'
 }
 
-/// Ersetzt `state.x` / `props.x` durch `<prefix><x>`.
+/// Replaces `state.x` / `props.x` with `<prefix><x>`.
 fn replace_namespace_refs(code: &str, namespace: &str, prefix: &str) -> String {
     let chars: Vec<char> = code.chars().collect();
     let ns: Vec<char> = namespace.chars().collect();
@@ -149,7 +149,7 @@ fn template_code(code: &str, outputs: &[String]) -> String {
 }
 
 fn simplify_arrows(code: &str) -> String {
-    // `(item) =>` → `item =>` (Prettier-Standard für ein Argument).
+    // `(item) =>` → `item =>` (Prettier default for one argument).
     let chars: Vec<char> = code.chars().collect();
     let mut out = String::new();
     let mut i = 0;

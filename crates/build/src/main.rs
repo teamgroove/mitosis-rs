@@ -1,4 +1,4 @@
-//! `mitosis-rs-build` — Projekt-Build für Mitosis-Komponenten.
+//! `mitosis-rs-build` — project build for Mitosis components.
 mod build;
 mod transpile;
 

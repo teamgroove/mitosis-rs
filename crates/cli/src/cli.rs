@@ -1,14 +1,14 @@
-//! CLI: Argumente, stdin, Dateien. Gehört Lane D.
+//! CLI: arguments, stdin, files. Belongs to lane D.
 //!
-//! Die Naht zum Kern ist bewusst klein:
+//! The seam to the core is deliberately small:
 //!   mitosis_rs_core::build(&source) -> Result<serde_json::Value, String>
 //!   mitosis_rs_core::codegen::generate(target, &component, path) -> Result<String, String>
 //!
-//! Aufrufe:
-//!   mitosis-rs <datei>                 Debug-Outline (M0)
-//!   cat x.lite.tsx | mitosis-rs        dito, aus stdin
-//!   mitosis-rs --emit-ir <datei>       Mitosis-IR als JSON
-//!   mitosis-rs -t react <datei>        Zielcode nach stdout
+//! Invocations:
+//!   mitosis-rs <file>                 debug outline (M0)
+//!   cat x.lite.tsx | mitosis-rs        same, from stdin
+//!   mitosis-rs --emit-ir <file>       Mitosis IR as JSON
+//!   mitosis-rs -t react <file>        target code to stdout
 //!   mitosis-rs -t react --out-dir out a.lite.tsx b.lite.tsx
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -570,36 +570,36 @@ fn output_stem(name: &str) -> String {
 
 fn usage() -> String {
     format!(
-        "mitosis-rs — Mitosis-Komponenten nach Zielsprachen übersetzen\n\
+        "mitosis-rs — translate Mitosis components to target languages\n\
          \n\
-         Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis\n\
+         Unofficial fork and port of Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis\n\
          \n\
          Usage:\n\
          \x20 mitosis-rs [OPTIONS] [FILE...]\n\
          \n\
          Options:\n\
-         \x20 mitosis-rs-build [OPTIONS]  Projekt-Build (siehe docs/BUILD.md)\n\
+         \x20 mitosis-rs-build [OPTIONS]  project build (see docs/BUILD.md)\n\
          \n\
          Options:\n\
-         \x20 -t, --to <target>    Zielsprache: {}\n\
-         \x20     --to=<target>    dito\n\
-         \x20     --emit-ir        Mitosis-IR als JSON ausgeben\n\
-         \x20     --out-dir <dir>  Ausgabedatei pro Eingabe in <dir> schreiben\n\
-         \x20     --list           Unterstützte Ziele auflisten\n\
-         \x20     --version        Version anzeigen\n\
-         \x20 -h, --help           Hilfe anzeigen\n\
+         \x20 -t, --to <target>    target language: {}\n\
+         \x20     --to=<target>    same\n\
+         \x20     --emit-ir        print Mitosis IR as JSON\n\
+         \x20     --out-dir <dir>  write one output file per input into <dir>\n\
+         \x20     --list           list supported targets\n\
+         \x20     --version        show version\n\
+         \x20 -h, --help           show help\n\
          \n\
-         Ohne Datei oder mit '-' wird von stdin gelesen.\n\
-         Ohne -t und ohne --emit-ir wird die Debug-Outline ausgegeben.\n",
+         Without a file or with '-' reads from stdin.\n\
+         Without -t and without --emit-ir prints the debug outline.\n",
         TARGETS.join(", ")
     )
 }
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Kompatibilitätsmodus: bildet die Original-CLI byte-genau nach, einschließlich
-/// ihrer Eigenheiten (zusätzliches Newline, Exit 1 bei Aufruffehlern).
-/// Ohne diesen Schalter gilt das aufgeräumte Verhalten.
+/// Compatibility mode: reproduces the original CLI byte-for-byte, including
+/// its quirks (extra newline, exit 1 on usage errors).
+/// Without this flag the cleaned-up behavior applies.
 static COMPAT: AtomicBool = AtomicBool::new(false);
 
 fn compat_mode() -> bool {
@@ -626,8 +626,8 @@ fn gen_options() -> mitosis_rs_core::codegen::Options {
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("{msg}");
-    // Unix-Konvention: 2 = Aufruffehler, 1 = Verarbeitungsfehler.
-    // Das Original nimmt für beides 1; im Kompatibilitätsmodus bilden wir das nach.
+    // Unix convention: 2 = usage error, 1 = processing error.
+    // The original uses 1 for both; compatibility mode reproduces that.
     std::process::exit(if compat_mode() { 1 } else { 2 });
 }
 
@@ -642,7 +642,7 @@ fn parse_args(args: &[String]) -> Options {
         version: false,
     };
 
-    // Vorab prüfen, damit usage_error() schon im richtigen Modus antwortet.
+    // Check upfront so usage_error() already responds in the right mode.
     if args.iter().any(|a| a == "--compat") {
         COMPAT.store(true, Ordering::Relaxed);
     }
@@ -667,14 +667,14 @@ fn parse_args(args: &[String]) -> Options {
                 i += 1;
                 match args.get(i) {
                     Some(t) => opts.target = Some(t.clone()),
-                    None => usage_error(&format!("fehlendes Ziel für {a}")),
+                    None => usage_error(&format!("missing target for {a}")),
                 }
             }
             "--out-dir" => {
                 i += 1;
                 match args.get(i) {
                     Some(d) if !d.is_empty() => opts.out_dir = Some(PathBuf::from(d)),
-                    _ => usage_error("fehlender Wert für --out-dir"),
+                    _ => usage_error("missing value for --out-dir"),
                 }
             }
             "-" => opts.inputs.push("-".to_string()),
@@ -687,12 +687,12 @@ fn parse_args(args: &[String]) -> Options {
             s if s.starts_with("--out-dir=") => {
                 let value = &s[10..];
                 if value.is_empty() {
-                    usage_error("fehlender Wert für --out-dir");
+                    usage_error("missing value for --out-dir");
                 }
                 opts.out_dir = Some(PathBuf::from(value));
             }
             s if s.starts_with('-') => {
-                usage_error(&format!("unbekannte Option: {s}"));
+                usage_error(&format!("unknown option: {s}"));
             }
             s => opts.inputs.push(s.to_string()),
         }
@@ -710,8 +710,8 @@ struct Source {
 
 fn read_source(input: &str) -> std::io::Result<String> {
     std::fs::read_to_string(input).or_else(|err| {
-        // WASI-preview1 hat kein sinnvolles CWD; bei `--volume $PWD:/w` liegt
-        // eine relative Angabe unter /w. Native Pfade bleiben unberührt.
+        // WASI preview1 has no meaningful CWD; with `--volume $PWD:/w`
+        // a relative path lives under /w. Native paths are left untouched.
         let path = Path::new(input);
         if path.is_relative() {
             let mounted = Path::new("/w").join(path);
@@ -729,7 +729,7 @@ fn load_sources(inputs: &[String]) -> Vec<Source> {
         std::io::stdin()
             .read_to_string(&mut buf)
             .unwrap_or_else(|e| {
-                eprintln!("kann stdin nicht lesen: {e}");
+                eprintln!("cannot read stdin: {e}");
                 std::process::exit(1);
             });
         return vec![Source {
@@ -747,7 +747,7 @@ fn load_sources(inputs: &[String]) -> Vec<Source> {
                 std::io::stdin()
                     .read_to_string(&mut buf)
                     .unwrap_or_else(|e| {
-                        eprintln!("kann stdin nicht lesen: {e}");
+                        eprintln!("cannot read stdin: {e}");
                         std::process::exit(1);
                     });
                 stdin_cache = Some(buf);
@@ -758,7 +758,7 @@ fn load_sources(inputs: &[String]) -> Vec<Source> {
             });
         } else {
             let text = read_source(input).unwrap_or_else(|e| {
-                eprintln!("kann {input} nicht lesen: {e}");
+                eprintln!("cannot read {input}: {e}");
                 std::process::exit(1);
             });
             sources.push(Source {
@@ -780,7 +780,7 @@ pub fn run() {
     }
     if opts.version {
         println!("mitosis-rs {}", env!("CARGO_PKG_VERSION"));
-        println!("Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis");
+        println!("Unofficial fork and port of Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis");
         return;
     }
     if opts.list {
@@ -797,18 +797,18 @@ pub fn run() {
         }
         if ORIGINAL_TARGETS.contains(&to.as_str()) {
             usage_error(&format!(
-                "unbekanntes Ziel: {raw} (bekannt: {})",
+                "unknown target: {raw} (known: {})",
                 TARGETS.join(", ")
             ));
         }
-        // Unbekanntes Ziel. Im Kompatibilitaetsmodus bilden wir den Wortlaut und den
-        // Exit-Code des Originals nach (1); im Standardmodus ist es ein Aufruffehler (2).
+        // Unknown target. Compatibility mode reproduces the original wording and
+        // exit code (1); in standard mode it is a usage error (2).
         if compat_mode() {
             eprintln!("no matching output target for \"{to}\"");
             std::process::exit(1);
         }
         usage_error(&format!(
-            "unbekanntes Ziel: {raw} (bekannt: {})",
+            "unknown target: {raw} (known: {})",
             TARGETS.join(", ")
         ));
     });
@@ -822,7 +822,7 @@ pub fn run() {
                     let rendered = match serde_json::to_string_pretty(&component) {
                         Ok(text) => text,
                         Err(e) => {
-                            eprintln!("IR nicht serialisierbar: {e}");
+                            eprintln!("IR not serializable: {e}");
                             std::process::exit(1);
                         }
                     };
@@ -841,7 +841,7 @@ pub fn run() {
         Some(t) => {
             if let Some(out_dir) = &opts.out_dir {
                 std::fs::create_dir_all(out_dir).unwrap_or_else(|e| {
-                    eprintln!("kann {} nicht anlegen: {e}", out_dir.display());
+                    eprintln!("cannot create {}: {e}", out_dir.display());
                     std::process::exit(1);
                 });
                 for source in &sources {
@@ -865,7 +865,7 @@ pub fn run() {
                         target_extension(&t)
                     ));
                     std::fs::write(&out_path, code).unwrap_or_else(|e| {
-                        eprintln!("kann {} nicht schreiben: {e}", out_path.display());
+                        eprintln!("cannot write {}: {e}", out_path.display());
                         std::process::exit(1);
                     });
                 }
@@ -879,16 +879,16 @@ pub fn run() {
                         }
                     };
                     match mitosis_rs_core::codegen::generate(&t, &component, &source.name, gen_options()) {
-                        // Die Original-CLI hängt beim Schreiben nach stdout immer genau ein Newline
-                        // an (ihr `print`), zusätzlich zum Newline des Generators. Ein byte-genauer
-                        // Ersatz muss das nachbilden — sonst weicht jeder einzelne Vergleich ab
-                        // (gemessen: 74 von 75 Gate-Fällen scheiterten an genau einem Byte).
+                        // The original CLI always appends exactly one newline when writing
+                        // to stdout (its `print`), in addition to the generator's newline.
+                        // A byte-exact replacement must reproduce that — otherwise every single
+                        // comparison differs (measured: 74 of 75 gate cases failed on exactly one byte).
                         Ok(code) if compat_mode() => {
-                            // Original hängt beim Schreiben nach stdout genau ein Newline an.
+                            // Original appends exactly one newline when writing to stdout.
                             println!("{code}")
                         }
                         Ok(code) => {
-                            // Aufgeräumt: genau ein abschließendes Newline, keine Leerzeile.
+                            // Cleaned up: exactly one trailing newline, no blank line.
                             println!("{}", code.trim_end_matches('\n'))
                         }
                         Err(e) => {

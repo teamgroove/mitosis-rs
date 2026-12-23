@@ -1,11 +1,19 @@
 # Gate
 
-Das Gate läuft mit einem Befehl:
+The gate runs with one command:
 
     scripts/gate.sh
 
-Es baut `target/debug/mitosis-rs`, prüft die Aufzeichnung in `rust/app-cases` gegen `testdata/gate/inputs.jsonl` und die aktuelle Vorlage, zeichnet bei fehlenden oder veralteten Fällen mit `scripts/orig.sh` neu auf und spielt danach alle Fälle mit `scripts/mine.sh` ab. Ergebnisse: `testdata/gate/report.json` und `testdata/gate/REPORT.md`.
+It builds `target/debug/mitosis-rs`, checks the recording in `rust/app-cases` against
+`testdata/gate/inputs.jsonl` and the current template, re-records missing or stale cases
+with `scripts/orig.sh`, and then replays all cases with `scripts/mine.sh`. Results:
+`testdata/gate/report.json` and `testdata/gate/REPORT.md`.
 
-Ein grünes Gate (Exit 0) bedeutet: Jeder aufgezeichnete Fall – 25 Eingaben plus 50 generierte Semantic Traps – liefert mit dem Port exakt denselben Exit-Code, dasselbe stdout und dasselbe stderr wie das aktuelle Original. Verglichen wird byte-genau, ohne Normalisierung von Whitespace oder Fehlermeldungen.
+A green gate (exit 0) means: every recorded case — 25 inputs plus 50 generated semantic
+traps — yields with the port exactly the same exit code, the same stdout, and the same
+stderr as the current original. The comparison is byte-exact, without normalizing
+whitespace or error messages.
 
-Ein grünes Gate bedeutet nicht: Korrektheit außerhalb der aufgezeichneten Fälle, Übereinstimmung mit statischen Goldens oder Prettier-konforme Formatierung. Rote Läufe werden mit Exit 1 und den Abweichungen im Bericht beendet; Fälle werden dabei nicht reduziert.
+A green gate does not mean: correctness outside the recorded cases, agreement with
+static goldens, or Prettier-compliant formatting. Red runs end with exit 1 and the
+deviations in the report; cases are not reduced in the process.

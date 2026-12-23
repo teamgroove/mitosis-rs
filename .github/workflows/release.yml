@@ -142,7 +142,7 @@ jobs:
           component="target/wasm32-wasip2/release/mitosis_rs_component.wasm"
           magic="$(head -c 8 "$component" | od -An -tx1 | tr -d ' \n')"
           if [ "$magic" != "0061736d0d000100" ]; then
-            echo "::error::$component ist keine WebAssembly-Component (magic=$magic)"
+            echo "::error::$component is not a WebAssembly component (magic=$magic)"
             exit 1
           fi
 
@@ -158,9 +158,9 @@ jobs:
               -o adapters/js/out; then
             mkdir -p release-artifacts/adapters
             tar -C adapters/js -czf release-artifacts/adapters/js-out.tar.gz out
-            echo "jco-Transpilat erzeugt: adapters/js-out.tar.gz"
+            echo "jco transpilation created: adapters/js-out.tar.gz"
           else
-            echo "::warning::jco-Transpilat fehlgeschlagen; js-out.tar.gz wird nicht veröffentlicht"
+            echo "::warning::jco transpilation failed; js-out.tar.gz will not be published"
           fi
           ls -la release-artifacts release-artifacts/adapters
 

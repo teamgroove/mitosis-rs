@@ -1,7 +1,7 @@
-//! Mitosis-Compiler-Kern: die byte-genaue Kette parse → builder → ir → codegen.
+//! Mitosis compiler core: the byte-exact chain parse → builder → IR → codegen.
 //!
-//! Keine Prozess- oder Datei-Logik; die Binaries in `crates/cli` und
-//! `crates/build` kümmern sich um Argumente und Ein-/Ausgabe.
+//! No process or file logic; the binaries in `crates/cli` and
+//! `crates/build` handle arguments and I/O.
 
 mod builder;
 pub mod codegen;

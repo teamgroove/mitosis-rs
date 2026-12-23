@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Erzeugt aus den Release-Archiven das npm-Paket `mitosis-rs` plus die
-// Plattform-Pakete `@teamgroove/mitosis-rs-<plattform>` (Muster wie esbuild:
-// schmales Hauptpaket + optionale Plattform-Dependencies).
+// Generates the npm package `mitosis-rs` plus the platform packages
+// `@teamgroove/mitosis-rs-<platform>` from the release archives (pattern like
+// esbuild: slim main package + optional platform dependencies).
 //
-// Aufruf:
-//   node scripts/npm-packages.mjs --version v0.0.1 --releases <verzeichnis> \
+// Usage:
+//   node scripts/npm-packages.mjs --version v0.0.1 --releases <directory> \
 //     [--out dist/npm] [--pack]
 //
-// <verzeichnis> enthält die mitgeladenen Release-Assets
-// `mitosis-rs-v<version>-<triple>.tar.gz` bzw. `.zip`.
+// <directory> contains the downloaded release assets
+// `mitosis-rs-v<version>-<triple>.tar.gz` or `.zip`.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,13 +30,13 @@ const PLATFORMS = [
 ];
 
 function fail(message) {
-  console.error(`Fehler: ${message}`);
+  console.error(`Error: ${message}`);
   process.exit(1);
 }
 
 function usage() {
   console.error(
-    'Aufruf: node scripts/npm-packages.mjs --version vX.Y.Z --releases <dir> ' +
+    'Usage: node scripts/npm-packages.mjs --version vX.Y.Z --releases <dir> ' +
       '[--out dist/npm] [--pack]',
   );
   process.exit(1);
@@ -64,18 +64,18 @@ for (let i = 0; i < args.length; i += 1) {
   } else if (arg === '--help' || arg === '-h') {
     usage();
   } else {
-    fail(`unbekannte Option: ${arg}`);
+    fail(`unknown option: ${arg}`);
   }
 }
 
 if (!versionArg || !releasesDir) usage();
 const version = versionArg.replace(/^v/, '');
 if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
-  fail(`unerwartete Version: ${versionArg}`);
+  fail(`unexpected version: ${versionArg}`);
 }
 releasesDir = path.resolve(releasesDir);
 if (!fs.existsSync(releasesDir) || !fs.statSync(releasesDir).isDirectory()) {
-  fail(`Release-Verzeichnis fehlt: ${releasesDir}`);
+  fail(`release directory missing: ${releasesDir}`);
 }
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mitosis-rs-npm-'));
@@ -91,7 +91,7 @@ for (const platform of PLATFORMS) {
   const archiveName = `mitosis-rs-v${version}-${platform.triple}.${platform.ext}`;
   const archivePath = path.join(releasesDir, archiveName);
   if (!fs.existsSync(archivePath)) {
-    fail(`Release-Archiv fehlt: ${archivePath}`);
+    fail(`release archive missing: ${archivePath}`);
   }
 
   const extractDir = path.join(scratch, platform.key);
@@ -111,7 +111,7 @@ for (const platform of PLATFORMS) {
   for (const tool of ['mitosis-rs', 'mitosis-rs-build']) {
     const source = path.join(extractDir, `${tool}${exe}`);
     if (!fs.existsSync(source)) {
-      fail(`${tool}${exe} fehlt in ${archiveName}`);
+      fail(`${tool}${exe} missing from ${archiveName}`);
     }
   }
 
@@ -146,7 +146,7 @@ for (const platform of PLATFORMS) {
     `${JSON.stringify(platformPackage, null, 2)}\n`,
   );
 
-  console.log(`Plattform-Paket vorbereitet: ${packageName} (${platform.triple})`);
+  console.log(`Platform package prepared: ${packageName} (${platform.triple})`);
 }
 
 const mainDir = path.join(outDir, 'packages', 'mitosis-rs');
@@ -162,7 +162,7 @@ fs.writeFileSync(mainPackagePath, `${JSON.stringify(mainPackage, null, 2)}\n`);
 for (const bin of ['bin/mitosis-rs.js', 'bin/mitosis-rs-build.js']) {
   fs.chmodSync(path.join(mainDir, bin), 0o755);
 }
-console.log(`Hauptpaket vorbereitet: ${mainPackage.name}@${version}`);
+console.log(`Main package prepared: ${mainPackage.name}@${version}`);
 
 if (doPack) {
   const tarballsDir = path.join(outDir, 'tarballs');
@@ -177,5 +177,5 @@ if (doPack) {
       stdio: 'inherit',
     });
   }
-  console.log(`Tarballs erzeugt in ${tarballsDir}`);
+  console.log(`Tarballs created in ${tarballsDir}`);
 }

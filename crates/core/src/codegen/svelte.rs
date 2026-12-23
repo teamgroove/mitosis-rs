@@ -1,4 +1,4 @@
-//! IR → Svelte. Referenz: testdata/golden/<name>.svelte.txt
+//! IR → Svelte. Reference: testdata/golden/<name>.svelte.txt
 use serde_json::{Map, Value};
 
 fn node_name(node: &Value) -> &str {
@@ -185,8 +185,8 @@ fn css_to_string(styles: &[(String, Vec<(String, String)>)]) -> String {
     out.join("\n")
 }
 
-/// Hebt einen `key` vom ersten Kind eines `For` in den Schleifen-Scope.
-/// Svelte schreibt den Schlüssel in die `{#each}`-Zeile, nicht als Attribut.
+/// Lifts a `key` from the first child of a `For` into the loop scope.
+/// Svelte writes the key into the `{#each}` line, not as an attribute.
 fn process_for_keys(node: &mut Value) {
     if node.get("name").and_then(Value::as_str) == Some("For") {
         let mut key_code: Option<String> = None;

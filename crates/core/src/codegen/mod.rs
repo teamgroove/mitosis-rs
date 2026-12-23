@@ -1,6 +1,6 @@
-//! IR → Zielcode. Dispatch gehört hierher, die Generatoren in die Nachbardateien.
+//! IR → target code. Dispatch belongs here, the generators live in the sibling files.
 //!
-//! Naht: `generate(target, &component, path, options) -> Result<String, String>`
+//! Seam: `generate(target, &component, path, options) -> Result<String, String>`
 mod alpine;
 mod liquid;
 mod marko;
@@ -12,8 +12,8 @@ mod swift;
 mod taro;
 mod template;
 mod webcomponent;
-/// Alle Ziele, die dieser Compiler kennt — die einzige Liste. CLI, Component und der
-/// Validator lesen sie hier, damit sie nicht wie bisher an drei Stellen getrennt wachsen muss.
+/// All targets known to this compiler — the single source of truth. CLI, Component and the
+/// validator read them here so they don't have to grow separately in three places.
 pub const TARGETS: &[&str] = &[
     "react", "svelte", "vue", "html", "solid", "angular", "qwik", "stencil", "lit",
     "preact", "rsc", "webcomponent", "customElement", "alpine", "liquid", "marko", "taro",
@@ -32,12 +32,12 @@ mod vue;
 
 use serde_json::Value;
 
-/// Betriebsart der Ausgabe.
+/// Output mode.
 ///
-/// `modern` (Standard): aufgeräumter Code — keine Builder.io-Artefakte, keine versteckten
-/// Laufzeit-Abhängigkeiten, sauberere Formatierung.
-/// `modern == false`: byte-genau wie die Original-CLI. Das ist der Kompatibilitätsmodus und
-/// die Grundlage des Byte-Gates; er bildet auch die Schwächen des Originals nach.
+/// `modern` (default): cleaner code — no Builder.io artifacts, no hidden
+/// runtime dependencies, tidier formatting.
+/// `modern == false`: byte-exact like the original CLI. This is compatibility mode and
+/// the basis of the byte gate; it also reproduces the original's quirks.
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub modern: bool,
@@ -54,7 +54,7 @@ impl Default for Options {
     }
 }
 
-/// Endung, die der Projekt-Build für eine Komponente im jeweiligen Ziel schreibt.
+/// Extension that the project build writes for a component in each target.
 pub(crate) fn component_extension(target: &str) -> &'static str {
     match target {
         "react" | "solid" => ".jsx",
@@ -65,10 +65,10 @@ pub(crate) fn component_extension(target: &str) -> &'static str {
     }
 }
 
-/// Schreibt relative Komponenten-Importe im Standardmodus auf die tatsächlich
-/// erzeugte Datei um. Paket-Importe und relative Importe mit anderer Endung
-/// (z. B. `./x.css`) bleiben unberührt; im Kompatibilitätsmodus bleibt alles
-/// byte-gleich zur Original-CLI.
+/// Rewrites relative component imports in standard mode to the file actually
+/// generated. Package imports and relative imports with another extension
+/// (e.g. `./x.css`) are left untouched; in compatibility mode everything stays
+/// byte-identical to the original CLI.
 pub(crate) fn rewrite_import_path(path: &str, target: &str, modern: bool) -> String {
     if !modern || !(path.starts_with("./") || path.starts_with("../")) {
         return path.to_string();
@@ -85,8 +85,8 @@ pub(crate) fn rewrite_import_path(path: &str, target: &str, modern: bool) -> Str
     path.to_string()
 }
 
-/// Zusätzliche Import-Formen aus der IR (Seiteneffekt, Re-Export). Im
-/// Kompatibilitätsmodus werden sie wie im Original nicht ausgegeben.
+/// Additional import forms from the IR (side effect, re-export). In
+/// compatibility mode they are not emitted, just like in the original.
 pub(crate) fn render_extra_import(import: &Value, target: &str, modern: bool) -> Option<String> {
     if !modern {
         return None;
@@ -146,8 +146,8 @@ pub fn generate(
         "stencil" => stencil::generate(component, path, options),
         "lit" => lit::generate(component, path, options),
         "alpine" => alpine::generate(component, path, options),
-        // Das Original gibt fuer customElement genau dieselbe Ausgabe wie fuer webcomponent
-        // (gemessen: identisch). Deshalb ein Alias statt eines zweiten Generators.
+        // The original emits exactly the same output for customElement as for webcomponent
+        // (measured: identical). So this is an alias instead of a second generator.
         "customElement" => webcomponent::generate(component, path, options),
         "liquid" => liquid::generate(component, path, options),
         "marko" => marko::generate(component, path, options),
@@ -160,7 +160,7 @@ pub fn generate(
         "template" => template::generate(component, path, options),
         "webcomponent" => webcomponent::generate(component, path, options),
         other => Err(format!(
-            "unbekanntes Ziel: {other} (bekannt: react, svelte, vue, html, solid, angular, qwik, stencil, lit, alpine, customElement, liquid, marko, mitosis, preact, reactNative, rsc, swift, taro, template, webcomponent)"
+            "unknown target: {other} (known: react, svelte, vue, html, solid, angular, qwik, stencil, lit, alpine, customElement, liquid, marko, mitosis, preact, reactNative, rsc, swift, taro, template, webcomponent)"
         )),
     }
 }

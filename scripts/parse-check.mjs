@@ -1,9 +1,9 @@
-// Parst Svelte- und Vue-Ausgabe mit den Original-Compilern.
+// Parses Svelte and Vue output with the original compilers.
 //
-// Aufruf: node scripts/parse-check.mjs <svelte|vue> [dateiname] < quelle
-// Die Pakete werden über NODE_PATH gefunden (z. B.
+// Usage: node scripts/parse-check.mjs <svelte|vue> [filename] < source
+// Packages are found via NODE_PATH (e.g.
 // NODE_PATH=/home/agents/workspace/projects/mitosis-astro-demo/node_modules).
-// Exit 0 = gültig, 1 = Parser-Fehler, 2 = Paket/Umgebung fehlt.
+// Exit 0 = valid, 1 = parser error, 2 = package/environment missing.
 import fs from "node:fs";
 import { createRequire } from "node:module";
 
@@ -18,7 +18,7 @@ function line(text) {
 
 function failPackage(name, err) {
   process.stderr.write(
-    `Paket ${name} fehlt oder ist nicht ladbar (NODE_PATH=${process.env.NODE_PATH ?? ""}): ${line(err?.message ?? err)}\n`,
+    `package ${name} is missing or not loadable (NODE_PATH=${process.env.NODE_PATH ?? ""}): ${line(err?.message ?? err)}\n`,
   );
   process.exit(2);
 }
@@ -88,5 +88,5 @@ if (target === "vue") {
   process.exit(0);
 }
 
-process.stderr.write(`unbekanntes Ziel für parse-check: ${target}\n`);
+process.stderr.write(`unknown target for parse-check: ${target}\n`);
 process.exit(2);

@@ -1,37 +1,37 @@
-# API — `mitosis-rs` als Service
+# API — `mitosis-rs` as a Service
 
-Eine einzige App auf Wasmer Edge, zwei Hostnamen:
+A single app on Wasmer Edge, two hostnames:
 
-| Host | Rolle |
+| Host | Role |
 |---|---|
-| `api.mitosis.apps.aicore.run` | REST + OpenAPI-Dokument |
+| `api.mitosis.apps.aicore.run` | REST + OpenAPI document |
 | `mcp.mitosis.apps.aicore.run` | MCP (Streamable HTTP, JSON-RPC 2.0) |
 
-Beide Hostnamen liefern **dieselben Routen** aus — der Host entscheidet nicht, was passiert.
-So bleibt der MCP-Endpunkt unter `api/…/mcp` erreichbar und der REST-Endpunkt nicht
-versehentlich auf dem MCP-Host tot.
+Both hostnames serve **the same routes** — the host does not decide what happens.
+This keeps the MCP endpoint reachable at `api/…/mcp` and prevents the REST endpoint
+from accidentally being dead on the MCP host.
 
-Transport: WCGI (`wasm32-wasip1`, `cgi`-Crate, `https://webc.org/runner/wcgi`) — pro Request
-eine frische Instance, kein Zustand. Genau das, was ein Compiler braucht.
+Transport: WCGI (`wasm32-wasip1`, `cgi` crate, `https://webc.org/runner/wcgi`) — one
+fresh instance per request, no state. Exactly what a compiler needs.
 
 ---
 
 ## REST (`/v1`)
 
-Alle Antworten `application/json; charset=utf-8`. Fehler:
+All responses are `application/json; charset=utf-8`. Errors:
 
 ```json
-{ "error": { "code": "unknown_target", "message": "unbekanntes Ziel: xyz" } }
+{ "error": { "code": "unknown_target", "message": "unknown target: xyz" } }
 ```
 
-| Code | HTTP | wann |
+| Code | HTTP | when |
 |---|---|---|
-| `unknown_target` | 400 | Ziel nicht in der Liste |
-| `parse_error` | 400 | Quelltext nicht parsebar |
-| `compile_error` | 400 | Generator bricht ab |
-| `bad_request` | 400 | Body kein JSON / Feld fehlt / zu groß |
-| `not_found` | 404 | Route unbekannt |
-| `method_not_allowed` | 405 | Route bekannt, Methode nicht |
+| `unknown_target` | 400 | target not in the list |
+| `parse_error` | 400 | source cannot be parsed |
+| `compile_error` | 400 | generator aborts |
+| `bad_request` | 400 | body not JSON / field missing / too large |
+| `not_found` | 404 | unknown route |
+| `method_not_allowed` | 405 | route known, method not |
 
 ### `GET /v1/targets`
 
@@ -44,18 +44,18 @@ Alle Antworten `application/json; charset=utf-8`. Fehler:
 
 ### `POST /v1/compile`
 
-Ein Baustein, ein Ziel.
+One component, one target.
 
 ```json
 { "source": "…lite.tsx…", "target": "react", "path": "counter.lite.tsx", "mode": "modern" }
 ```
 
-- `target` (Pflicht) — eines aus `/v1/targets`
-- `source` (Pflicht) — der TSX-Quelltext
-- `path` (optional) — erscheint in Fehlermeldungen, Default `component.lite.tsx`
-- `mode` (optional) — `"modern"` (Default) oder `"compat"`
+- `target` (required) — one from `/v1/targets`
+- `source` (required) — the TSX source
+- `path` (optional) — appears in error messages, default `component.lite.tsx`
+- `mode` (optional) — `"modern"` (default) or `"compat"`
 
-Antwort `200`:
+Response `200`:
 
 ```json
 { "target": "react", "path": "counter.lite.tsx", "mode": "modern", "code": "…", "ms": 3 }
@@ -63,14 +63,14 @@ Antwort `200`:
 
 ### `POST /v1/compile-project`
 
-Mehrere Dateien, ein Ziel — Kind-Komponenten werden aufgelöst.
+Multiple files, one target — child components are resolved.
 
 ```json
 { "files": { "src/App.lite.tsx": "…", "src/Header.lite.tsx": "…" },
   "entry": "src/App.lite.tsx", "target": "react", "mode": "modern" }
 ```
 
-Antwort `200`:
+Response `200`:
 
 ```json
 { "target": "react", "files": { "…": "…" }, "ms": 7 }
@@ -78,7 +78,7 @@ Antwort `200`:
 
 ### `POST /v1/ir`
 
-Der Zwischenstand nach dem Parser — zum Debuggen von Eingaben.
+The intermediate state after the parser — for debugging inputs.
 
 ```json
 { "source": "…lite.tsx…" }   →   { "ir": { … }, "ms": 2 }
@@ -92,43 +92,43 @@ Der Zwischenstand nach dem Parser — zum Debuggen von Eingaben.
 
 ### `GET /openapi.json`
 
-OpenAPI 3.1.0, genau die Routen oben.
+OpenAPI 3.1.0, exactly the routes above.
 
 ---
 
 ## MCP (`POST /mcp`)
 
-JSON-RPC 2.0 über HTTP (MCP Streamable HTTP, ohne SSE-Session):
+JSON-RPC 2.0 over HTTP (MCP Streamable HTTP, without an SSE session):
 
-| Methode | Antwort |
+| Method | Response |
 |---|---|
 | `initialize` | `{ protocolVersion, capabilities: { tools: {} }, serverInfo: { name, version } }` |
-| `notifications/initialized` | `202` ohne Body |
+| `notifications/initialized` | `202` without body |
 | `tools/list` | `{ tools: [ … ] }` |
 | `tools/call` | `{ content: [ { type: "text", text } ], isError? }` |
 | `ping` | `{}` |
 
-Unbekannte Methode → JSON-RPC-Fehler `-32601`. Unbekanntes Werkzeug → `isError: true` mit
-Text, kein HTTP-Fehler (der Client soll die Meldung sehen).
+Unknown method → JSON-RPC error `-32601`. Unknown tool → `isError: true` with
+text, no HTTP error (the client should see the message).
 
-### Werkzeuge
+### Tools
 
-| Werkzeug | Argumente | tut |
+| Tool | Arguments | does |
 |---|---|---|
-| `compile_component` | `source`, `target`, `path?`, `mode?` | wie `POST /v1/compile`, Text = der Code |
-| `compile_project` | `files`, `entry`, `target`, `mode?` | wie `POST /v1/compile-project`, Text = JSON `{pfad: code}` |
-| `list_targets` | — | Text = die 21 Ziele, eine Zeile, kommagetrennt |
-| `emit_ir` | `source` | Text = IR als JSON |
+| `compile_component` | `source`, `target`, `path?`, `mode?` | like `POST /v1/compile`, text = the code |
+| `compile_project` | `files`, `entry`, `target`, `mode?` | like `POST /v1/compile-project`, text = JSON `{path: code}` |
+| `list_targets` | — | text = the 21 targets, one line, comma-separated |
+| `emit_ir` | `source` | text = IR as JSON |
 
-`compile_component` ist das, was ein Modell im Chat braucht: einen TSX-Baustein in ein anderes
-Ziel übersetzen. Die Antwort ist **der Code als Text**, kein JSON-Wrapping — sonst muss das
-Modell es erst wieder auspacken.
+`compile_component` is what a model needs in chat: translate a TSX component into
+another target. The answer is **the code as text**, no JSON wrapping — otherwise
+the model would have to unpack it first.
 
 ---
 
-## Grenzen
+## Limits
 
-- Body max. **1 MB** (`bad_request`, HTTP 413 wäre auch vertretbar — wir nehmen 400 mit Code).
-- Kein Zustand, keine Sessions, kein Rate-Limit im Dienst (macht das Edge-Gateway).
-- `mode` ist der Schalter zwischen „wie das Original" (`compat`) und „mit den Reparaturen"
+- Body max. **1 MB** (`bad_request`, HTTP 413 would also be defensible — we use 400 with code).
+- No state, no sessions, no rate limit in the service (the Edge gateway handles that).
+- `mode` is the switch between "like the original" (`compat`) and "with the fixes"
   (`modern`).

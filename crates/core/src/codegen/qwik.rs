@@ -735,8 +735,8 @@ fn render_css(rules: &[(String, String)]) -> String {
     for (class, code) in rules {
         out.push_str(&format!(".{class} {{\n"));
         for (prop, value) in parse_css_decls(code) {
-            // Die Mitosis-Quelle schreibt Style-Schlüssel in React-Schreibweise (borderRadius).
-            // In einem CSS-Text ist das ungültig — dort gilt border-radius.
+            // The Mitosis source writes style keys in React case (borderRadius).
+            // That is invalid in a CSS text — there border-radius applies.
             out.push_str(&format!("  {}: {value};\n", css_property_name(&prop)));
         }
         out.push_str("}\n");
@@ -754,7 +754,7 @@ fn css_property_name(prop: &str) -> String {
                 out.push('-');
             }
             if i == 0 && prop.len() > 1 && prop.chars().nth(1).is_some_and(char::is_uppercase) {
-                // Anbieter-Präfix: Webkit… -> -webkit…
+                // Vendor prefix: Webkit… -> -webkit…
                 out.push('-');
             }
             out.extend(ch.to_lowercase());
@@ -1077,10 +1077,9 @@ pub fn generate(
         out.push('\n');
         out.push_str(&render_css(&css_rules));
     }
-    // Befund (23.12.2026): Ein JSX-Pragma hilft hier nicht. @qwikdev/astro setzt die
-    // JSX-Runtime selbst (automatic) und lehnt ein Pragma ab; ohne Pragma greift auf einer
-    // Seite mit React/Solid aber deren Runtime. Beides zusammen geht nur, wenn die
-    // tsconfig Qwik als jsxImportSource setzt — dann brauchen die anderen Ziele das
-    // Gegenstück. Offen, siehe docs/COMPAT.md.
+    // Finding (2026-12-23): a JSX pragma does not help here. @qwikdev/astro sets the
+    // JSX runtime itself (automatic) and rejects a pragma; without a pragma, a page with
+    // React/Solid uses their runtime. Both together only work if the tsconfig sets Qwik as
+    // jsxImportSource — then the other targets need the counterpart. Open, see docs/COMPAT.md.
     Ok(out)
 }

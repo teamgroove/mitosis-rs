@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Baut den Port, hält die app-Aufzeichnung aktuell, spielt sie ab und schreibt den Bericht.
-# Exit 0 nur wenn alle aufgezeichneten Fälle exakt übereinstimmen.
+# Builds the port, keeps the app recording current, replays it and writes the report.
+# Exit 0 only if all recorded cases match exactly.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -56,11 +56,11 @@ json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
 sys.stdout.write("\n")
 PY
     {
-        echo "# Gate-Bericht"
+        echo "# Gate Report"
         echo
-        echo "Status: rot"
+        echo "Status: red"
         echo
-        echo "Fehler: $message"
+        echo "Error: $message"
         if [ -n "$log" ] && [ -s "$log" ]; then
             echo
             echo '```text'
@@ -68,18 +68,18 @@ PY
             echo '```'
         fi
     } > testdata/gate/REPORT.md
-    echo "gate: rot ($message)" >&2
+    echo "gate: red ($message)" >&2
 }
 
-echo "[gate] rust-anything suchen" >&2
+echo "[gate] locating rust-anything" >&2
 if ! RA="$(find_rust_anything)"; then
-    write_error_report "rust-anything nicht gefunden"
+    write_error_report "rust-anything not found"
     exit 1
 fi
 
-echo "[gate] Port bauen" >&2
+echo "[gate] building port" >&2
 if ! cargo build --workspace >"$TMP/build.log" 2>&1; then
-    write_error_report "cargo build fehlgeschlagen" "$TMP/build.log"
+    write_error_report "cargo build failed" "$TMP/build.log"
     exit 1
 fi
 
@@ -93,9 +93,9 @@ elif [ ! -f rust/app-cases/rust-anything.json ]; then
     NEED_RECORD=1
 fi
 
-DRIFT_STATUS="nicht geprüft"
+DRIFT_STATUS="not checked"
 if [ "$NEED_RECORD" -eq 0 ]; then
-    echo "[gate] Aufzeichnung auf Drift prüfen" >&2
+    echo "[gate] checking recording for drift" >&2
     DRIFT_EXIT=0
     "$RA" app drift "$ROOT" --build scripts/mine.sh --timeout 60 --json \
         >"$TMP/drift.json" 2>"$TMP/drift.err" || DRIFT_EXIT=$?
@@ -110,24 +110,24 @@ stale = any(data.get(k) for k in ("changed", "recording", "new"))
 sys.exit(1 if stale else 0)
 PY
     then
-        DRIFT_STATUS="aktuell"
+        DRIFT_STATUS="current"
     else
         status=$?
         if [ "$status" -eq 1 ]; then
-            echo "[gate] Drift erkannt, neu aufzeichnen" >&2
+            echo "[gate] drift detected, recording again" >&2
             NEED_RECORD=1
-            DRIFT_STATUS="veraltet"
+            DRIFT_STATUS="stale"
         else
-            echo "[gate] Drift-Prüfung unbrauchbar, neu aufzeichnen" >&2
+            echo "[gate] drift check unusable, recording again" >&2
             NEED_RECORD=1
-            DRIFT_STATUS="unklar"
+            DRIFT_STATUS="unclear"
         fi
     fi
 fi
 
 RECORD_MODE="wiederverwendet"
 if [ "$NEED_RECORD" -eq 1 ]; then
-    echo "[gate] Original aufzeichnen" >&2
+    echo "[gate] recording original" >&2
     rm -rf rust/app-cases
     if ! "$RA" app record "$ROOT" \
         --inputs testdata/gate/inputs.jsonl \
@@ -136,7 +136,7 @@ if [ "$NEED_RECORD" -eq 1 ]; then
         --json \
         -- scripts/orig.sh >"$TMP/record.json" 2>"$TMP/record.err"; then
         cat "$TMP/record.err" >&2 || true
-        write_error_report "app record fehlgeschlagen" "$TMP/record.err"
+        write_error_report "app record failed" "$TMP/record.err"
         exit 1
     fi
     if ! python3 - "$TMP/record.json" <<'PY'
@@ -149,14 +149,14 @@ except Exception:
 sys.exit(0 if data.get("cases", 0) > 0 and data.get("timed_out") == [] else 1)
 PY
     then
-        write_error_report "app record lieferte keine gültige Aufzeichnung" "$TMP/record.json"
+        write_error_report "app record produced no valid recording" "$TMP/record.json"
         exit 1
     fi
     printf '%s\n' "$INPUT_HASH" > rust/gate-inputs.sha256
     RECORD_MODE="neu"
 fi
 
-echo "[gate] Port gegen Aufzeichnung abspielen" >&2
+echo "[gate] replaying port against recording" >&2
 REPLAY_EXIT=0
 "$RA" app replay "$ROOT" --build scripts/mine.sh --timeout 60 --json \
     >"$TMP/replay.json" 2>"$TMP/replay.err" || REPLAY_EXIT=$?
@@ -173,7 +173,7 @@ except Exception as exc:
         "form": "app",
         "green": False,
         "status": "red",
-        "error": f"app replay lieferte kein gültiges JSON: {exc}",
+        "error": f"app replay returned invalid JSON: {exc}",
         "exitCode": int(replay_exit),
     }, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
     sys.stdout.write("\n")
@@ -267,10 +267,10 @@ json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
 sys.stdout.write("\n")
 PY
 then
-    # Bericht konnte nicht geschrieben werden (z.B. Replay-JSON ungültig).
+    # Report could not be written (e.g. invalid replay JSON).
     python3 - "$TMP/replay.err" "$TMP/replay.json" <<'PY' > testdata/gate/REPORT.md
 import sys
-parts = ["# Gate-Bericht\n\nStatus: rot\n\napp replay lieferte kein gültiges JSON.\n"]
+parts = ["# Gate Report\n\nStatus: red\n\napp replay returned invalid JSON.\n"]
 for label, path in (("stderr", sys.argv[1]), ("stdout", sys.argv[2])):
     try:
         text = open(path, encoding="utf-8", errors="replace").read()
@@ -280,7 +280,7 @@ for label, path in (("stderr", sys.argv[1]), ("stdout", sys.argv[2])):
         parts.append(f"\n## {label}\n\n```text\n{text}\n```\n")
 sys.stdout.write("".join(parts))
 PY
-    echo "gate: rot (app replay unlesbar)" >&2
+    echo "gate: red (app replay unreadable)" >&2
     exit 1
 fi
 
@@ -288,11 +288,11 @@ if [ -f rust/app-cases/replay-report.md ]; then
     cp rust/app-cases/replay-report.md testdata/gate/REPORT.md
 else
     {
-        echo "# Gate-Bericht"
+        echo "# Gate Report"
         echo
-        echo "Status: rot"
+        echo "Status: red"
         echo
-        echo "app replay hat keinen Bericht geschrieben."
+        echo "app replay did not write a report."
         if [ -s "$TMP/replay.err" ]; then
             echo
             echo '```text'
@@ -306,7 +306,7 @@ SUMMARY="$(python3 - <<'PY'
 import json
 with open("testdata/gate/report.json", encoding="utf-8") as f:
     r = json.load(f)
-print(f"{'grün' if r.get('green') else 'rot'} ({r.get('passed', 0)}/{r.get('cases', 0)})")
+print(f"{'green' if r.get('green') else 'red'} ({r.get('passed', 0)}/{r.get('cases', 0)})")
 PY
 )"
 echo "gate: $SUMMARY" >&2

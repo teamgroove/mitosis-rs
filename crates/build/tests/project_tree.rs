@@ -12,16 +12,16 @@ fn temp_dir(name: &str) -> PathBuf {
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp dir anlegen");
+    fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
 
 fn write(dir: &Path, rel: &str, content: &str) {
     let path = dir.join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("verzeichnis");
+        fs::create_dir_all(parent).expect("directory");
     }
-    fs::write(path, content).expect("datei schreiben");
+    fs::write(path, content).expect("write file");
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn relative_imports_are_rewritten_per_target() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .output()
-        .expect("build starten");
+        .expect("start build");
     assert!(
         output.status.success(),
         "stderr: {}",
@@ -93,13 +93,13 @@ fn dest_and_files_resolve_against_config_directory_from_foreign_cwd() {
         "export default function App() { return <div>ok</div>; }\n",
     );
     let foreign = dir.join("somewhere");
-    fs::create_dir_all(&foreign).expect("fremdes cwd");
+    fs::create_dir_all(&foreign).expect("foreign cwd");
     let config = project.join("mitosis.config.json");
     let output = Command::new(bin())
         .args(["--config", config.to_str().expect("utf8")])
         .current_dir(&foreign)
         .output()
-        .expect("build starten");
+        .expect("start build");
     assert!(
         output.status.success(),
         "stderr: {}",
@@ -131,11 +131,11 @@ fn cycle_is_reported_with_chain_and_nonzero_exit() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .output()
-        .expect("build starten");
+        .expect("start build");
     assert_ne!(output.status.code(), Some(0));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("Zyklus: src/A.lite.tsx -> src/B.lite.tsx -> src/A.lite.tsx"),
+        stderr.contains("Cycle: src/A.lite.tsx -> src/B.lite.tsx -> src/A.lite.tsx"),
         "stderr: {stderr}"
     );
     let _ = fs::remove_dir_all(&dir);
@@ -157,7 +157,7 @@ fn missing_relative_import_is_reported_with_file_and_name() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .output()
-        .expect("build starten");
+        .expect("start build");
     assert_ne!(output.status.code(), Some(0));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("src/App.lite.tsx"), "stderr: {stderr}");
@@ -181,7 +181,7 @@ fn package_imports_are_not_missing() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .output()
-        .expect("build starten");
+        .expect("start build");
     assert!(
         output.status.success(),
         "stderr: {}",

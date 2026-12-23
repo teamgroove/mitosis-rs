@@ -1,21 +1,21 @@
-//! JS/TS-Transpile in Rust — die Naht für den Projekt-Build.
+//! JS/TS transpile in Rust — the seam for the project build.
 //!
-//! Mitosis' `build` gibt alle Nicht-Mitosis-Dateien an esbuild. In einem wasm-Ziel
-//! ist das unmöglich (kein Linux-ELF ausführbar, kein Subprozess über die
-//! Sprachgrenze). Der Ersatz ist dieselbe oxc-Kette, die auch der Parser benutzt:
+//! Mitosis' `build` hands all non-Mitosis files to esbuild. In a wasm target
+//! that is impossible (no Linux ELF executable, no subprocess across the
+//! language boundary). The replacement is the same oxc chain the parser uses:
 //!
-//!   parse -> semantic (Scoping) -> transform -> codegen
+//!   parse -> semantic (scoping) -> transform -> codegen
 //!
-//! Der Schritt über `oxc_semantic` ist Pflicht: `Transformer::build_with_scoping`
-//! verlangt ein `Scoping`, und das liefert nur der `SemanticBuilder`.
+//! The step through `oxc_semantic` is mandatory: `Transformer::build_with_scoping`
+//! requires a `Scoping`, and only the `SemanticBuilder` provides it.
 //!
-//! Das Original prägt das Ergebnis noch über Babel/esbuild: zwei Leerzeichen
-//! Einrückung, `n =>` statt `(n) =>`, mehrzeilige Objektliterale und kein
-//! abschließendes Semikolon/Newline. Diese gemessenen Formatregeln setzt der
-//! Nachlauf unten über die oxc-Ausgabe. Im Standardmodus bleiben die
-//! Export-Deklarationen (`export const …`) erhalten; nur im Kompatibilitätsmodus
-//! (`MITOSIS_COMPAT`) wird wie bei Babel in eine Export-Liste am Dateiende
-//! umgruppiert.
+//! The original further shapes the result through Babel/esbuild: two-space
+//! indentation, `n =>` instead of `(n) =>`, multiline object literals, and no
+//! trailing semicolon/newline. The measured formatting rules are applied by the
+//! post-processing below on the oxc output. In standard mode the
+//! export declarations (`export const …`) remain; only in compatibility mode
+//! (`MITOSIS_COMPAT`) are they regrouped into an export list at the end of the file,
+//! as with Babel.
 use std::path::Path;
 
 use oxc_allocator::Allocator;
@@ -25,25 +25,25 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 use oxc_transformer::{TransformOptions, Transformer};
 
-/// Übersetzt eine einzelne Nicht-Mitosis-Datei nach JavaScript.
+/// Translates a single non-Mitosis file to JavaScript.
 ///
-/// `path` entscheidet über die Sprache (`.ts`, `.tsx`, `.js`, `.jsx`).
-/// `target` bleibt vorerst ungenutzt — die Import-Endungen setzt der Build.
+/// `path` determines the language (`.ts`, `.tsx`, `.js`, `.jsx`).
+/// `target` remains unused for now — the build sets the import extensions.
 pub fn transpile(source: &str, path: &str, _target: &str) -> Result<String, String> {
     let source_type =
-        SourceType::from_path(path).map_err(|e| format!("{path}: unbekannte Dateiendung ({e})"))?;
+        SourceType::from_path(path).map_err(|e| format!("{path}: unknown file extension ({e})"))?;
 
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type).parse();
     if parsed.diagnostics.has_errors() {
         return Err(format!(
-            "{path}: Syntaxfehler ({} Meldungen)",
+            "{path}: syntax error ({} messages)",
             parsed.diagnostics.len()
         ));
     }
     let mut program = parsed.program;
 
-    // Der Transformer braucht Scoping; ohne diesen Schritt kompiliert es nicht.
+    // The transformer needs scoping; without this step it does not compile.
     let semantic = SemanticBuilder::new()
         .with_excess_capacity(2.0)
         .with_enum_eval(true)
@@ -62,7 +62,7 @@ pub fn transpile(source: &str, path: &str, _target: &str) -> Result<String, Stri
         .build_with_scoping(scoping, &mut program);
     if transformed.diagnostics.has_errors() {
         return Err(format!(
-            "{path}: Transform-Fehler ({} Meldungen)",
+            "{path}: transform error ({} messages)",
             transformed.diagnostics.len()
         ));
     }
@@ -120,7 +120,7 @@ step((generator = generator.apply(__this, __arguments)).next());\n  \
 };";
 
 // ---------------------------------------------------------------------------
-// Export-Regruppierung (wie esbuild: Deklarationen ohne `export`, Liste am Ende)
+// Export regrouping (like esbuild: declarations without `export`, list at the end)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,7 +231,7 @@ fn regroup_exports(code: &str) -> (String, Vec<ExportSpec>) {
             continue;
         }
 
-        // `export * from ...` und alles Unerwartete bleibt unverändert.
+        // `export * from ...` and anything unexpected remains unchanged.
         lines.push(line.to_string());
         line_index += 1;
     }
@@ -295,7 +295,7 @@ fn declared_names(rest: &str) -> Vec<String> {
         return is_identifier(&name).then_some(name).into_iter().collect();
     }
 
-    // Variablendeklaration: Namen vor `=` auf oberster Ebene, durch Komma getrennt.
+    // Variable declaration: names before `=` at top level, separated by commas.
     let bytes = after.as_bytes();
     let mut names = Vec::new();
     let mut pos = 0;
@@ -324,7 +324,7 @@ fn declared_names(rest: &str) -> Vec<String> {
             break;
         }
         if bytes[pos] == b'=' {
-            // Initialisierer bis zum nächsten Komma auf oberster Ebene überspringen.
+            // Skip initializer up to the next comma at the top level.
             depth = 0;
             pos += 1;
             while pos < bytes.len() {
@@ -375,8 +375,8 @@ fn append_exports(code: &str, exports: Vec<ExportSpec>) -> String {
 // Kleine JS-Scanner-Helfer
 // ---------------------------------------------------------------------------
 
-/// Wenn an `index` ein String/Template/Kommentar beginnt, gibt es den Index
-/// direkt danach zurück.
+/// If a string/template/comment starts at `index`, return the index
+/// directly after it.
 fn skip_literal_or_comment(code: &str, index: usize) -> Option<usize> {
     let bytes = code.as_bytes();
     let len = bytes.len();
@@ -582,7 +582,7 @@ fn lower_async_functions(code: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Klassenfelder (esbuild target es6: Instanzfelder in den Konstruktor)
+// Class fields (esbuild target es6: instance fields into the constructor)
 // ---------------------------------------------------------------------------
 
 fn count_braces(line: &str) -> i32 {
@@ -888,7 +888,7 @@ fn expand_object_literals_into(code: &str, out: &mut String, state: &mut LineSta
 }
 
 // ---------------------------------------------------------------------------
-// Babel: einzelner Arrow-Parameter ohne Klammern
+// Babel: single arrow parameter without parentheses
 // ---------------------------------------------------------------------------
 
 fn strip_arrow_single_param_parens(code: &str) -> String {
@@ -932,8 +932,8 @@ fn strip_arrow_single_param_parens(code: &str) -> String {
 mod tests {
     use super::transpile;
 
-    /// Standardmodus: `export const` bleibt erhalten, nur Typen und Format werden
-    /// angepasst; kein abschließendes Newline.
+    /// Standard mode: `export const` remains, only types and formatting are
+    /// adjusted; no trailing newline.
     #[test]
     fn transpiles_typescript_in_modern_mode() {
         let source = "export const double = (n: number): number => n * 2;\n\
@@ -941,6 +941,6 @@ mod tests {
         let expected = "export const double = n => n * 2;\n\
                         export function greet(name) {\n  return `hi ${name}`;\n}";
         let got = transpile(source, "helper.ts", "react").expect("transpile");
-        assert_eq!(got, expected, "\n--- erwartet ---\n{expected}\n--- bekommen ---\n{got}");
+        assert_eq!(got, expected, "\n--- expected ---\n{expected}\n--- got ---\n{got}");
     }
 }

@@ -1,8 +1,8 @@
-//! REST-, OpenAPI- und MCP-Logik des Edge-Dienstes.
+//! REST, OpenAPI, and MCP logic of the edge service.
 //!
-//! [`route`] ist bewusst frei von CGI/WASI: `(method, path, body)` hinein,
-//! `(status, body)` heraus. Dadurch läuft dieselbe Logik nativ in `cargo test`
-//! und im wasm-Binary hinter `cgi::handle`.
+//! [`route`] is deliberately free of CGI/WASI: `(method, path, body)` in,
+//! `(status, body)` out. This lets the same logic run natively in `cargo test`
+//! and in the wasm binary behind `cgi::handle`.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -56,13 +56,13 @@ impl ApiError {
     }
 }
 
-/// Zentrale Route: alle Methoden und Pfade des Dienstes.
+/// Central route: all methods and paths of the service.
 pub fn route(method: &str, path: &str, body: &str) -> (u16, String) {
     let path = path.split('?').next().unwrap_or(path);
 
     if body.len() > MAX_BODY {
         return ApiError::bad_request(format!(
-            "Body zu groß: {} Bytes (max. {MAX_BODY})",
+            "Body too large: {} bytes (max. {MAX_BODY})",
             body.len()
         ))
         .to_response();
@@ -82,10 +82,10 @@ pub fn route(method: &str, path: &str, body: &str) -> (u16, String) {
         | (_, "/mcp") => ApiError::new(
             405,
             "method_not_allowed",
-            format!("Methode {method} ist für {path} nicht erlaubt"),
+            format!("Method {method} is not allowed for {path}"),
         )
         .to_response(),
-        _ => ApiError::new(404, "not_found", format!("Route nicht gefunden: {path}")).to_response(),
+        _ => ApiError::new(404, "not_found", format!("Route not found: {path}")).to_response(),
     }
 }
 
@@ -93,8 +93,8 @@ fn overview() -> (u16, String) {
     let body = json!({
         "name": "mitosis-rs",
         "version": VERSION,
-        "description": "Mitosis-Komponenten (TSX) in Zielsprachen übersetzen",
-        "fork": "Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
+        "description": "Translate Mitosis components (TSX) into target languages",
+        "fork": "Unofficial fork and port of Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
         "links": {
             "targets": "/v1/targets",
             "compile": "/v1/compile",
@@ -113,7 +113,7 @@ fn health() -> (u16, String) {
         "status": "ok",
         "targets": codegen::TARGETS.len(),
         "version": VERSION,
-        "fork": "Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
+        "fork": "Unofficial fork and port of Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
     });
     (200, body.to_string())
 }
@@ -128,10 +128,10 @@ fn targets() -> (u16, String) {
 
 fn parse_object(body: &str) -> ApiResult<Map<String, Value>> {
     let value: Value = serde_json::from_str(body)
-        .map_err(|error| ApiError::bad_request(format!("Body ist kein gültiges JSON: {error}")))?;
+        .map_err(|error| ApiError::bad_request(format!("Body is not valid JSON: {error}")))?;
     match value {
         Value::Object(object) => Ok(object),
-        _ => Err(ApiError::bad_request("Body muss ein JSON-Objekt sein")),
+        _ => Err(ApiError::bad_request("Body must be a JSON object")),
     }
 }
 
@@ -139,9 +139,9 @@ fn required_str(object: &Map<String, Value>, field: &str) -> ApiResult<String> {
     match object.get(field) {
         Some(Value::String(value)) => Ok(value.clone()),
         Some(_) => Err(ApiError::bad_request(format!(
-            "Feld '{field}' muss ein String sein"
+            "Field '{field}' must be a string"
         ))),
-        None => Err(ApiError::bad_request(format!("Feld '{field}' fehlt"))),
+        None => Err(ApiError::bad_request(format!("Field '{field}' is missing"))),
     }
 }
 
@@ -150,7 +150,7 @@ fn optional_str(object: &Map<String, Value>, field: &str) -> ApiResult<Option<St
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
         Some(_) => Err(ApiError::bad_request(format!(
-            "Feld '{field}' muss ein String sein"
+            "Field '{field}' must be a string"
         ))),
     }
 }
@@ -162,7 +162,7 @@ fn check_target(target: &str) -> ApiResult<()> {
         Err(ApiError::new(
             400,
             "unknown_target",
-            format!("unbekanntes Ziel: {target}"),
+            format!("unknown target: {target}"),
         ))
     }
 }
@@ -173,14 +173,14 @@ fn parse_mode(object: &Map<String, Value>) -> ApiResult<(&'static str, Options)>
         None | Some("modern") => Ok(("modern", Options::MODERN)),
         Some("compat") => Ok(("compat", Options::COMPAT)),
         Some(other) => Err(ApiError::bad_request(format!(
-            "unbekannter Modus: {other} (bekannt: modern, compat)"
+            "unknown mode: {other} (known: modern, compat)"
         ))),
     }
 }
 
 fn build_component(source: &str, path: &str) -> ApiResult<Value> {
     mitosis_rs_core::build(source).map_err(|error| {
-        let message = error.replacen("<eingabe>", path, 1);
+        let message = error.replacen("<input>", path, 1);
         if message.contains(": parse:") {
             ApiError::parse_error(message)
         } else {
@@ -209,14 +209,14 @@ fn compile_component(
 fn parse_files(object: &Map<String, Value>) -> ApiResult<Vec<(String, String)>> {
     let value = object
         .get("files")
-        .ok_or_else(|| ApiError::bad_request("Feld 'files' fehlt"))?;
+        .ok_or_else(|| ApiError::bad_request("Field 'files' is missing"))?;
     let files = value
         .as_object()
-        .ok_or_else(|| ApiError::bad_request("Feld 'files' muss ein Objekt sein"))?;
+        .ok_or_else(|| ApiError::bad_request("Field 'files' must be an object"))?;
     let mut out = Vec::with_capacity(files.len());
     for (path, source) in files {
         let source = source.as_str().ok_or_else(|| {
-            ApiError::bad_request(format!("Datei '{path}' muss ein String sein"))
+            ApiError::bad_request(format!("File '{path}' must be a string"))
         })?;
         out.push((path.clone(), source.to_string()));
     }
@@ -239,12 +239,12 @@ fn compile_project_files(
     components.dedup();
     if components.is_empty() {
         return Err(ApiError::compile_error(
-            "keine Komponenten gefunden: die Dateiliste enthält keine .lite.tsx-Datei",
+            "no components found: the file list contains no .lite.tsx file",
         ));
     }
     if entry.is_empty() || !all_files.contains(entry) {
         return Err(ApiError::compile_error(format!(
-            "Einstiegskomponente nicht gefunden: {entry}"
+            "entry component not found: {entry}"
         )));
     }
 
@@ -258,7 +258,7 @@ fn compile_project_files(
     for rel in &order {
         let source = source_map
             .get(rel.as_str())
-            .ok_or_else(|| ApiError::compile_error(format!("{rel}: Quelle fehlt")))?;
+            .ok_or_else(|| ApiError::compile_error(format!("{rel}: source missing")))?;
         let component = build_component(source, rel)?;
         let code = codegen::generate(target, &component, rel, options).map_err(|error| {
             let message = if error.starts_with(rel.as_str()) {
@@ -386,7 +386,7 @@ fn ir_endpoint(body: &str) -> (u16, String) {
 }
 
 // ---------------------------------------------------------------------------
-// MCP: JSON-RPC 2.0 über HTTP, ohne Session/SSE
+// MCP: JSON-RPC 2.0 over HTTP, without session/SSE
 // ---------------------------------------------------------------------------
 
 fn mcp_endpoint(body: &str) -> (u16, String) {
@@ -406,11 +406,11 @@ fn mcp_endpoint(body: &str) -> (u16, String) {
     };
 
     let Some(object) = request.as_object() else {
-        return rpc_error(Value::Null, -32600, "Invalid Request: Body muss ein Objekt sein");
+        return rpc_error(Value::Null, -32600, "Invalid Request: Body must be an object");
     };
     let id = object.get("id").cloned().unwrap_or(Value::Null);
     let Some(method) = object.get("method").and_then(Value::as_str) else {
-        return rpc_error(id, -32600, "Invalid Request: Feld 'method' fehlt");
+        return rpc_error(id, -32600, "Invalid Request: field 'method' is missing");
     };
     let params = object.get("params");
 
@@ -438,7 +438,7 @@ fn mcp_endpoint(body: &str) -> (u16, String) {
         "ping" => rpc_result(id, json!({})),
         "tools/list" => rpc_result(id, json!({ "tools": tool_definitions() })),
         "tools/call" => tools_call(id, params),
-        other => rpc_error(id, -32601, &format!("Methode nicht gefunden: {other}")),
+        other => rpc_error(id, -32601, &format!("Method not found: {other}")),
     }
 }
 
@@ -496,39 +496,39 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "compile_component",
-            "description": "Einen Mitosis-Baustein (TSX) in ein Ziel übersetzen. Antwort ist der erzeugte Code als Text.",
+            "description": "Translate one Mitosis component (TSX) into a target. The answer is the generated code as text.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "source": { "type": "string", "description": "TSX-Quelltext der .lite.tsx-Komponente" },
-                    "target": { "type": "string", "description": "Ziel aus list_targets, z. B. react oder svelte" },
-                    "path": { "type": "string", "description": "Dateiname für Fehlermeldungen (Default: component.lite.tsx)" },
-                    "mode": { "type": "string", "enum": ["modern", "compat"], "description": "modern (Default) oder compat" },
+                    "source": { "type": "string", "description": "TSX source of the .lite.tsx component" },
+                    "target": { "type": "string", "description": "target from list_targets, e.g. react or svelte" },
+                    "path": { "type": "string", "description": "filename for error messages (default: component.lite.tsx)" },
+                    "mode": { "type": "string", "enum": ["modern", "compat"], "description": "modern (default) or compat" },
                 },
                 "required": ["source", "target"],
             },
         },
         {
             "name": "compile_project",
-            "description": "Mehrere Mitosis-Komponenten als Projekt in ein Ziel übersetzen. Antwort ist JSON {pfad: code}.",
+            "description": "Translate multiple Mitosis components as a project into one target. The answer is JSON {path: code}.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "files": {
                         "type": "object",
                         "additionalProperties": { "type": "string" },
-                        "description": "Pfad zu TSX-Quelltext",
+                        "description": "path to TSX source",
                     },
-                    "entry": { "type": "string", "description": "Pfad der Einstiegskomponente" },
-                    "target": { "type": "string", "description": "Ziel aus list_targets" },
-                    "mode": { "type": "string", "enum": ["modern", "compat"], "description": "modern (Default) oder compat" },
+                    "entry": { "type": "string", "description": "path of the entry component" },
+                    "target": { "type": "string", "description": "target from list_targets" },
+                    "mode": { "type": "string", "enum": ["modern", "compat"], "description": "modern (default) or compat" },
                 },
                 "required": ["files", "entry", "target"],
             },
         },
         {
             "name": "list_targets",
-            "description": "Alle verfügbaren Zielsprachen, eine Zeile, kommagetrennt.",
+            "description": "All available target languages, one line, comma-separated.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -536,11 +536,11 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "emit_ir",
-            "description": "Die Mitosis-IR einer Komponente als JSON ausgeben.",
+            "description": "Print the Mitosis IR of a component as JSON.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "source": { "type": "string", "description": "TSX-Quelltext der .lite.tsx-Komponente" },
+                    "source": { "type": "string", "description": "TSX source of the .lite.tsx component" },
                 },
                 "required": ["source"],
             },
@@ -554,13 +554,13 @@ fn tools_call(id: Value, params: Option<&Value>) -> (u16, String) {
         .and_then(|params| params.get("name"))
         .and_then(Value::as_str)
     else {
-        return rpc_error(id, -32602, "Invalid params: Feld 'name' fehlt");
+        return rpc_error(id, -32602, "Invalid params: field 'name' is missing");
     };
 
     let args = match params.and_then(|params| params.get("arguments")) {
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(args)) => args.clone(),
-        Some(_) => return tool_error(id, "arguments muss ein JSON-Objekt sein"),
+        Some(_) => return tool_error(id, "arguments must be a JSON object"),
     };
 
     match name {
@@ -583,11 +583,11 @@ fn tools_call(id: Value, params: Option<&Value>) -> (u16, String) {
         "emit_ir" => match run_ir(&args) {
             Ok(outcome) => match serde_json::to_string_pretty(&outcome.ir) {
                 Ok(text) => tool_text(id, text),
-                Err(error) => tool_error(id, format!("IR nicht serialisierbar: {error}")),
+                Err(error) => tool_error(id, format!("IR not serializable: {error}")),
             },
             Err(error) => tool_error(id, format!("{}: {}", error.code, error.message)),
         },
-        other => tool_error(id, format!("unbekanntes Werkzeug: {other}")),
+        other => tool_error(id, format!("unknown tool: {other}")),
     }
 }
 
@@ -600,9 +600,9 @@ fn openapi() -> (u16, String) {
         "openapi": "3.1.0",
         "info": {
             "title": "mitosis-rs API",
-            "description": "Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
+            "description": "Unofficial fork and port of Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
             "version": VERSION,
-            "description": "Mitosis-Komponenten (TSX) per REST, OpenAPI und MCP übersetzen.",
+            "description": "Translate Mitosis components (TSX) via REST, OpenAPI, and MCP.",
         },
         "servers": [
             { "url": "https://api.mitosis.apps.aicore.run" }
@@ -610,10 +610,10 @@ fn openapi() -> (u16, String) {
         "paths": {
             "/": {
                 "get": {
-                    "summary": "Übersicht und Links",
+                    "summary": "Overview and links",
                     "responses": {
                         "200": {
-                            "description": "Dienstübersicht",
+                            "description": "Service overview",
                             "content": {
                                 "application/json": {
                                     "schema": { "type": "object" }
@@ -625,7 +625,7 @@ fn openapi() -> (u16, String) {
             },
             "/health": {
                 "get": {
-                    "summary": "Gesundheitsstatus",
+                    "summary": "Health status",
                     "responses": {
                         "200": {
                             "description": "Status",
@@ -640,10 +640,10 @@ fn openapi() -> (u16, String) {
             },
             "/v1/targets": {
                 "get": {
-                    "summary": "Verfügbare Ziele",
+                    "summary": "Available targets",
                     "responses": {
                         "200": {
-                            "description": "Zielliste",
+                            "description": "Target list",
                             "content": {
                                 "application/json": {
                                     "schema": { "$ref": "#/components/schemas/TargetsResponse" }
@@ -655,7 +655,7 @@ fn openapi() -> (u16, String) {
             },
             "/v1/compile": {
                 "post": {
-                    "summary": "Eine Komponente in ein Ziel übersetzen",
+                    "summary": "Translate one component into a target",
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -666,7 +666,7 @@ fn openapi() -> (u16, String) {
                     },
                     "responses": {
                         "200": {
-                            "description": "Erzeugter Code",
+                            "description": "Generated code",
                             "content": {
                                 "application/json": {
                                     "schema": { "$ref": "#/components/schemas/CompileResponse" }
@@ -679,7 +679,7 @@ fn openapi() -> (u16, String) {
             },
             "/v1/compile-project": {
                 "post": {
-                    "summary": "Mehrere Komponenten als Projekt übersetzen",
+                    "summary": "Translate multiple components as a project",
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -690,7 +690,7 @@ fn openapi() -> (u16, String) {
                     },
                     "responses": {
                         "200": {
-                            "description": "Erzeugte Dateien",
+                            "description": "Generated files",
                             "content": {
                                 "application/json": {
                                     "schema": { "$ref": "#/components/schemas/CompileProjectResponse" }
@@ -703,7 +703,7 @@ fn openapi() -> (u16, String) {
             },
             "/v1/ir": {
                 "post": {
-                    "summary": "IR einer Komponente ausgeben",
+                    "summary": "Print a component's IR",
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -727,7 +727,7 @@ fn openapi() -> (u16, String) {
             },
             "/openapi.json": {
                 "get": {
-                    "summary": "Dieses OpenAPI-Dokument",
+                    "summary": "This OpenAPI document",
                     "responses": {
                         "200": {
                             "description": "OpenAPI 3.1.0",
@@ -753,7 +753,7 @@ fn openapi() -> (u16, String) {
                     },
                     "responses": {
                         "200": {
-                            "description": "JSON-RPC-Antwort",
+                            "description": "JSON-RPC response",
                             "content": {
                                 "application/json": {
                                     "schema": { "type": "object" }
@@ -761,7 +761,7 @@ fn openapi() -> (u16, String) {
                             }
                         },
                         "202": {
-                            "description": "Notification angenommen (ohne Body)"
+                            "description": "Notification accepted (no body)"
                         },
                         "400": { "$ref": "#/components/responses/Error" }
                     }
@@ -818,7 +818,7 @@ fn openapi() -> (u16, String) {
                     "type": "object",
                     "required": ["source", "target"],
                     "properties": {
-                        "source": { "type": "string", "description": "TSX-Quelltext" },
+                        "source": { "type": "string", "description": "TSX source" },
                         "target": { "type": "string" },
                         "path": { "type": "string", "default": "component.lite.tsx" },
                         "mode": { "type": "string", "enum": ["modern", "compat"], "default": "modern" }
@@ -888,7 +888,7 @@ fn openapi() -> (u16, String) {
             },
             "responses": {
                 "Error": {
-                    "description": "Fehler",
+                    "description": "Error",
                     "content": {
                         "application/json": {
                             "schema": { "$ref": "#/components/schemas/Error" }
@@ -910,7 +910,7 @@ mod tests {
 }"#;
 
     fn json_body(response: &(u16, String)) -> Value {
-        serde_json::from_str(&response.1).expect("Antwort ist JSON")
+        serde_json::from_str(&response.1).expect("response is JSON")
     }
 
     fn rpc(method: &str, id: u64, params: Value) -> Value {
@@ -926,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    fn health_und_uebersicht() {
+    fn health_and_overview() {
         let health = route("GET", "/health", "");
         assert_eq!(health.0, 200);
         let value = json_body(&health);
@@ -943,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn targets_kommen_aus_dem_kern() {
+    fn targets_come_from_the_core() {
         let response = route("GET", "/v1/targets", "");
         assert_eq!(response.0, 200);
         let value = json_body(&response);
@@ -959,7 +959,7 @@ mod tests {
     }
 
     #[test]
-    fn compile_react_und_svelte() {
+    fn compile_react_and_svelte() {
         for target in ["react", "svelte"] {
             let body = json!({
                 "source": SOURCE,
@@ -980,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn compile_compat_modus() {
+    fn compile_compat_mode() {
         let body = json!({ "source": SOURCE, "target": "react", "mode": "compat" });
         let response = route("POST", "/v1/compile", &body.to_string());
         assert_eq!(response.0, 200, "{}", response.1);
@@ -988,7 +988,7 @@ mod tests {
     }
 
     #[test]
-    fn unbekanntes_ziel_und_fehlerfaelle() {
+    fn unknown_target_and_error_cases() {
         let body = json!({ "source": SOURCE, "target": "xyz" });
         let response = route("POST", "/v1/compile", &body.to_string());
         assert_eq!(response.0, 400);
@@ -1023,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    fn compile_project_loest_kind_auf() {
+    fn compile_project_resolves_child() {
         let body = json!({
             "files": {
                 "src/App.lite.tsx": "import Header from './Header.lite.tsx';\nexport default function App() { return <div><Header /></div>; }",
@@ -1042,7 +1042,7 @@ mod tests {
     }
 
     #[test]
-    fn ir_und_openapi() {
+    fn ir_and_openapi() {
         let body = json!({ "source": SOURCE });
         let response = route("POST", "/v1/ir", &body.to_string());
         assert_eq!(response.0, 200, "{}", response.1);
@@ -1064,13 +1064,13 @@ mod tests {
             "/openapi.json",
             "/mcp",
         ] {
-            assert!(paths.contains_key(path), "Pfad fehlt: {path}");
+            assert!(paths.contains_key(path), "path missing: {path}");
         }
         assert_eq!(paths.len(), 8);
     }
 
     #[test]
-    fn mcp_initialize_list_call_und_fehler() {
+    fn mcp_initialize_list_call_and_errors() {
         let init = rpc(
             "initialize",
             1,

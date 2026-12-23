@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Eine Kette, die vor jedem Merge laufen muss — in dieser Reihenfolge.
+# A chain that must run before every merge — in this order.
 #
-# Grund: einzeln grüne Lanes sind zusammen nicht grün. Am 22.12.2026 brachte
-# eine Lane 2879 Zeilen neuen Code ein, den die clippy-Lane nie gesehen hatte —
-# 13 neue Fehler nach dem Merge, bei zwei vorher grünen Branches.
+# Reason: lanes that are green individually are not green together. On 2026-12-22,
+# one lane merged 2879 lines of new code that the clippy lane had never seen —
+# 13 new errors after the merge, with two previously green branches.
 #
 #   ./scripts/check.sh
 #
@@ -17,7 +17,7 @@ step() {
 
 step "1/3 cargo test"
 if ! cargo test --workspace --quiet 2>&1 | grep -E "^test result|^error"; then
-  echo "cargo test fehlgeschlagen"
+  echo "cargo test failed"
   fail=1
 fi
 cargo test --workspace --quiet >/dev/null 2>&1 || fail=1
@@ -25,11 +25,11 @@ cargo test --workspace --quiet >/dev/null 2>&1 || fail=1
 step "2/3 clippy -D warnings"
 if ./scripts/clippy.sh; then :; else fail=1; fi
 
-step "3/3 Verhalten gegen die Goldens"
+step "3/3 behavior against the goldens"
 if python3 scripts/compare.py; then :; else fail=1; fi
 
 if [ "$fail" -ne 0 ]; then
-  printf '\nROT — nicht mergen.\n'
+  printf '\nRED — do not merge.\n'
   exit 1
 fi
-printf '\nGRÜN — mergebar.\n'
+printf '\nGREEN — mergeable.\n'
