@@ -1,4 +1,6 @@
 /target
+# Build-Verzeichnisse in Unterbaeumen (z. B. testdata/gate/crate/target)
+target/
 node_modules/
 agent.log
 .agent-prompt.txt
