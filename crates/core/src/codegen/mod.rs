@@ -1,6 +1,18 @@
 //! IR → Zielcode. Dispatch gehört hierher, die Generatoren in die Nachbardateien.
 //!
 //! Naht: `generate(target, &component, path, options) -> Result<String, String>`
+mod alpine;
+mod custom_element;
+mod liquid;
+mod marko;
+mod mitosis;
+mod preact;
+mod react_native;
+mod rsc;
+mod swift;
+mod taro;
+mod template;
+mod webcomponent;
 mod angular;
 mod html;
 mod lit;
@@ -126,8 +138,20 @@ pub fn generate(
         "qwik" => qwik::generate(component, path, options),
         "stencil" => stencil::generate(component, path, options),
         "lit" => lit::generate(component, path, options),
+        "alpine" => alpine::generate(component, path, options),
+        "customElement" => custom_element::generate(component, path, options),
+        "liquid" => liquid::generate(component, path, options),
+        "marko" => marko::generate(component, path, options),
+        "mitosis" => mitosis::generate(component, path, options),
+        "preact" => preact::generate(component, path, options),
+        "reactNative" => react_native::generate(component, path, options),
+        "rsc" => rsc::generate(component, path, options),
+        "swift" => swift::generate(component, path, options),
+        "taro" => taro::generate(component, path, options),
+        "template" => template::generate(component, path, options),
+        "webcomponent" => webcomponent::generate(component, path, options),
         other => Err(format!(
-            "unbekanntes Ziel: {other} (bekannt: react, svelte, vue, html, solid, angular, qwik, stencil, lit)"
+            "unbekanntes Ziel: {other} (bekannt: react, svelte, vue, html, solid, angular, qwik, stencil, lit, alpine, customElement, liquid, marko, mitosis, preact, reactNative, rsc, swift, taro, template, webcomponent)"
         )),
     }
 }

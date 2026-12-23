@@ -1006,7 +1006,15 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         out.push_str("} from \"@stencil/core\";\n");
     }
     out.push_str("\n@Component({\n");
-    out.push_str(&format!("  tag: \"{}\",\n", dash_case(name)));
+    // Ein Web-Component-Name MUSS einen Bindestrich enthalten (WHATWG-Spezifikation).
+    // Das Original gibt für "Counter" einfach "counter" aus — Stencil bricht dann ab.
+    // Im Standardmodus bekommt ein namenloses Tag das Präfix "x-" — kurz und kollisionsarm
+    // (das Lit-Ziel vergibt "my-", beide auf einer Seite wären sonst dasselbe Element).
+    let mut tag = dash_case(name);
+    if options.modern && !tag.contains('-') {
+        tag = format!("x-{tag}");
+    }
+    out.push_str(&format!("  tag: \"{tag}\",\n"));
     if let Some((css_node, code)) = root_node.and_then(find_css_node).and_then(|node| {
         binding_code(node, "css").map(|code| (node, code))
     }) {

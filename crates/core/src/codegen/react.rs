@@ -213,6 +213,12 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
 
     out.push_str("}\n\n");
     out.push_str(&format!("export default {name};\n"));
+    // Auf einer Seite, deren tsconfig Qwik als jsxImportSource setzt (für @qwikdev/astro),
+    // braucht diese Ausgabe ihr eigenes Gegenstück — sonst kompiliert der Bundler ihr JSX
+    // mit Qwiks Runtime. Nur im Standardmodus, damit --compat byte-gleich bleibt.
+    if options.modern {
+        out = format!("/** @jsxImportSource react */\n{out}");
+    }
     out
 }
 

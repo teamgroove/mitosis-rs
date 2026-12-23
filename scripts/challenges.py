@@ -31,7 +31,7 @@ CHALLENGE_DIR = ROOT / "testdata" / "challenges"
 import os as _os
 
 TARGETS = _os.environ.get(
-    "TARGETS", "react,svelte,vue,html,solid,angular,qwik,stencil,lit"
+    "TARGETS", "react,svelte,vue,html,solid,angular,qwik,stencil,lit,alpine,customElement,liquid,marko,mitosis,preact,reactNative,rsc,swift,taro,template,webcomponent"
 ).split(",")
 EXT = {"react": "jsx", "svelte": "svelte", "vue": "vue", "html": "html", "solid": "jsx"}
 
