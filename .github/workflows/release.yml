@@ -56,15 +56,19 @@ jobs:
             os: ubuntu-24.04-arm
             archive: tar.gz
           - target: aarch64-apple-darwin
-            os: macos-15
+            os: ubuntu-22.04
             archive: tar.gz
+            # Von Linux aus mit zig gekreuzt — siehe Kommentar beim x86_64-Ziel.
+            cross: zig
           - target: x86_64-apple-darwin
-            # Auf dem Apple-Silicon-Runner gekreuzt: die Intel-Runner (macos-15-intel)
-            # bekommen oft tagelang keine Kapazitaet, GitHub bricht die Jobs dann ab und
-            # das Release kommt nie zustande. Xcodes clang ist ein Universal-Compiler,
-            # der Ziel-Triple kommt von rustup; der Smoke-Test laeuft unter Rosetta.
-            os: macos-15
+            os: ubuntu-22.04
             archive: tar.gz
+            # Die macOS-Runner (auch macos-15-intel) bekommen oft ueberhaupt keinen
+            # Runner; GitHub bricht die Jobs nach ~17 Minuten ab und das Release kommt
+            # nie zustande. Der Graph ist reines Rust (kein cc/bindgen/cmake), deshalb
+            # linkt zig die Darwin-Binaries ohne Apple-SDK. Preis: kein Ausfuehrungs-
+            # Smoke-Test, nur Formatpruefung (Mach-O + Architektur).
+            cross: zig
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             archive: zip
@@ -87,13 +91,17 @@ jobs:
           # Siehe rust-lang/rust#95926.
           echo "RUSTFLAGS=-C target-feature=+crt-static -C relocation-model=static -C link-arg=-static" >> "$GITHUB_ENV"
 
-      - name: Ensure Rosetta 2 for the cross-built Intel binary
-        if: matrix.target == 'x86_64-apple-darwin'
-        shell: bash
-        run: |
-          # Der Runner ist Apple Silicon, das Binary ist x86_64. Ohne Rosetta kann der
-          # Smoke-Test es nicht starten. Der Aufruf ist idempotent (no-op, wenn vorhanden).
-          softwareupdate --install-rosetta --agree-to-license
+      - name: Install zig (cross builds for macOS)
+        if: matrix.cross == 'zig'
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      - name: Install cargo-zigbuild
+        if: matrix.cross == 'zig'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -107,8 +115,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked --target "${{ matrix.target }}" \
-            -p mitosis-rs-cli -p mitosis-rs-build
+          if [ "${{ matrix.cross }}" = "zig" ]; then
+            # Ohne diesen Wert nimmt zig seine eigene Mindestversion (aktuell macOS 13),
+            # unabhaengig davon, was rustc annimmt.
+            export MACOSX_DEPLOYMENT_TARGET=11.0
+            cargo zigbuild --release --locked --target "${{ matrix.target }}" \
+              -p mitosis-rs-cli -p mitosis-rs-build
+          else
+            cargo build --release --locked --target "${{ matrix.target }}" \
+              -p mitosis-rs-cli -p mitosis-rs-build
+          fi
 
       - name: Package release archive
         shell: bash
@@ -163,6 +179,29 @@ jobs:
             exe=".exe"
           fi
           binary="target/${target}/release/mitosis-rs${exe}"
+
+          if [ "${{ matrix.cross }}" = "zig" ]; then
+            # Mach-O laesst sich auf Linux nicht ausfuehren. Geprueft wird, dass es ein
+            # Mach-O der erwarteten Architektur ist und nicht leer — der Ausfuehrungs-
+            # test bleibt einem echten macOS-Runner vorbehalten.
+            [ -s "$binary" ] || { echo "::error::smoke test: $binary is empty"; exit 1; }
+            case "$target" in
+              aarch64-apple-darwin) expected="Mach-O 64-bit arm64" ;;
+              x86_64-apple-darwin)  expected="Mach-O 64-bit x86_64" ;;
+              *) expected="Mach-O" ;;
+            esac
+            actual="$(file -b "$binary")"
+            printf '%s\n' "$actual"
+            case "$actual" in
+              "$expected"*) ;;
+              *)
+                echo "::error::smoke test: expected '$expected', got '$actual'"
+                exit 1
+                ;;
+            esac
+            echo "smoke test ok (format only — execution needs a macOS runner)"
+            exit 0
+          fi
 
           "$binary" --version
           output="$("$binary" -t svelte testdata/components/counter.lite.tsx)"
