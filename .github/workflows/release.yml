@@ -59,7 +59,11 @@ jobs:
             os: macos-15
             archive: tar.gz
           - target: x86_64-apple-darwin
-            os: macos-15-intel
+            # Auf dem Apple-Silicon-Runner gekreuzt: die Intel-Runner (macos-15-intel)
+            # bekommen oft tagelang keine Kapazitaet, GitHub bricht die Jobs dann ab und
+            # das Release kommt nie zustande. Xcodes clang ist ein Universal-Compiler,
+            # der Ziel-Triple kommt von rustup; der Smoke-Test laeuft unter Rosetta.
+            os: macos-15
             archive: tar.gz
           - target: x86_64-pc-windows-msvc
             os: windows-latest
@@ -82,6 +86,14 @@ jobs:
           # laesst rustc crt1.o waehlen, passend zum ET_EXEC von `musl-gcc -static`.
           # Siehe rust-lang/rust#95926.
           echo "RUSTFLAGS=-C target-feature=+crt-static -C relocation-model=static -C link-arg=-static" >> "$GITHUB_ENV"
+
+      - name: Ensure Rosetta 2 for the cross-built Intel binary
+        if: matrix.target == 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          # Der Runner ist Apple Silicon, das Binary ist x86_64. Ohne Rosetta kann der
+          # Smoke-Test es nicht starten. Der Aufruf ist idempotent (no-op, wenn vorhanden).
+          softwareupdate --install-rosetta --agree-to-license
 
       - uses: dtolnay/rust-toolchain@stable
         with:
