@@ -17,7 +17,7 @@ Reproduces the original CLI byte-exactly, including its quirks:
 - appends an **additional** newline (the original does that via its `print` path),
 - answers usage errors with **exit 1**.
 
-This mode is the basis of `scripts/gate.sh` (75 recorded cases, byte-exact),
+This mode is the basis of `scripts/gate.sh` (90 recorded cases, byte-exact),
 `scripts/compare.py`, and `scripts/challenges.py`. All three invoke the binary with
 `--compat` — they check compatibility, not the standard.
 

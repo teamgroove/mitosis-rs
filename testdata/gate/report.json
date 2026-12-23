@@ -1,50 +1,14 @@
 {
   "cases": 90,
-  "exitCode": 1,
-  "failed": 2,
-  "failures": [
-    {
-      "args": [
-        "repro",
-        "svelte"
-      ],
-      "case": "repro-svelte",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "text"
-        }
-      ]
-    },
-    {
-      "args": [
-        "repro",
-        "vue"
-      ],
-      "case": "repro-vue",
-      "problems": [
-        {
-          "channel": "stdout",
-          "field": "stdout",
-          "kind": "text"
-        }
-      ]
-    }
-  ],
+  "exitCode": 0,
+  "failed": 0,
+  "failures": [],
   "form": "app",
-  "green": false,
-  "groups": [
-    {
-      "cases": 2,
-      "channel": "stdout",
-      "example": "repro-svelte",
-      "kind": "text"
-    }
-  ],
+  "green": true,
+  "groups": [],
   "inputs": 30,
   "original": "scripts/orig.sh",
-  "passed": 88,
+  "passed": 90,
   "passedCases": [
     "button-html",
     "button-react",
@@ -69,6 +33,8 @@
     "repro-html",
     "repro-react",
     "repro-solid",
+    "repro-svelte",
+    "repro-vue",
     "slots-html",
     "slots-react",
     "slots-solid",
@@ -144,6 +110,6 @@
   },
   "recording": "wiederverwendet",
   "skipped": 0,
-  "status": "red",
+  "status": "green",
   "traps": 60
 }
