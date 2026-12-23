@@ -18,3 +18,7 @@ agent.log
 
 # setuptools-Artefakte aus pip install -e
 *.egg-info/
+
+# beans (local task tracking, not published)
+.beans/
+.beans.yml
