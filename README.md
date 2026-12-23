@@ -8,8 +8,8 @@ compiler rewritten in Rust, as a binary and as a WebAssembly component.
 > lives at <https://github.com/BuilderIO/mitosis>.
 
 <p align="center">
-  <img src="docs/diagrams/construction.png" width="49%" alt="One core, three artifacts: BuilderIO/mitosis in JavaScript, the Rust core, and from it the CLI binary, the wasm component and the Edge service">
-  <img src="docs/diagrams/targets.png" width="49%" alt="One *.lite.tsx component compiled by mitosis-rs into 21 targets">
+  <a href="https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/docs/diagrams/construction.png" target="_blank" rel="noopener"><img src="docs/diagrams/construction.png" width="49%" alt="One core, three artifacts: BuilderIO/mitosis in JavaScript, the Rust core, and from it the CLI binary, the wasm component and the Edge service"></a>
+  <a href="https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/docs/diagrams/targets.png" target="_blank" rel="noopener"><img src="docs/diagrams/targets.png" width="49%" alt="One *.lite.tsx component compiled by mitosis-rs into 21 targets"></a>
 </p>
 
 ## What Mitosis was, and what it is here
