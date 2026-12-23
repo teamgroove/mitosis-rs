@@ -49,8 +49,22 @@ pub fn replace_component_extension(rel: &str, target: &str, typescript: bool) ->
     rel.to_string()
 }
 
+/// Welche Dateien eine Mitosis-Komponente sind.
+///
+/// Genau die Endungen, die das Original in `COMPONENT_EXTENSIONS.jsx`
+/// (`@builder.io/mitosis/dist/src/helpers/component-file-extensions.js`) fuehrt:
+/// `.lite.tsx` und `.lite.jsx`. `.lite.ts`/`.lite.js` gehoeren bewusst **nicht**
+/// dazu — JSX in einer `.ts`-Datei kollidiert mit der TypeScript-Typsyntax, und
+/// eine Komponente ohne JSX kennt Mitosis nicht. Einzeldatei-Aufrufe des CLI
+/// bleiben davon unberuehrt; die Pruefung greift nur bei der Projekt-Erkennung.
 pub fn is_component_path(rel: &str) -> bool {
-    rel.ends_with(".lite.tsx") || rel.ends_with(".lite.jsx") || rel.ends_with(".lite.ts")
+    rel.ends_with(".lite.tsx") || rel.ends_with(".lite.jsx")
+}
+
+/// Sieht aus wie eine Komponente, ist aber keine — fuer eine klare Meldung statt
+/// eines Parserfehlers auf JSX.
+pub fn is_near_miss_component(rel: &str) -> bool {
+    rel.ends_with(".lite.ts") || rel.ends_with(".lite.js")
 }
 
 pub fn source_relative_imports(source: &str, file: &str) -> Vec<String> {
@@ -263,4 +277,27 @@ pub fn compile_project(
         out.push((output_rel, code));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod component_extension_tests {
+    use super::{is_component_path, is_near_miss_component};
+
+    #[test]
+    fn component_extensions_match_the_original() {
+        // COMPONENT_EXTENSIONS.jsx in @builder.io/mitosis kennt genau diese beiden.
+        assert!(is_component_path("src/button.lite.tsx"));
+        assert!(is_component_path("src/button.lite.jsx"));
+        assert!(!is_component_path("src/button.lite.ts"));
+        assert!(!is_component_path("src/button.lite.js"));
+        assert!(!is_component_path("src/helper.ts"));
+    }
+
+    #[test]
+    fn near_miss_is_reported_but_not_a_component() {
+        assert!(is_near_miss_component("src/button.lite.ts"));
+        assert!(is_near_miss_component("src/button.lite.js"));
+        assert!(!is_near_miss_component("src/button.lite.tsx"));
+        assert!(!is_near_miss_component("src/other.ts"));
+    }
 }

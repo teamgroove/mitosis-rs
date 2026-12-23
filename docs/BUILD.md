@@ -53,7 +53,7 @@ therefore there is the JSON variant with the same fields:
 
 | Field | Meaning |
 |---|---|
-| `files` | Glob relative to the working directory (string or list); default `**/*.lite.tsx` |
+| `files` | Glob relative to the working directory (string or list); default `**/*.lite.tsx` and `**/*.lite.jsx` |
 | `targets` | Targets, e.g. `["react", "svelte"]` (supported: `react`, `svelte`, `vue`, `html`, `solid`) |
 | `dest` | Output directory; default `dist`, overridable via `--out-dir` |
 | `exclude` | optional exclude globs (string or list) |
@@ -86,6 +86,20 @@ Subdirectories are preserved. Extensions per target: `react`/`solid` → `.jsx`
 `--exclude-targets` removes targets. `--dry-run` writes nothing and only prints
 the planned output paths. Exit code 0 only if everything was translated;
 otherwise 1 with a list of failed files.
+
+### Which files are components
+
+A file is treated as a Mitosis component only if it ends in `.lite.tsx` or
+`.lite.jsx` — the same two extensions the original lists in `COMPONENT_EXTENSIONS.jsx`.
+There is no `.lite.ts` and no `.lite.js`: JSX in a `.ts` file collides with TypeScript's
+type syntax (`<T>value` is a cast), and Mitosis has no component dialect without JSX.
+Unlike Vue, no `lang` attribute is needed — the extension carries the language:
+`.tsx` is TypeScript, `.jsx` is JavaScript.
+
+A `.lite.ts`/`.lite.js` file in a project is therefore handled like any other plain
+JS/TS file. If it contains JSX, the build fails and says so explicitly instead of
+reporting a bare parser error. Single-file CLI calls (`mitosis-rs -t react x.lite.ts`)
+are not affected — the original compiles those too.
 
 ### Known Limitation
 

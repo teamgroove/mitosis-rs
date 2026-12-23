@@ -31,7 +31,9 @@ impl OneOrMany {
 }
 
 fn default_files() -> OneOrMany {
-    OneOrMany::One("**/*.lite.tsx".to_string())
+    // Beide Endungen, die das Original als Komponente kennt (siehe
+    // `is_component_path`); der `glob`-Crate kennt keine `{a,b}`-Muster.
+    OneOrMany::Many(vec!["**/*.lite.tsx".to_string(), "**/*.lite.jsx".to_string()])
 }
 
 fn default_dest() -> String {
@@ -362,7 +364,10 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
     let patterns: Vec<String> = {
         let patterns = config.files.into_vec();
         if patterns.is_empty() {
-            vec!["**/*.lite.tsx".to_string()]
+            vec![
+                "**/*.lite.tsx".to_string(),
+                "**/*.lite.jsx".to_string(),
+            ]
         } else {
             patterns
         }
@@ -527,7 +532,13 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                 let code = match crate::transpile::transpile(source, rel, target) {
                     Ok(code) => code,
                     Err(e) => {
-                        failures.push(format!("{rel} ({target}): {e}"));
+                        let hint = if mitosis_rs_core::project::is_near_miss_component(rel) {
+                            " — not a Mitosis component (expected .lite.tsx or .lite.jsx); \
+                             it was treated as a plain JS/TS file and its JSX does not parse"
+                        } else {
+                            ""
+                        };
+                        failures.push(format!("{rel} ({target}): {e}{hint}"));
                         continue;
                     }
                 };
