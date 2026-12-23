@@ -13,6 +13,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    name: test and lint
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+
+      - name: cargo test --workspace
+        run: cargo test --workspace --locked
+
+      - name: clippy -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
   build:
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -109,6 +130,32 @@ jobs:
           cat "${archive}.sha256"
           ls -la release-artifacts
 
+      - name: Smoke test the packaged binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${{ matrix.target }}"
+          exe=""
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            exe=".exe"
+          fi
+          binary="target/${target}/release/mitosis-rs${exe}"
+
+          "$binary" --version
+          output="$("$binary" -t svelte testdata/components/counter.lite.tsx)"
+          if [ -z "${output//[[:space:]]/}" ]; then
+            echo "::error::smoke test: compiler produced empty output"
+            exit 1
+          fi
+          case "$output" in
+            *"let count = 0"*) ;;
+            *)
+              echo "::error::smoke test: unexpected output from the svelte generator"
+              exit 1
+              ;;
+          esac
+          echo "smoke test ok"
+
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.target }}
@@ -172,7 +219,7 @@ jobs:
 
   release:
     name: publish GitHub release
-    needs: [build, extras]
+    needs: [test, build, extras]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
