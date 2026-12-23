@@ -93,9 +93,32 @@ jobs:
 
       - name: Install zig (cross builds for macOS)
         if: matrix.cross == 'zig'
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.15.2
+        shell: bash
+        env:
+          ZIG_VERSION: 0.15.2
+        run: |
+          set -euo pipefail
+          # Bewusst kein Action-Wrapper: der Download von ziglang.org haengt sporadisch,
+          # und ein haengender Schritt blockiert das ganze Release. Hier mit Retries,
+          # damit ein Netzhaenger den Lauf hoechstens verzoegert.
+          url="https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          dest="$RUNNER_TEMP/zig"
+          mkdir -p "$dest"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 --connect-timeout 20 \
+                 --max-time 300 -o "$RUNNER_TEMP/zig.tar.xz" "$url" \
+               && tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$dest" --strip-components=1; then
+              break
+            fi
+            echo "zig: Versuch $attempt fehlgeschlagen, neuer Versuch"
+            sleep $((attempt * 5))
+            if [ "$attempt" = 5 ]; then
+              echo "::error::zig konnte nicht geladen werden"
+              exit 1
+            fi
+          done
+          echo "$dest" >> "$GITHUB_PATH"
+          "$dest/zig" version
 
       - name: Install cargo-zigbuild
         if: matrix.cross == 'zig'
