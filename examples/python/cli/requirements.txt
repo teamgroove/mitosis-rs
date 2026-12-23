@@ -1,0 +1,2 @@
+# Der Adapter liegt im Repo; der Pfad gilt ab diesem Verzeichnis.
+-e ../../../adapters/python
