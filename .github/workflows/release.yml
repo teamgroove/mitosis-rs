@@ -28,6 +28,9 @@ jobs:
         with:
           key: test
 
+      - name: Build binaries the tests invoke
+        run: cargo build --workspace --locked --bins
+
       - name: cargo test --workspace
         run: cargo test --workspace --locked
 

@@ -15,6 +15,12 @@ step() {
   printf '\n=== %s ===\n' "$1"
 }
 
+step "0/3 build the binaries the tests invoke"
+# crates/build/tests/build.rs startet target/debug/mitosis-rs. Ohne diesen Schritt
+# fällt der Test in einem frischen Checkout durch, weil cargo test --workspace
+# das CLI-Binary einer anderen Crate nicht baut.
+if ! cargo build --workspace --locked --bins; then fail=1; fi
+
 step "1/3 cargo test"
 if ! cargo test --workspace --quiet 2>&1 | grep -E "^test result|^error"; then
   echo "cargo test failed"
