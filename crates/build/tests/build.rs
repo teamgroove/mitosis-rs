@@ -7,12 +7,21 @@ fn bin() -> &'static str {
 }
 
 fn cli_bin() -> PathBuf {
-    let mut path = std::env::current_exe().expect("current exe");
-    path.pop();
-    if path.file_name().and_then(|name| name.to_str()) == Some("deps") {
-        path.pop();
+    // Das CLI-Binary liegt je nach Umgebung neben, über oder weit über dem
+    // Test-Binary (target/debug/deps, oder unter target/debug/build/.../out).
+    // Deshalb aufwärts suchen statt eine feste Ablage anzunehmen.
+    let name = format!("mitosis-rs{}", std::env::consts::EXE_SUFFIX);
+    let exe = std::env::current_exe().expect("current exe");
+    for dir in exe.ancestors().skip(1) {
+        let candidate = dir.join(&name);
+        if candidate.is_file() {
+            return candidate;
+        }
     }
-    path.join(format!("mitosis-rs{}", std::env::consts::EXE_SUFFIX))
+    panic!(
+        "mitosis-rs not found above {:?}; run `cargo build --workspace --bins` first",
+        exe
+    );
 }
 
 fn project_dir() -> PathBuf {
