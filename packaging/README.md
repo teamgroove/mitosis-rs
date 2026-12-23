@@ -5,7 +5,7 @@ GitHub-Releases von `teamgroove/mitosis-rs`.
 
 ## Release-Workflow
 
-`.github/workflows/release.yml` läuft bei Tag-Push (`v*`, z. B. `v0.1.0`) und
+`.github/workflows/release.yml` läuft bei Tag-Push (`v*`, z. B. `v0.0.1`) und
 baut pro Ziel:
 
 | Ziel | Triple | Artefakt |
@@ -41,8 +41,8 @@ Die Hashes stehen vor dem ersten Release absichtlich als Platzhalter
 Nach dem Release:
 
 ```sh
-gh release download v0.1.0 --pattern SHA256SUMS --dir /tmp/mitosis-release
-node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.1.0
+gh release download v0.0.1 --pattern SHA256SUMS --dir /tmp/mitosis-release
+node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.0.1
 ```
 
 Das Skript ersetzt Version und alle vier `sha256`-Werte, prüft auf 64-stellige
@@ -55,7 +55,7 @@ Datei als `Formula/mitosis-rs.rb` in `teamgroove/homebrew-tap` committen.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.1.0 --dir "$HOME/bin"
+curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.0.1 --dir "$HOME/bin"
 ```
 
 Der Installer erkennt Linux/macOS und x86_64/arm64 (Linux x64 zusätzlich
@@ -75,7 +75,7 @@ Plattform-Pakete `@teamgroove/mitosis-rs-<plattform>` (mit `os`/`cpu`/`libc`-
 Filtern) und kann sie direkt packen:
 
 ```sh
-node scripts/npm-packages.mjs --version v0.1.0 --releases <release-assets> --out dist/npm --pack
+node scripts/npm-packages.mjs --version v0.0.1 --releases <release-assets> --out dist/npm --pack
 ```
 
 Nicht automatisch im Release-Workflow, weil die Veröffentlichung ein

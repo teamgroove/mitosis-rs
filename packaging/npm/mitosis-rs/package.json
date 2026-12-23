@@ -1,7 +1,7 @@
 {
   "name": "mitosis-rs",
-  "version": "0.1.0",
-  "description": "Mitosis component compiler CLI and project builder, backed by native Rust binaries",
+  "version": "0.0.1",
+  "description": "mitosis-rs — Mitosis component compiler. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -21,11 +21,11 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@teamgroove/mitosis-rs-linux-x64-gnu": "0.1.0",
-    "@teamgroove/mitosis-rs-linux-x64-musl": "0.1.0",
-    "@teamgroove/mitosis-rs-linux-arm64-gnu": "0.1.0",
-    "@teamgroove/mitosis-rs-darwin-arm64": "0.1.0",
-    "@teamgroove/mitosis-rs-darwin-x64": "0.1.0",
-    "@teamgroove/mitosis-rs-win32-x64": "0.1.0"
+    "@teamgroove/mitosis-rs-linux-x64-gnu": "0.0.1",
+    "@teamgroove/mitosis-rs-linux-x64-musl": "0.0.1",
+    "@teamgroove/mitosis-rs-linux-arm64-gnu": "0.0.1",
+    "@teamgroove/mitosis-rs-darwin-arm64": "0.0.1",
+    "@teamgroove/mitosis-rs-darwin-x64": "0.0.1",
+    "@teamgroove/mitosis-rs-win32-x64": "0.0.1"
   }
 }

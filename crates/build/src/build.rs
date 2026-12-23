@@ -67,6 +67,9 @@ fn build_usage() -> &'static str {
      Usage:\n\
      \x20 mitosis-rs-build [OPTIONS]\n\
      \n\
+     \n\
+     Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis\n\
+     \n\
      Options:\n\
      \x20 -c, --config <datei>     Konfigurationsdatei (Default: mitosis.config.json)\n\
      \x20     --out-dir <dir>       Ausgabeverzeichnis (überschreibt dest)\n\

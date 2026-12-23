@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "mitosis-rs-build"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "mitosis-rs-core",
  "oxc_allocator",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "mitosis-rs-cli"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "mitosis-rs-core",
  "serde_json",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "mitosis-rs-component"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "mitosis-rs-core",
  "serde_json",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "mitosis-rs-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "mitosis-rs-edge"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cgi",
  "mitosis-rs-core",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "mitosis-rs-validate"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "mitosis-rs-core",
  "oxc_allocator",

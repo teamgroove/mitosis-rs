@@ -1,5 +1,7 @@
 # mitosis-rs — Python-Adapter
 
+> mitosis-rs ist ein inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis, https://github.com/BuilderIO/mitosis). Nicht offiziell, nicht von Builder.io unterstützt.
+
 Führt die WebAssembly-Component `mitosis_rs_component.wasm` (WIT-Welt `compiler`)
 mit [`wasmtime-py`](https://pypi.org/project/wasmtime/) aus.
 

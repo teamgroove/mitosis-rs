@@ -94,6 +94,7 @@ fn overview() -> (u16, String) {
         "name": "mitosis-rs",
         "version": VERSION,
         "description": "Mitosis-Komponenten (TSX) in Zielsprachen übersetzen",
+        "fork": "Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
         "links": {
             "targets": "/v1/targets",
             "compile": "/v1/compile",
@@ -112,6 +113,7 @@ fn health() -> (u16, String) {
         "status": "ok",
         "targets": codegen::TARGETS.len(),
         "version": VERSION,
+        "fork": "Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
     });
     (200, body.to_string())
 }
@@ -598,6 +600,7 @@ fn openapi() -> (u16, String) {
         "openapi": "3.1.0",
         "info": {
             "title": "mitosis-rs API",
+            "description": "Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis",
             "version": VERSION,
             "description": "Mitosis-Komponenten (TSX) per REST, OpenAPI und MCP übersetzen.",
         },
@@ -929,7 +932,7 @@ mod tests {
         let value = json_body(&health);
         assert_eq!(value["status"], "ok");
         assert_eq!(value["targets"], 21);
-        assert_eq!(value["version"], "0.1.0");
+        assert_eq!(value["version"], VERSION);
 
         let overview = route("GET", "/", "");
         assert_eq!(overview.0, 200);
@@ -1075,7 +1078,7 @@ mod tests {
         );
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
         assert!(init["result"]["capabilities"]["tools"].is_object());
-        assert_eq!(init["result"]["serverInfo"]["version"], "0.1.0");
+        assert_eq!(init["result"]["serverInfo"]["version"], VERSION);
 
         let notification = route(
             "POST",

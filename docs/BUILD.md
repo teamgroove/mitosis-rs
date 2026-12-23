@@ -145,7 +145,7 @@ Exit-Code 0 sowie nicht-leere Ausgabe. `wasmer` wird unter
 ```
 
 Das Manifest `wasmer.toml` definiert das private Paket `teamgroove/mitosis-rs`
-(Version `0.1.0`, MIT) mit dem Modul `mitosis` (WASI, Quelle
+(Version `0.0.1`, MIT) mit dem Modul `mitosis` (WASI, Quelle
 `target/wasm32-wasip1/release/mitosis-rs.wasm`) und dem Command `mitosis`
 über den WASI-Runner `https://webc.org/runner/wasi`. Vorher muss das wasm
 gebaut sein.

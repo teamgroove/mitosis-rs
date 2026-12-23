@@ -1,6 +1,6 @@
 [package]
 name = "teamgroove/mitosis-rs"
-version = "0.1.0"
+version = "0.0.1"
 license = "MIT"
 private = true
 entrypoint = "mitosis"

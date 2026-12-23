@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
 #
 # Optionen:
-#   --version <tag>   Release-Tag, z. B. v0.1.0 (Default: neuestes Release)
+#   --version <tag>   Release-Tag, z. B. v0.0.1 (Default: neuestes Release)
 #   --dir <pfad>      Zielverzeichnis (Default: ~/.local/bin)
 #   -h, --help        Diese Hilfe
 #
@@ -29,7 +29,7 @@ Aufruf:
   install.sh [--version <tag>] [--dir <pfad>]
 
 Optionen:
-  --version <tag>   Release-Tag, z. B. v0.1.0 (Default: neuestes Release)
+  --version <tag>   Release-Tag, z. B. v0.0.1 (Default: neuestes Release)
   --dir <pfad>      Zielverzeichnis (Default: ~/.local/bin)
   -h, --help        Diese Hilfe
 

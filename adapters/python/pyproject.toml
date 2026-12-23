@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mitosis-rs"
-version = "0.1.0"
-description = "Python adapter for the mitosis-rs WebAssembly compiler component"
+version = "0.0.1"
+description = "Python adapter for the mitosis-rs WebAssembly compiler component. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["wasmtime>=51"]

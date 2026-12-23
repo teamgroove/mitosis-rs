@@ -4,7 +4,7 @@
 // schmales Hauptpaket + optionale Plattform-Dependencies).
 //
 // Aufruf:
-//   node scripts/npm-packages.mjs --version v0.1.0 --releases <verzeichnis> \
+//   node scripts/npm-packages.mjs --version v0.0.1 --releases <verzeichnis> \
 //     [--out dist/npm] [--pack]
 //
 // <verzeichnis> enthält die mitgeladenen Release-Assets

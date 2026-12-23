@@ -572,6 +572,8 @@ fn usage() -> String {
     format!(
         "mitosis-rs — Mitosis-Komponenten nach Zielsprachen übersetzen\n\
          \n\
+         Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis\n\
+         \n\
          Usage:\n\
          \x20 mitosis-rs [OPTIONS] [FILE...]\n\
          \n\
@@ -778,6 +780,7 @@ pub fn run() {
     }
     if opts.version {
         println!("mitosis-rs {}", env!("CARGO_PKG_VERSION"));
+        println!("Inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis) — https://github.com/BuilderIO/mitosis");
         return;
     }
     if opts.list {

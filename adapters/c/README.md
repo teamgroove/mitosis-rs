@@ -1,5 +1,7 @@
 # C-Adapter (`adapters/c`)
 
+> mitosis-rs ist ein inoffizieller Fork und Port von Mitosis (BuilderIO/mitosis, https://github.com/BuilderIO/mitosis). Nicht offiziell, nicht von Builder.io unterstützt.
+
 Dünne C-Bibliothek, die die WebAssembly-Component `mitosis-rs-component`
 (`wasm32-wasip2`, WIT-Welt `compiler` in `wit/compiler.wit`) über die
 **Wasmtime-C-API** ausführt. Sie ist der gemeinsame Unterbau für Sprachen ohne
