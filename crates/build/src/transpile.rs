@@ -55,6 +55,41 @@ pub fn transpile(source: &str, path: &str, _target: &str) -> Result<String, Stri
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default(),
+        // Das Original transpiliert mit `esbuild.transform(..., { target: 'es6' })`, also
+        // wird auf ES6 heruntergebrochen. oxc bringt dieselben Transforms mit, sie muessen
+        // nur eingeschaltet werden — `TargetOptions::default()` laesst alles stehen.
+        // Bewusst nicht aktiviert: async_to_generator (es2017) und class_properties, weil
+        // die Ausgabe dafuer weiter unten von Hand an esbuild angeglichen wird.
+        env: oxc_transformer::EnvOptions {
+            // ES2015 ist das Ziel — Arrow-Funktionen bleiben also stehen (kein es2015-Schalter).
+            es2016: oxc_transformer::ES2016Options {
+                exponentiation_operator: true,
+            },
+            es2018: oxc_transformer::ES2018Options {
+                object_rest_spread: Some(Default::default()),
+                ..Default::default()
+            },
+            es2019: oxc_transformer::ES2019Options {
+                optional_catch_binding: true,
+            },
+            es2020: oxc_transformer::ES2020Options {
+                nullish_coalescing_operator: true,
+                optional_chaining: true,
+                ..Default::default()
+            },
+            es2021: oxc_transformer::ES2021Options {
+                logical_assignment_operators: true,
+            },
+            es2022: oxc_transformer::ES2022Options {
+                class_static_block: true,
+                // `class_properties` bleibt aus: oxc zieht dafuer Helfer aus
+                // `@oxc-project/runtime` in die Ausgabe (Imports in generierten Code),
+                // esbuild inlined seine Helfer stattdessen. Private Felder (`#x`) bleiben
+                // deshalb vorerst stehen — offener Punkt, siehe docs/BUILD.md.
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         ..TransformOptions::default()
     };
 
