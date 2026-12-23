@@ -1,4 +1,6 @@
 //! IR → Vue. Reference: testdata/golden/<name>.vue.txt
+use std::collections::HashMap;
+
 use serde_json::{Map, Value};
 
 fn node_name(node: &Value) -> &str {
@@ -211,7 +213,12 @@ fn has_assignment(code: &str) -> bool {
     false
 }
 
-fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, String)>)>) {
+fn collect_css_node(
+    node: &mut Value,
+    styles: &mut Vec<(String, Vec<(String, String)>)>,
+    counts: &mut HashMap<String, usize>,
+    hashes: &mut HashMap<String, String>,
+) {
     let raw_name = node_name(node).to_string();
     let css_code = node
         .get("bindings")
@@ -225,6 +232,21 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, Str
         let norm = normalize_name(&raw_name);
         let base = dash_case(if norm.is_empty() { "div" } else { &norm });
         let base = if base.is_empty() { "div".to_string() } else { base };
+        let hash = format!("{parsed:?}");
+        let class_name = if hashes.get(&base) == Some(&hash) {
+            base.clone()
+        } else {
+            if !hashes.contains_key(&base) {
+                hashes.insert(base.clone(), hash);
+            }
+            let idx = *counts.get(&base).unwrap_or(&0) + 1;
+            counts.insert(base.clone(), idx);
+            if idx == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{idx}")
+            }
+        };
         let existing = node
             .get("properties")
             .and_then(Value::as_object)
@@ -232,7 +254,7 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, Str
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let class_value = format!("{existing} {base}")
+        let class_value = format!("{existing} {class_name}")
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
@@ -243,22 +265,22 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, Str
             if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                 b.remove("css");
             }
-            if let Some(children) = obj.get_mut("children").and_then(Value::as_array_mut) {
-                for child in children.iter_mut() {
-                    collect_css_node(child, styles);
-                }
-            }
         }
-        if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == base) {
+        if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == class_name) {
             existing_style.1 = parsed;
         } else {
-            styles.push((base, parsed));
+            styles.push((class_name, parsed));
+        }
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                collect_css_node(child, styles, counts, hashes);
+            }
         }
         return;
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
-            collect_css_node(child, styles);
+            collect_css_node(child, styles, counts, hashes);
         }
     }
 }
@@ -357,11 +379,6 @@ fn collect_css_node_modern(
                 if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                     b.remove("css");
                 }
-                if let Some(children) = obj.get_mut("children").and_then(Value::as_array_mut) {
-                    for child in children.iter_mut() {
-                        collect_css_node_modern(child, styles, namespace, explicit_namespace);
-                    }
-                }
             }
             if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == class_name) {
                 existing_style.1 = parsed;
@@ -371,9 +388,7 @@ fn collect_css_node_modern(
         } else if let Some(b) = node.get_mut("bindings").and_then(Value::as_object_mut) {
             b.remove("css");
         }
-        if !has_decls
-            && let Some(children) = node.get_mut("children").and_then(Value::as_array_mut)
-        {
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
             for child in children.iter_mut() {
                 collect_css_node_modern(child, styles, namespace, explicit_namespace);
             }
@@ -1514,6 +1529,8 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         .clone()
         .or(component_ns)
         .unwrap_or_else(|| "css".to_string());
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut hashes: HashMap<String, String> = HashMap::new();
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             if modern {
@@ -1524,7 +1541,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
                     explicit_ns.is_some(),
                 );
             } else {
-                collect_css_node(child, &mut styles);
+                collect_css_node(child, &mut styles, &mut counts, &mut hashes);
             }
         }
     }
