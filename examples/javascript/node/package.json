@@ -1,0 +1,13 @@
+{
+  "name": "mitosis-rs-example-node",
+  "private": true,
+  "type": "module",
+  "description": "Compile Mitosis components from Node.js via the jco binding to the mitosis-rs wasm component.",
+  "scripts": {
+    "compile": "node compile.mjs"
+  },
+  "dependencies": {
+    "@bytecodealliance/jco": "^1.44.0",
+    "@bytecodealliance/preview2-shim": "^0.32.4"
+  }
+}
