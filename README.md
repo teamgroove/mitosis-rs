@@ -43,8 +43,24 @@ Konfiguration ist JSON, siehe [`docs/BUILD.md`](docs/BUILD.md)) und `mitosis bui
 
 ## Benutzen
 
+Zwei Binaries: `mitosis-rs` (eine Datei oder stdin) und `mitosis-rs-build` (Projekt-Build über
+`mitosis.config.json`).
+
+### Fertig installieren
+
 ```sh
-# Aus dem Quelltext
+# Release-Tarball (Linux, macOS)
+curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
+
+# Homebrew
+brew install teamgroove/tap/mitosis-rs
+```
+
+`install.sh` kennt `--version vX.Y.Z` und `--dir <pfad>` (Default `~/.local/bin`).
+
+### Aus dem Quelltext
+
+```sh
 cargo build --release
 ./target/release/mitosis-rs -t svelte testdata/components/counter.lite.tsx
 
