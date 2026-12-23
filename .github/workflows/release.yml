@@ -1,0 +1,215 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            archive: tar.gz
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-22.04
+            archive: tar.gz
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            archive: tar.gz
+          - target: aarch64-apple-darwin
+            os: macos-15
+            archive: tar.gz
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+            archive: tar.gz
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Configure musl linker
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          echo "CC_x86_64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build CLI and project-build binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target "${{ matrix.target }}" \
+            -p mitosis-rs-cli -p mitosis-rs-build
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          target="${{ matrix.target }}"
+          name="mitosis-rs-v${version}-${target}"
+          exe=""
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            exe=".exe"
+          fi
+
+          rm -rf stage release-artifacts
+          mkdir -p stage release-artifacts
+          cp "target/${target}/release/mitosis-rs${exe}" stage/
+          cp "target/${target}/release/mitosis-rs-build${exe}" stage/
+          cp LICENSE README.md stage/
+
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            (
+              cd stage
+              powershell -NoProfile -Command \
+                "Compress-Archive -Path * -DestinationPath '../release-artifacts/${name}.zip' -Force"
+            )
+            archive="release-artifacts/${name}.zip"
+          else
+            tar -C stage -czf "release-artifacts/${name}.tar.gz" \
+              mitosis-rs mitosis-rs-build LICENSE README.md
+            archive="release-artifacts/${name}.tar.gz"
+          fi
+
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const crypto = require("crypto");
+            const file = process.argv[process.argv.length - 1];
+            const hash = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+            process.stdout.write(`${hash}  ${path.basename(file)}\n`);
+          ' "$archive" > "${archive}.sha256"
+
+          cat "${archive}.sha256"
+          ls -la release-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: release-artifacts/*
+          if-no-files-found: error
+
+  extras:
+    name: wasm component and js-out
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm32-wasip2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build wasm32-wasip2 component
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target wasm32-wasip2 -p mitosis-rs-component
+
+          component="target/wasm32-wasip2/release/mitosis_rs_component.wasm"
+          magic="$(head -c 8 "$component" | od -An -tx1 | tr -d ' \n')"
+          if [ "$magic" != "0061736d0d000100" ]; then
+            echo "::error::$component ist keine WebAssembly-Component (magic=$magic)"
+            exit 1
+          fi
+
+          mkdir -p release-artifacts/adapters
+          cp "$component" release-artifacts/mitosis_rs_component.wasm
+
+      - name: Transpile component with jco (if available)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if npx --yes @bytecodealliance/jco transpile \
+              release-artifacts/mitosis_rs_component.wasm \
+              -o adapters/js/out; then
+            mkdir -p release-artifacts/adapters
+            tar -C adapters/js -czf release-artifacts/adapters/js-out.tar.gz out
+            echo "jco-Transpilat erzeugt: adapters/js-out.tar.gz"
+          else
+            echo "::warning::jco-Transpilat fehlgeschlagen; js-out.tar.gz wird nicht veröffentlicht"
+          fi
+          ls -la release-artifacts release-artifacts/adapters
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-extras
+          path: release-artifacts/
+          if-no-files-found: error
+
+  release:
+    name: publish GitHub release
+    needs: [build, extras]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+          merge-multiple: true
+
+      - name: Collect assets and build SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-flat
+          find downloaded -type f -exec cp {} release-flat/ \;
+          (
+            cd release-flat
+            find . -maxdepth 1 -type f \
+              ! -name '*.sha256' ! -name 'SHA256SUMS' \
+              -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+            cat SHA256SUMS
+          )
+          ls -la release-flat
+
+      - name: Create or update release and upload assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-flat/* --clobber
+          else
+            gh release create "$tag" release-flat/* \
+              --title "$tag" \
+              --generate-notes \
+              --verify-tag
+          fi

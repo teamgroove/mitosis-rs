@@ -2,6 +2,10 @@
 name = "mitosis-rs-cli"
 version = "0.1.0"
 edition = "2024"
+description = "Mitosis component compiler CLI — translates Mitosis components into target frameworks"
+license = "MIT"
+repository = "https://github.com/teamgroove/mitosis-rs"
+authors = ["René Seimann"]
 
 [[bin]]
 name = "mitosis-rs"
