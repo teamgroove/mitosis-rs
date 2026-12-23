@@ -1893,7 +1893,7 @@ mod tests {
 
     #[test]
     fn golden_components() {
-        let cases: [(&str, &str, &str); 5] = [
+        let cases: [(&str, &str, &str); 6] = [
             (
                 "button",
                 include_str!("../../../../testdata/golden/button.ir.json"),
@@ -1913,6 +1913,11 @@ mod tests {
                 "list",
                 include_str!("../../../../testdata/golden/list.ir.json"),
                 include_str!("../../../../testdata/golden/list.react.txt"),
+            ),
+            (
+                "repro",
+                include_str!("../../../../testdata/golden/repro.ir.json"),
+                include_str!("../../../../testdata/golden/repro.react.txt"),
             ),
             (
                 "slots",

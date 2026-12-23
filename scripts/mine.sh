@@ -12,4 +12,8 @@ KOMPONENTE="$1"
 ZIEL="$2"
 
 cd "$ROOT"
-exec ./target/debug/mitosis-rs --compat -t "$ZIEL" "testdata/components/${KOMPONENTE}.lite.tsx"
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+if [[ "$TARGET_DIR" != /* ]]; then
+    TARGET_DIR="$ROOT/$TARGET_DIR"
+fi
+exec "$TARGET_DIR/debug/mitosis-rs" --compat -t "$ZIEL" "testdata/components/${KOMPONENTE}.lite.tsx"
