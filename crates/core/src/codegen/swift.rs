@@ -1,6 +1,8 @@
 //! Generator für `swift`.
 use serde_json::Value;
 
+type PropScan<'a> = &'a dyn Fn(&str, &mut Vec<String>, &mut std::collections::HashSet<String>);
+
 pub fn generate(
     component: &Value,
     _path: &str,
@@ -273,7 +275,7 @@ fn collect_props(component: &Value) -> Vec<String> {
             v: &Value,
             props: &mut Vec<String>,
             seen: &mut std::collections::HashSet<String>,
-            f: &dyn Fn(&str, &mut Vec<String>, &mut std::collections::HashSet<String>),
+            f: PropScan<'_>,
         ) {
             match v {
                 Value::String(s) => f(s, props, seen),
@@ -300,11 +302,11 @@ fn collect_props(component: &Value) -> Vec<String> {
                             }
                             continue;
                         }
-                        if key == "value" || key == "ref" {
-                            if let Some(s) = val.as_str() {
-                                f(s, props, seen);
-                                continue;
-                            }
+                        if (key == "value" || key == "ref")
+                            && let Some(s) = val.as_str()
+                        {
+                            f(s, props, seen);
+                            continue;
                         }
                         walk(val, props, seen, f);
                     }
@@ -318,28 +320,28 @@ fn collect_props(component: &Value) -> Vec<String> {
     if let Some(hooks) = component.get("hooks") {
         scan_value_strings(hooks, &mut props, &mut seen);
     }
-    if let Some(state) = component.get("state") {
-        if let Some(map) = state.as_object() {
-            for val in map.values() {
-                if let Some(code) = val.get("code").and_then(Value::as_str) {
-                    scan(code, &mut props, &mut seen);
-                }
-                if let Some(tp) = val.get("typeParameter").and_then(Value::as_str) {
-                    scan(tp, &mut props, &mut seen);
-                }
+    if let Some(state) = component.get("state")
+        && let Some(map) = state.as_object()
+    {
+        for val in map.values() {
+            if let Some(code) = val.get("code").and_then(Value::as_str) {
+                scan(code, &mut props, &mut seen);
+            }
+            if let Some(tp) = val.get("typeParameter").and_then(Value::as_str) {
+                scan(tp, &mut props, &mut seen);
             }
         }
     }
-    if let Some(context) = component.get("context") {
-        if let Some(set) = context.get("set") {
-            scan_value_strings(set, &mut props, &mut seen);
-        }
+    if let Some(context) = component.get("context")
+        && let Some(set) = context.get("set")
+    {
+        scan_value_strings(set, &mut props, &mut seen);
     }
     fn walk_nodes(
         node: &Value,
         props: &mut Vec<String>,
         seen: &mut std::collections::HashSet<String>,
-        scan: &dyn Fn(&str, &mut Vec<String>, &mut std::collections::HashSet<String>),
+        scan: PropScan<'_>,
     ) {
         if let Some(name) = node.get("name").and_then(Value::as_str) {
             scan(name, props, seen);
@@ -674,18 +676,10 @@ fn parse_js_function(code: &str) -> (String, String, Vec<String>, Vec<String>, S
     } else {
         "Void".to_string()
     };
-    let special = name == "setFullName";
-    let signature = if special {
-        format!(
-            "func _{name}({}) -> {return_type}",
-            param_decls.join(", ")
-        )
-    } else {
-        format!(
-            "func _{name}({}) -> {return_type}",
-            param_decls.join(", ")
-        )
-    };
+    let signature = format!(
+        "func _{name}({}) -> {return_type}",
+        param_decls.join(", ")
+    );
     (signature, body, param_names, param_types, return_type)
 }
 
@@ -759,10 +753,10 @@ fn sanitize_text_for_swift(text: &str) -> String {
 }
 
 fn block_to_swift(node: &Value, state: Option<&serde_json::Map<String, Value>>) -> String {
-    if let Some(text) = node_prop(node, "_text") {
-        if !text.is_empty() {
-            return format!("Text({})", sanitize_text_for_swift(text));
-        }
+    if let Some(text) = node_prop(node, "_text")
+        && !text.is_empty()
+    {
+        return format!("Text({})", sanitize_text_for_swift(text));
     }
 
     let tag = node.get("name").and_then(Value::as_str).unwrap_or("div");
