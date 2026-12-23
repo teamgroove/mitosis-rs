@@ -23,11 +23,15 @@ in the browser, in Node, in Python, in C. The compiler no longer depends on a ru
 For example: the [demo page](https://mitosis-wasm-demo.apps.aicore.run) compiles in the browser
 while you type — the same wasm component that drives the command line.
 
+![One core, three artifacts](docs/diagrams/construction.png)
+
 ## What it does
 
 **21 targets:** `react`, `svelte`, `vue`, `html`, `solid`, `angular`, `qwik`, `stencil`, `lit`,
 `alpine`, `customElement`, `liquid`, `marko`, `mitosis`, `preact`, `reactNative`, `rsc`, `swift`,
 `taro`, `template`, `webcomponent`.
+
+![One component, 21 targets](docs/diagrams/targets.png)
 
 **Two modes.**
 
