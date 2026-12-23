@@ -526,13 +526,8 @@ impl Printer {
             }
             Doc::Indent(inner) => self.print(inner, indent + 2, flat),
             Doc::Group(inner) => {
-                if flat {
-                    self.print(inner, indent, true);
-                } else if self.col + flat_len(inner) <= self.width {
-                    self.print(inner, indent, true);
-                } else {
-                    self.print(inner, indent, false);
-                }
+                let flat_group = flat || self.col + flat_len(inner) <= self.width;
+                self.print(inner, indent, flat_group);
             }
             Doc::Line => {
                 if flat {
