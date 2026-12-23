@@ -265,6 +265,7 @@ fn collapse_ws(s: &str) -> String {
 }
 
 enum Doc {
+    Empty,
     Text(String),
     El {
         name: String,
@@ -289,7 +290,7 @@ fn build_doc(node: &Value) -> Option<Doc> {
         && !code.is_empty()
     {
         if !is_valid_liquid_binding(code) {
-            return None;
+            return Some(Doc::Empty);
         }
         return Some(Doc::Text(format!(
             "{{{{{}}}}}",
@@ -306,7 +307,7 @@ fn build_doc(node: &Value) -> Option<Doc> {
             .and_then(Value::as_str)
             .unwrap_or("");
         if !(is_valid_liquid_binding(each) && is_valid_liquid_binding(for_name)) {
-            return None;
+            return Some(Doc::Empty);
         }
         let children = node_children(node).iter().filter_map(build_doc).collect();
         return Some(Doc::Block {
@@ -321,7 +322,7 @@ fn build_doc(node: &Value) -> Option<Doc> {
     if name == "Show" {
         let when = binding_code(node, "when").unwrap_or("");
         if !is_valid_liquid_binding(when) {
-            return None;
+            return Some(Doc::Empty);
         }
         let children = node_children(node).iter().filter_map(build_doc).collect();
         return Some(Doc::Block {
@@ -366,6 +367,7 @@ fn build_doc(node: &Value) -> Option<Doc> {
 
 fn block_inline(doc: &Doc) -> bool {
     match doc {
+        Doc::Empty => true,
         Doc::Text(_) => true,
         Doc::Block { children, .. } => children.iter().all(|c| matches!(c, Doc::Text(_))),
         Doc::El { .. } => false,
@@ -374,6 +376,7 @@ fn block_inline(doc: &Doc) -> bool {
 
 fn inline_repr(doc: &Doc) -> Option<String> {
     match doc {
+        Doc::Empty => Some(String::new()),
         Doc::Text(t) => Some(collapse_ws(t)),
         Doc::El {
             name,
@@ -422,6 +425,7 @@ fn inline_repr(doc: &Doc) -> Option<String> {
 fn format_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
     let prec = " ".repeat(indent * 2);
     match doc {
+        Doc::Empty => {}
         Doc::Text(t) => {
             let text = collapse_ws(t);
             if !text.is_empty() {
@@ -442,15 +446,9 @@ fn format_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
                 out.push(format!("{prec}<{name}{attrs_str} />"));
                 return;
             }
-            let can_inline = if children.is_empty() {
-                true
-            } else if children.len() == 1 {
-                inline_repr(&children[0]).is_some()
-            } else if children.iter().all(|c| matches!(c, Doc::Text(_))) {
-                true
-            } else {
-                false
-            };
+            let can_inline = children.is_empty()
+                || (children.len() == 1 && inline_repr(&children[0]).is_some())
+                || children.iter().all(|c| matches!(c, Doc::Text(_)));
             if can_inline
                 && let Some(inner) = inline_repr(doc)
                 && prec.len() + inner.len() <= 80
@@ -459,8 +457,36 @@ fn format_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
                 return;
             }
             out.push(format!("{prec}<{name}{attrs_str}>"));
-            for child in children {
-                format_doc(child, indent + 1, out);
+            let nonempty: Vec<usize> = children
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| !matches!(c, Doc::Empty))
+                .map(|(i, _)| i)
+                .collect();
+            let first = nonempty.first().copied();
+            let last = nonempty.last().copied();
+            for (idx, child) in children.iter().enumerate() {
+                if matches!(child, Doc::Empty) {
+                    if first.is_some_and(|f| idx > f) && last.is_some_and(|l| idx < l) {
+                        out.push(String::new());
+                    }
+                    continue;
+                }
+                if matches!(child, Doc::Text(_))
+                    && idx > 0
+                    && matches!(&children[idx - 1], Doc::Block { .. })
+                    && let Some(last) = out.last_mut()
+                {
+                    if let Doc::Text(t) = child {
+                        let text = collapse_ws(t);
+                        if !text.is_empty() {
+                            last.push(' ');
+                            last.push_str(&text);
+                        }
+                    }
+                } else {
+                    format_doc(child, indent + 1, out);
+                }
             }
             out.push(format!("{prec}</{name}>"));
         }
@@ -481,20 +507,18 @@ fn format_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
             let mut closes = vec![close.clone()];
             let mut current: &[Doc] = children;
             loop {
-                if current.len() == 1 {
-                    if let Doc::Block {
+                if current.len() == 1
+                    && let Doc::Block {
                         open: o,
                         children: c,
                         close: cl,
                     } = &current[0]
-                    {
-                        if !block_inline(&current[0]) {
-                            opens.push(o.clone());
-                            closes.insert(0, cl.clone());
-                            current = c;
-                            continue;
-                        }
-                    }
+                    && !block_inline(&current[0])
+                {
+                    opens.push(o.clone());
+                    closes.insert(0, cl.clone());
+                    current = c;
+                    continue;
                 }
                 break;
             }
@@ -532,18 +556,16 @@ pub fn generate(
             }
         }
     }
-    if !css.trim().is_empty() {
-        if !lines.is_empty() {
-            lines.push("<style>".to_string());
-            for l in css.lines() {
-                if l.is_empty() {
-                    lines.push(String::new());
-                } else {
-                    lines.push(format!("  {l}"));
-                }
+    if !css.trim().is_empty() && !lines.is_empty() {
+        lines.push("<style>".to_string());
+        for l in css.lines() {
+            if l.is_empty() {
+                lines.push(String::new());
+            } else {
+                lines.push(format!("  {l}"));
             }
-            lines.push("</style>".to_string());
         }
+        lines.push("</style>".to_string());
     }
     let mut out = lines.join("\n");
     if !out.is_empty() {
