@@ -1239,8 +1239,12 @@ pub fn generate(
     }
 
     let mut out = String::new();
-    out.push_str("import { NgModule } from \"@angular/core\";\n");
-    out.push_str("import { CommonModule } from \"@angular/common\";\n\n");
+    if options.modern {
+        out.push_str("import { CommonModule } from \"@angular/common\";\n\n");
+    } else {
+        out.push_str("import { NgModule } from \"@angular/core\";\n");
+        out.push_str("import { CommonModule } from \"@angular/common\";\n\n");
+    }
     out.push_str(&format!(
         "import {{ {} }} from \"@angular/core\";\n",
         angular_imports.join(", ")
@@ -1263,6 +1267,10 @@ pub fn generate(
     out.push('\n');
     out.push_str("@Component({\n");
     out.push_str(&format!("  selector: \"{selector}\",\n"));
+    if options.modern {
+        out.push_str("  standalone: true,\n");
+        out.push_str("  imports: [CommonModule],\n");
+    }
     out.push_str(&format!("  template: {template},\n"));
     out.push_str("  styles: [\n");
     out.push_str("    `\n");
@@ -1340,11 +1348,13 @@ pub fn generate(
         }
         out.push_str("}\n\n");
     }
-    out.push_str("@NgModule({\n");
-    out.push_str(&format!("  declarations: [{name}],\n"));
-    out.push_str("  imports: [CommonModule],\n");
-    out.push_str(&format!("  exports: [{name}],\n"));
-    out.push_str("})\n");
-    out.push_str(&format!("export class {name}Module {{}}\n"));
+    if !options.modern {
+        out.push_str("@NgModule({\n");
+        out.push_str(&format!("  declarations: [{name}],\n"));
+        out.push_str("  imports: [CommonModule],\n");
+        out.push_str(&format!("  exports: [{name}],\n"));
+        out.push_str("})\n");
+        out.push_str(&format!("export class {name}Module {{}}\n"));
+    }
     Ok(out)
 }
