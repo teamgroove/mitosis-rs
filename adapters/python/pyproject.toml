@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mitosis-rs"
+version = "0.1.0"
+description = "Python adapter for the mitosis-rs WebAssembly compiler component"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["wasmtime>=51"]
+
+[tool.setuptools]
+packages = ["mitosis_rs"]
+
+[tool.setuptools.package-data]
+mitosis_rs = ["*.wasm"]
