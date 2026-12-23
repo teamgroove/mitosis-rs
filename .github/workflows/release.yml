@@ -96,7 +96,7 @@ jobs:
         id: zig-cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/zig
+          path: ${{ runner.temp }}/zigpy
           key: zig-0.15.2-${{ runner.os }}-${{ runner.arch }}
 
       - name: Install zig (cross builds for macOS)
@@ -106,38 +106,44 @@ jobs:
           ZIG_VERSION: 0.15.2
         run: |
           set -euo pipefail
-          # Kein Action-Wrapper: ziglang.org ist sporadisch sehr langsam (~150 kB/s), und
-          # ein haengender Schritt blockiert das ganze Release. Wichtig ist `-C -`:
-          # jeder Versuch setzt den vorhandenen Teil-Download fort, statt neu zu beginnen
-          # — mit einem Timeout je Versuch, der kuerzer als der ganze Download ist, kommt
-          # man sonst nie ans Ziel.
-          url="https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
-          dest="$RUNNER_TEMP/zig"
-          tarball="$RUNNER_TEMP/zig.tar.xz"
-          mkdir -p "$dest"
-          for attempt in 1 2 3 4 5 6; do
-            if curl -fsSL -C - --retry 3 --retry-all-errors --retry-delay 2 \
-                 --connect-timeout 20 --max-time 900 -o "$tarball" "$url"; then
-              break
-            fi
-            echo "zig: Versuch $attempt unterbrochen ($(stat -c%s "$tarball" 2>/dev/null || echo 0) Bytes), fortsetzen"
-            sleep $((attempt * 5))
-            if [ "$attempt" = 6 ]; then
-              echo "::error::zig konnte nicht geladen werden"
-              exit 1
-            fi
-          done
-          tar -xJf "$tarball" -C "$dest" --strip-components=1
-          echo "$dest" >> "$GITHUB_PATH"
-          "$dest/zig" version
+          # Erst PyPI: das Paket `ziglang` bringt die Binaerdatei samt lib/ mit und kommt
+          # ueber ein CDN (Sekunden). ziglang.org ist sporadisch extrem langsam
+          # (~150 kB/s) und hat damit schon ein Release blockiert.
+          dest="$RUNNER_TEMP/zigpy"
+          if python3 -m pip install --quiet --disable-pip-version-check \
+               --target "$dest" "ziglang==${ZIG_VERSION}" 2>/dev/null \
+             && [ -x "$dest/ziglang/zig" ]; then
+            echo "zig via PyPI installiert"
+          else
+            echo "PyPI fehlgeschlagen, lade von ziglang.org (fortsetzbar)"
+            url="https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+            tarball="$RUNNER_TEMP/zig.tar.xz"
+            mkdir -p "$dest/ziglang"
+            for attempt in 1 2 3 4 5 6; do
+              if curl -fsSL -C - --retry 3 --retry-all-errors --retry-delay 2 \
+                   --connect-timeout 20 --max-time 900 -o "$tarball" "$url"; then
+                break
+              fi
+              echo "zig: Versuch $attempt unterbrochen ($(stat -c%s "$tarball" 2>/dev/null || echo 0) Bytes)"
+              sleep $((attempt * 5))
+              if [ "$attempt" = 6 ]; then
+                echo "::error::zig konnte nicht geladen werden"
+                exit 1
+              fi
+            done
+            # gleiche Ablage wie im PyPI-Paket, damit beide Wege denselben Pfad ergeben
+            tar -xJf "$tarball" -C "$dest/ziglang" --strip-components=1
+          fi
+          echo "$dest/ziglang" >> "$GITHUB_PATH"
+          "$dest/ziglang/zig" version
 
       - name: Ensure zig is on PATH (cached)
         if: matrix.cross == 'zig' && steps.zig-cache.outputs.cache-hit == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/zig/zig" version
+          echo "$RUNNER_TEMP/zigpy/ziglang" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/zigpy/ziglang/zig" version
 
       - name: Install cargo-zigbuild
         if: matrix.cross == 'zig'
