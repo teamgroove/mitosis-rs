@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+  # Manueller Probelauf: baut alles, veröffentlicht aber nichts.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -223,6 +225,8 @@ jobs:
   release:
     name: publish GitHub release
     needs: [test, build, extras]
+    # Nur bei einem Tag-Push veröffentlichen; ein workflow_dispatch ist ein Probelauf.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     permissions:
       contents: write
