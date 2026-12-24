@@ -8,8 +8,13 @@ rekursiv in ein Ziel-Verzeichnis kompiliert. Es spricht die WebAssembly-Komponen
 uv venv .venv
 uv pip install -r requirements.txt
 . .venv/bin/activate
-python compile_dir.py ../../../testdata/components out -t svelte
+python compile_dir.py ../../../testdata/components -t svelte -o out
 ```
+
+Aufruf-Konvention: `compile_dir.py <input> -t <target> [-o <outdir>]`.
+`-t/--target` (oder `--to`) ist Pflicht. Mit `-o/--out-dir` werden die Dateien
+in das Ausgabeverzeichnis geschrieben; ohne `-o` wird der erzeugte Code auf
+`stdout` ausgegeben. `-h/--help` zeigt die Usage-Zeile.
 
 Die Dateiendungen im Ausgabeverzeichnis folgen dem Ziel: `.jsx` für `react` und
 `solid`, `.svelte` für `svelte`, `.vue` für `vue`, `.html` für `html`, sonst `.js`.
