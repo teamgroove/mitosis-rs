@@ -337,6 +337,113 @@ function translate(snapshot) {
     };
 }
 
+function toVariableName(tokenName) {
+    return `--${tokenName.replace(/\./g, "-")}`;
+}
+function tokensToCss(tokens) {
+    if (tokens.length === 0) {
+        return {
+            css: "",
+            warnings: [
+                {
+                    code: "token-none",
+                    message: "No design tokens found; no CSS variables were emitted."
+                }
+            ]
+        };
+    }
+    const warnings = [];
+    const seen = new Set();
+    const declarations = new Map();
+    for (const token of tokens){
+        const variable = toVariableName(token.name);
+        const value = (token.value ?? "").trim();
+        if (value === "") {
+            warnings.push({
+                code: "token-empty",
+                message: `Token "${token.name}" has an empty value and was skipped.`
+            });
+            continue;
+        }
+        if (seen.has(variable)) {
+            warnings.push({
+                code: "token-duplicate",
+                message: `Duplicate token variable "${variable}" from "${token.name}" was skipped; keeping the first value.`
+            });
+            continue;
+        }
+        seen.add(variable);
+        declarations.set(variable, value);
+    }
+    if (declarations.size === 0) {
+        return {
+            css: "",
+            warnings
+        };
+    }
+    const lines = [
+        ...declarations.entries()
+    ].sort(([a], [b])=>a < b ? -1 : a > b ? 1 : 0).map(([name, value])=>`  ${name}: ${value};`);
+    return {
+        css: `:root {\n${lines.join("\n")}\n}`,
+        warnings
+    };
+}
+
+function boardToComponents(board) {
+    const children = board.children ?? [];
+    const files = [];
+    const warnings = [];
+    if (children.length === 0) {
+        warnings.push({
+            code: "board-empty",
+            message: `Board "${board.name || "Board"}" has no direct children; no component files were produced.`,
+            shapeId: board.id,
+            shapeName: board.name
+        });
+        return {
+            files,
+            warnings
+        };
+    }
+    const usedNames = new Set();
+    for (const child of children){
+        const baseName = toPascalCase(child.name, "Board");
+        let name = baseName;
+        if (usedNames.has(name)) {
+            let suffix = 2;
+            while(usedNames.has(`${baseName}-${suffix}`))suffix += 1;
+            name = `${baseName}-${suffix}`;
+            warnings.push({
+                code: "name-collision",
+                message: `Component "${child.name || baseName}" sanitises to "${baseName}", which is already used; exporting as "${name}".`,
+                shapeId: child.id,
+                shapeName: child.name
+            });
+        }
+        usedNames.add(name);
+        const result = translate(child);
+        for (const warning of result.warnings){
+            if (warning.code !== "layout-absolute") continue;
+            const childName = child.name || baseName;
+            warnings.push({
+                code: "layout-absolute",
+                message: `${childName}: ${warning.message}`,
+                shapeId: warning.shapeId,
+                shapeName: warning.shapeName
+            });
+        }
+        files.push({
+            name,
+            code: result.code
+        });
+    }
+    return {
+        files,
+        warnings
+    };
+}
+
 function num(value) {
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
@@ -453,43 +560,88 @@ function snapshotShape(shape) {
 }
 function findSelectedBoard() {
     const selection = Array.isArray(penpot.selection) ? penpot.selection : [];
-    return selection.find((shape)=>mapType(shape) === "board");
+    const boards = selection.filter((shape)=>mapType(shape) === "board");
+    return boards.find((board)=>String(board?.name ?? "") === "components") ?? boards[0];
 }
 function post(message) {
     if (penpot.ui && typeof penpot.ui.sendMessage === "function") {
         penpot.ui.sendMessage(message);
     }
 }
+function readTokens() {
+    const catalog = penpot?.library?.local?.tokens;
+    const sets = Array.isArray(catalog?.sets) ? catalog.sets : [];
+    return sets.filter((set)=>set && set.active).flatMap((set)=>(Array.isArray(set.tokens) ? set.tokens : []).map((token)=>({
+                name: String(token?.name ?? ""),
+                type: String(token?.type ?? ""),
+                value: token?.resolvedValueString ?? "",
+                fromSet: String(set?.name ?? "")
+            })));
+}
+function m1Filename(code) {
+    const componentName = code.match(/function\s+([A-Za-z0-9_]+)/)?.[1] ?? "Component";
+    return `${componentName.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()}.lite.tsx`;
+}
+function buildExport(board) {
+    const snapshot = snapshotShape(board);
+    let files;
+    let warnings;
+    if (String(board?.name ?? "") === "components") {
+        const componentsResult = boardToComponents(snapshot);
+        files = componentsResult.files;
+        warnings = componentsResult.warnings;
+    } else {
+        const result = translate(snapshot);
+        files = [
+            {
+                name: m1Filename(result.code),
+                code: result.code
+            }
+        ];
+        warnings = result.warnings;
+    }
+    const tokensResult = tokensToCss(readTokens());
+    return {
+        files,
+        tokensCss: tokensResult.css,
+        warnings: [
+            ...warnings,
+            ...tokensResult.warnings
+        ],
+        tokenCount: countTokens(tokensResult.css)
+    };
+}
+function countTokens(css) {
+    const matches = css.match(/^\s*--[^:]+:/gm);
+    return matches ? matches.length : 0;
+}
 function handleExport() {
     try {
         const board = findSelectedBoard();
         if (!board) {
             post({
-                type: "export-error",
+                kind: "error",
                 message: "Select a board in Penpot first, then export again."
             });
             return;
         }
-        const snapshot = snapshotShape(board);
-        const result = translate(snapshot);
-        const componentName = result.code.match(/function\s+([A-Za-z0-9_]+)/)?.[1] ?? "Component";
-        const filename = `${componentName.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()}.lite.tsx`;
+        const outcome = buildExport(board);
         post({
-            type: "export-result",
-            code: result.code,
-            warnings: result.warnings,
-            filename
+            kind: "export",
+            files: outcome.files,
+            tokensCss: outcome.tokensCss,
+            warnings: outcome.warnings
         });
     } catch (error) {
         post({
-            type: "export-error",
+            kind: "error",
             message: error instanceof Error ? error.message : String(error)
         });
     }
 }
-function formatAutoExportLine(code, warnings) {
+function formatAutoExportLine(code, warnings, fileCount = 1, tokenCount = 0) {
     const firstLine = code.split(/\r?\n/).map((line)=>line.trim()).find((line)=>line.length > 0) ?? "";
-    return `[penpot-mitosis] auto-export: ${warnings.length} warnings, ${code.length} bytes, first line: ${firstLine}`;
+    return `[penpot-mitosis] auto-export: ${fileCount} files, ${tokenCount} tokens, ${warnings.length} warnings, first: ${firstLine}`;
 }
 function autoExportNow() {
     try {
@@ -498,8 +650,9 @@ function autoExportNow() {
             console.log("[penpot-mitosis] auto-export: no board selected");
             return;
         }
-        const result = translate(snapshotShape(board));
-        console.log(formatAutoExportLine(result.code, result.warnings));
+        const outcome = buildExport(board);
+        const firstCode = outcome.files[0]?.code ?? "";
+        console.log(formatAutoExportLine(firstCode, outcome.warnings, outcome.files.length, outcome.tokenCount));
     } catch (error) {
         console.log("[penpot-mitosis] auto-export failed: " + String(error));
     }

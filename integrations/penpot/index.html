@@ -20,6 +20,13 @@
         font-size: 16px;
         margin: 0 0 8px;
       }
+      h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #94a3b8;
+        margin: 0 0 6px;
+      }
       .row {
         display: flex;
         gap: 8px;
@@ -45,7 +52,12 @@
       }
       #status {
         color: #cbd5e1;
+        margin-bottom: 8px;
+      }
+      #counts {
+        color: #94a3b8;
         margin-bottom: 12px;
+        font-weight: 600;
       }
       #warnings {
         display: none;
@@ -62,6 +74,9 @@
       #warnings h2 {
         margin: 0 0 6px;
         font-size: 14px;
+        color: #fff;
+        letter-spacing: 0;
+        text-transform: none;
       }
       #warnings ul {
         margin: 0;
@@ -69,6 +84,23 @@
       }
       #warnings li {
         margin-bottom: 4px;
+      }
+      #warnings li.warning-layout-absolute {
+        list-style: none;
+        margin: 8px 0 10px;
+        padding: 12px;
+        border: 3px solid #fbbf24;
+        border-radius: 8px;
+        background: #78350f;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.45;
+      }
+      #warnings li.warning-layout-absolute code.warning-code {
+        background: #fbbf24;
+        color: #451a03;
+        font-weight: 800;
       }
       code.warning-code {
         background: #450a0a;
@@ -86,6 +118,56 @@
       }
       #error.visible {
         display: block;
+      }
+      section {
+        margin-bottom: 14px;
+      }
+      #files-section {
+        display: none;
+      }
+      #files-section.visible {
+        display: block;
+      }
+      #files {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      #files li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        margin-bottom: 6px;
+        background: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 6px;
+      }
+      .file-name {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .file-size {
+        color: #94a3b8;
+        white-space: nowrap;
+      }
+      .file-download {
+        margin-left: auto;
+        flex-shrink: 0;
+      }
+      .tokens-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+      .tokens-header h2 {
+        margin: 0;
+      }
+      .tokens-header button {
+        margin-left: auto;
+        padding: 5px 10px;
+        font-size: 12px;
       }
       pre {
         margin: 0;
@@ -105,26 +187,38 @@
     <h1>Mitosis Export</h1>
     <div class="row">
       <button id="export" type="button">Export selected board</button>
-      <button id="download" type="button" class="secondary" disabled>Download .lite.tsx</button>
     </div>
     <div id="status">Select a board in the canvas, then click Export.</div>
+    <div id="counts"></div>
+    <div id="error"></div>
     <div id="warnings" role="alert">
       <h2>Export warnings</h2>
       <ul id="warning-list"></ul>
     </div>
-    <div id="error"></div>
-    <pre id="preview">// Output will appear here.</pre>
+    <section id="files-section">
+      <h2>Files</h2>
+      <ul id="file-list"></ul>
+    </section>
+    <section id="tokens-section">
+      <div class="tokens-header">
+        <h2>tokens.css</h2>
+        <button id="tokens-download" type="button" class="secondary" disabled>Download tokens.css</button>
+      </div>
+      <pre id="tokens-preview">/* Design tokens will appear here. */</pre>
+    </section>
     <script>
     const exportButton = document.getElementById("export");
-    const downloadButton = document.getElementById("download");
     const statusElement = document.getElementById("status");
+    const countsElement = document.getElementById("counts");
     const warningsElement = document.getElementById("warnings");
     const warningList = document.getElementById("warning-list");
     const errorElement = document.getElementById("error");
-    const preview = document.getElementById("preview");
+    const filesSection = document.getElementById("files-section");
+    const fileList = document.getElementById("file-list");
+    const tokensPreview = document.getElementById("tokens-preview");
+    const tokensDownload = document.getElementById("tokens-download");
     
-    let currentCode = "";
-    let currentFilename = "component.lite.tsx";
+    let currentTokensCss = "";
     
     function postToPlugin(message) {
       window.parent.postMessage({ pluginMessage: message }, "*");
@@ -140,6 +234,31 @@
       errorElement.classList.remove("visible");
     }
     
+    function downloadFile(name, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType || "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    }
+    
+    function byteLength(text) {
+      return new TextEncoder().encode(text).length;
+    }
+    
+    function downloadableName(fileName) {
+      return /\.(lite\.tsx|tsx|css)$/i.test(fileName) ? fileName : `${fileName}.lite.tsx`;
+    }
+    
+    function tokenCountFromCss(css) {
+      const matches = (css || "").match(/^\s*--[^:]+:/gm);
+      return matches ? matches.length : 0;
+    }
+    
     function showWarnings(warnings) {
       warningList.textContent = "";
       if (!warnings || warnings.length === 0) {
@@ -148,6 +267,10 @@
       }
       warnings.forEach((warning) => {
         const item = document.createElement("li");
+        item.dataset.code = warning.code || "";
+        if (warning.code === "layout-absolute") {
+          item.className = "warning-layout-absolute";
+        }
         const code = document.createElement("code");
         code.className = "warning-code";
         code.textContent = warning.code;
@@ -158,18 +281,67 @@
       warningsElement.classList.add("visible");
     }
     
+    function showFiles(files) {
+      fileList.textContent = "";
+      if (!files || files.length === 0) {
+        filesSection.classList.remove("visible");
+        return;
+      }
+      files.forEach((file) => {
+        const code = file.code || "";
+        const name = downloadableName(file.name || "component");
+        const bytes = byteLength(code);
+    
+        const item = document.createElement("li");
+    
+        const nameElement = document.createElement("span");
+        nameElement.className = "file-name";
+        nameElement.textContent = name;
+    
+        const sizeElement = document.createElement("span");
+        sizeElement.className = "file-size";
+        sizeElement.textContent = `${bytes} B`;
+    
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary file-download";
+        button.textContent = "Download";
+        button.addEventListener("click", () => {
+          downloadFile(name, code, "text/plain;charset=utf-8");
+        });
+    
+        item.appendChild(nameElement);
+        item.appendChild(sizeElement);
+        item.appendChild(button);
+        fileList.appendChild(item);
+      });
+      filesSection.classList.add("visible");
+    }
+    
+    function showTokens(tokensCss) {
+      currentTokensCss = tokensCss || "";
+      tokensPreview.textContent = currentTokensCss;
+      tokensDownload.disabled = currentTokensCss.length === 0;
+    }
+    
     function showResult(message) {
       clearError();
-      currentCode = message.code;
-      currentFilename = message.filename || currentFilename;
-      preview.textContent = currentCode;
-      downloadButton.disabled = !currentCode;
-      showWarnings(message.warnings);
-      const count = message.warnings ? message.warnings.length : 0;
-      statusElement.textContent =
-        count > 0
-          ? `Exported ${currentFilename} with ${count} warning(s). Review them above.`
-          : `Exported ${currentFilename} with no warnings.`;
+      const files = Array.isArray(message.files) ? message.files : [];
+      const tokensCss = typeof message.tokensCss === "string" ? message.tokensCss : "";
+      const warnings = Array.isArray(message.warnings) ? message.warnings : [];
+    
+      showFiles(files);
+      showTokens(tokensCss);
+      showWarnings(warnings);
+    
+      const tokenCount = tokenCountFromCss(tokensCss);
+      countsElement.textContent = `${files.length} file${files.length === 1 ? "" : "s"}, ${tokenCount} token${tokenCount === 1 ? "" : "s"}`;
+    
+      const warningText =
+        warnings.length > 0
+          ? ` ${warnings.length} warning${warnings.length === 1 ? "" : "s"} need review.`
+          : " No warnings.";
+      statusElement.textContent = `Exported ${files.length} file${files.length === 1 ? "" : "s"}.${warningText}`;
     }
     
     exportButton.addEventListener("click", () => {
@@ -178,25 +350,17 @@
       postToPlugin({ type: "request-export" });
     });
     
-    downloadButton.addEventListener("click", () => {
-      if (!currentCode) return;
-      const blob = new Blob([currentCode], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = currentFilename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+    tokensDownload.addEventListener("click", () => {
+      if (!currentTokensCss) return;
+      downloadFile("tokens.css", currentTokensCss, "text/css;charset=utf-8");
     });
     
     window.addEventListener("message", (event) => {
       const message = event.data && event.data.pluginMessage;
       if (!message || typeof message !== "object") return;
-      if (message.type === "export-result") {
+      if (message.kind === "export") {
         showResult(message);
-      } else if (message.type === "export-error") {
+      } else if (message.kind === "error") {
         statusElement.textContent = "Export failed.";
         showError(message.message || "Unknown export error.");
       }
