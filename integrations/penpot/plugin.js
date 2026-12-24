@@ -495,10 +495,7 @@ if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.onMessage ===
     });
 }
 if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.open === "function") {
-    penpot.ui.open("Penpot to Mitosis", "ui.html", {
-        width: 560,
-        height: 680
-    });
+    penpot.ui.open("Penpot to Mitosis", "");
 } else if (typeof penpot !== "undefined" && typeof penpot.showUI === "function") {
     penpot.showUI();
 }
