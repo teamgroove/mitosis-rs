@@ -361,7 +361,7 @@ function mapType(shape) {
             return "shape";
     }
 }
-export function mapFills(fills) {
+function mapFills(fills) {
     if (!Array.isArray(fills) || fills.length === 0) return undefined;
     return fills.map((fill)=>{
         if (fill?.fillImage || fill?.type === "image") {
