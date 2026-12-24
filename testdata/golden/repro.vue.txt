@@ -1,0 +1,31 @@
+<template>
+  <div class="div">
+    <div class="div-2">first</div>
+    <div class="div-3">second</div>
+  </div>
+</template>
+
+<script>
+export default defineComponent({
+  name: "repro",
+});
+</script>
+
+<style scoped>
+.div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+.div-2 {
+  width: 100px;
+  height: 20px;
+  color: red;
+}
+.div-3 {
+  width: 200px;
+  height: 40px;
+  color: blue;
+}
+</style>

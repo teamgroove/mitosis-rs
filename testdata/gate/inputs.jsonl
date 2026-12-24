@@ -23,3 +23,8 @@
 {"name":"slots-vue","args":["slots","vue"]}
 {"name":"slots-html","args":["slots","html"]}
 {"name":"slots-solid","args":["slots","solid"]}
+{"name":"repro-react","args":["repro","react"]}
+{"name":"repro-svelte","args":["repro","svelte"]}
+{"name":"repro-vue","args":["repro","vue"]}
+{"name":"repro-html","args":["repro","html"]}
+{"name":"repro-solid","args":["repro","solid"]}

@@ -1,0 +1,11 @@
+function Repro(props) {
+  return (
+    <div>
+      <div>first</div>
+      <div>second</div>
+    </div>
+  );
+}
+
+export default Repro;
+

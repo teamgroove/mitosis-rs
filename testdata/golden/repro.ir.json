@@ -1,0 +1,91 @@
+{
+  "@type": "@builder.io/mitosis/component",
+  "children": [
+    {
+      "@type": "@builder.io/mitosis/node",
+      "bindings": {
+        "css": {
+          "bindingType": "expression",
+          "code": "{\n  display: \"flex\",\n  flexDirection: \"column\",\n  gap: \"8px\",\n  padding: \"10px\"\n}",
+          "type": "single"
+        }
+      },
+      "children": [
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "css": {
+              "bindingType": "expression",
+              "code": "{\n  width: \"100px\",\n  height: \"20px\",\n  color: \"red\"\n}",
+              "type": "single"
+            }
+          },
+          "children": [
+            {
+              "@type": "@builder.io/mitosis/node",
+              "bindings": {},
+              "children": [],
+              "meta": {},
+              "name": "div",
+              "properties": {
+                "_text": "first"
+              },
+              "scope": {}
+            }
+          ],
+          "meta": {},
+          "name": "div",
+          "properties": {},
+          "scope": {}
+        },
+        {
+          "@type": "@builder.io/mitosis/node",
+          "bindings": {
+            "css": {
+              "bindingType": "expression",
+              "code": "{\n  width: \"200px\",\n  height: \"40px\",\n  color: \"blue\"\n}",
+              "type": "single"
+            }
+          },
+          "children": [
+            {
+              "@type": "@builder.io/mitosis/node",
+              "bindings": {},
+              "children": [],
+              "meta": {},
+              "name": "div",
+              "properties": {
+                "_text": "second"
+              },
+              "scope": {}
+            }
+          ],
+          "meta": {},
+          "name": "div",
+          "properties": {},
+          "scope": {}
+        }
+      ],
+      "meta": {},
+      "name": "div",
+      "properties": {},
+      "scope": {}
+    }
+  ],
+  "context": {
+    "get": {},
+    "set": {}
+  },
+  "exports": {},
+  "hooks": {
+    "onEvent": [],
+    "onMount": []
+  },
+  "imports": [],
+  "inputs": [],
+  "meta": {},
+  "name": "Repro",
+  "refs": {},
+  "state": {},
+  "subComponents": []
+}

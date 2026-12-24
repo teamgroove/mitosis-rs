@@ -41,7 +41,7 @@ while you type — the same wasm component that drives the command line.
 - *Standard* — the output we consider correct. Known bugs of the original are fixed; what was
   changed is listed in [`docs/COMPAT.md`](docs/COMPAT.md).
 - *Compatibility* (`--compat`) — the output matches the original. That remains the yardstick:
-  75 of 75 cases (`docs/GATE.md`).
+  90 of 90 cases (`docs/GATE.md`).
 
 Not supported: `mitosis.config.js` (no JavaScript is executed in Rust — the configuration is
 JSON, see [`docs/BUILD.md`](docs/BUILD.md)) and `mitosis build` in wasm (esbuild is a native
@@ -95,7 +95,7 @@ MCP) — specified in [`docs/API.md`](docs/API.md).
 |---|---|
 | [`docs/BUILD.md`](docs/BUILD.md) | Project build with `mitosis.config.json` |
 | [`docs/COMPAT.md`](docs/COMPAT.md) | Standard vs. compatibility mode, the differences |
-| [`docs/GATE.md`](docs/GATE.md) | The 75 comparison cases against the original |
+| [`docs/GATE.md`](docs/GATE.md) | The 90 comparison cases against the original |
 | [`docs/ADAPTERS.md`](docs/ADAPTERS.md) | The component interface and the adapters |
 | [`docs/API.md`](docs/API.md) | REST, OpenAPI and MCP |
 

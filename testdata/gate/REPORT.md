@@ -2,7 +2,7 @@
 
 Build: `scripts/mine.sh`
 
-Passed: 75/75
+Passed: 90/90
 
 Fallback rate: not reported by this build
 
