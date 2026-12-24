@@ -487,43 +487,51 @@ function handleExport() {
         });
     }
 }
-function logExportToConsole() {
+function formatAutoExportLine(code, warnings) {
+    const firstLine = code.split(/\r?\n/).map((line)=>line.trim()).find((line)=>line.length > 0) ?? "";
+    return `[penpot-mitosis] auto-export: ${warnings.length} warnings, ${code.length} bytes, first line: ${firstLine}`;
+}
+function autoExportNow() {
     try {
         const board = findSelectedBoard();
         if (!board) {
-            console.log("[penpot-mitosis] console-export: no board in selection");
+            console.log("[penpot-mitosis] auto-export: no board selected");
             return;
         }
         const result = translate(snapshotShape(board));
-        console.log("[penpot-mitosis] console-export BEGIN");
-        console.log(result.code);
-        console.log("[penpot-mitosis] console-export END warnings=" + JSON.stringify(result.warnings));
+        console.log(formatAutoExportLine(result.code, result.warnings));
     } catch (error) {
-        console.log("[penpot-mitosis] console-export failed: " + String(error));
+        console.log("[penpot-mitosis] auto-export failed: " + String(error));
     }
 }
+const AUTO_EXPORT_DEBOUNCE_MS = 200;
 if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.onMessage === "function") {
     penpot.ui.onMessage((message)=>{
         if (message?.type === "request-export") {
             handleExport();
         }
-        if (message?.type === "request-console-export") {
-            logExportToConsole();
-        }
     });
 }
 console.log("[penpot-mitosis] plugin.js loaded, penpot =", typeof penpot, "ui.open =", typeof (typeof penpot !== "undefined" && penpot.ui && penpot.ui.open));
+if (typeof penpot !== "undefined" && typeof penpot.on === "function") {
+    let selectionTimer;
+    penpot.on("selectionchange", ()=>{
+        if (selectionTimer !== undefined) clearTimeout(selectionTimer);
+        selectionTimer = setTimeout(()=>{
+            selectionTimer = undefined;
+            autoExportNow();
+        }, AUTO_EXPORT_DEBOUNCE_MS);
+    });
+}
+if (typeof penpot !== "undefined") {
+    autoExportNow();
+}
 if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.open === "function") {
     try {
         const r = penpot.ui.open("Penpot to Mitosis", "");
         console.log("[penpot-mitosis] ui.open returned", typeof r);
     } catch (e) {
         console.error("[penpot-mitosis] ui.open failed:", String(e));
-    }
-    try {
-        logExportToConsole();
-    } catch (e) {
-        console.log("[penpot-mitosis] auto-export skipped: " + String(e));
     }
 } else if (typeof penpot !== "undefined" && typeof penpot.showUI === "function") {
     console.log("[penpot-mitosis] falling back to showUI");
