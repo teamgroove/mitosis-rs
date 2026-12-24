@@ -487,10 +487,28 @@ function handleExport() {
         });
     }
 }
+function logExportToConsole() {
+    try {
+        const board = findSelectedBoard();
+        if (!board) {
+            console.log("[penpot-mitosis] console-export: no board in selection");
+            return;
+        }
+        const result = translate(snapshotShape(board));
+        console.log("[penpot-mitosis] console-export BEGIN");
+        console.log(result.code);
+        console.log("[penpot-mitosis] console-export END warnings=" + JSON.stringify(result.warnings));
+    } catch (error) {
+        console.log("[penpot-mitosis] console-export failed: " + String(error));
+    }
+}
 if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.onMessage === "function") {
     penpot.ui.onMessage((message)=>{
         if (message?.type === "request-export") {
             handleExport();
+        }
+        if (message?.type === "request-console-export") {
+            logExportToConsole();
         }
     });
 }
@@ -501,6 +519,11 @@ if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.open === "fun
         console.log("[penpot-mitosis] ui.open returned", typeof r);
     } catch (e) {
         console.error("[penpot-mitosis] ui.open failed:", String(e));
+    }
+    try {
+        logExportToConsole();
+    } catch (e) {
+        console.log("[penpot-mitosis] auto-export skipped: " + String(e));
     }
 } else if (typeof penpot !== "undefined" && typeof penpot.showUI === "function") {
     console.log("[penpot-mitosis] falling back to showUI");
