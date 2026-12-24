@@ -494,8 +494,15 @@ if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.onMessage ===
         }
     });
 }
+console.log("[penpot-mitosis] plugin.js loaded, penpot =", typeof penpot, "ui.open =", typeof (typeof penpot !== "undefined" && penpot.ui && penpot.ui.open));
 if (typeof penpot !== "undefined" && penpot.ui && typeof penpot.ui.open === "function") {
-    penpot.ui.open("Penpot to Mitosis", "");
+    try {
+        const r = penpot.ui.open("Penpot to Mitosis", "");
+        console.log("[penpot-mitosis] ui.open returned", typeof r);
+    } catch (e) {
+        console.error("[penpot-mitosis] ui.open failed:", String(e));
+    }
 } else if (typeof penpot !== "undefined" && typeof penpot.showUI === "function") {
+    console.log("[penpot-mitosis] falling back to showUI");
     penpot.showUI();
 }
