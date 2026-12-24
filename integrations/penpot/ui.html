@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mitosis Export</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, system-ui, -apple-system, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #111827;
+        color: #f8fafc;
+        font-size: 13px;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 8px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      button {
+        border: 0;
+        border-radius: 6px;
+        padding: 8px 14px;
+        font-weight: 600;
+        cursor: pointer;
+        background: #31efb8;
+        color: #042f2e;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      button.secondary {
+        background: #334155;
+        color: #f8fafc;
+      }
+      #status {
+        color: #cbd5e1;
+        margin-bottom: 12px;
+      }
+      #warnings {
+        display: none;
+        border: 2px solid #fca5a5;
+        background: #7f1d1d;
+        color: #fff;
+        border-radius: 8px;
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      #warnings.visible {
+        display: block;
+      }
+      #warnings h2 {
+        margin: 0 0 6px;
+        font-size: 14px;
+      }
+      #warnings ul {
+        margin: 0;
+        padding-left: 18px;
+      }
+      #warnings li {
+        margin-bottom: 4px;
+      }
+      code.warning-code {
+        background: #450a0a;
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      #error {
+        display: none;
+        border: 1px solid #f87171;
+        background: #450a0a;
+        color: #fecaca;
+        border-radius: 6px;
+        padding: 10px;
+        margin-bottom: 12px;
+      }
+      #error.visible {
+        display: block;
+      }
+      pre {
+        margin: 0;
+        padding: 12px;
+        background: #020617;
+        border: 1px solid #334155;
+        border-radius: 8px;
+        overflow: auto;
+        max-height: 430px;
+        font-size: 12px;
+        line-height: 1.45;
+        white-space: pre;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Mitosis Export</h1>
+    <div class="row">
+      <button id="export" type="button">Export selected board</button>
+      <button id="download" type="button" class="secondary" disabled>Download .lite.tsx</button>
+    </div>
+    <div id="status">Select a board in the canvas, then click Export.</div>
+    <div id="warnings" role="alert">
+      <h2>Export warnings</h2>
+      <ul id="warning-list"></ul>
+    </div>
+    <div id="error"></div>
+    <pre id="preview">// Output will appear here.</pre>
+    <script>
+    const exportButton = document.getElementById("export");
+    const downloadButton = document.getElementById("download");
+    const statusElement = document.getElementById("status");
+    const warningsElement = document.getElementById("warnings");
+    const warningList = document.getElementById("warning-list");
+    const errorElement = document.getElementById("error");
+    const preview = document.getElementById("preview");
+    
+    let currentCode = "";
+    let currentFilename = "component.lite.tsx";
+    
+    function postToPlugin(message) {
+      window.parent.postMessage({ pluginMessage: message }, "*");
+    }
+    
+    function showError(message) {
+      errorElement.textContent = message;
+      errorElement.classList.add("visible");
+    }
+    
+    function clearError() {
+      errorElement.textContent = "";
+      errorElement.classList.remove("visible");
+    }
+    
+    function showWarnings(warnings) {
+      warningList.textContent = "";
+      if (!warnings || warnings.length === 0) {
+        warningsElement.classList.remove("visible");
+        return;
+      }
+      warnings.forEach((warning) => {
+        const item = document.createElement("li");
+        const code = document.createElement("code");
+        code.className = "warning-code";
+        code.textContent = warning.code;
+        item.appendChild(code);
+        item.appendChild(document.createTextNode(` ${warning.message}`));
+        warningList.appendChild(item);
+      });
+      warningsElement.classList.add("visible");
+    }
+    
+    function showResult(message) {
+      clearError();
+      currentCode = message.code;
+      currentFilename = message.filename || currentFilename;
+      preview.textContent = currentCode;
+      downloadButton.disabled = !currentCode;
+      showWarnings(message.warnings);
+      const count = message.warnings ? message.warnings.length : 0;
+      statusElement.textContent =
+        count > 0
+          ? `Exported ${currentFilename} with ${count} warning(s). Review them above.`
+          : `Exported ${currentFilename} with no warnings.`;
+    }
+    
+    exportButton.addEventListener("click", () => {
+      clearError();
+      statusElement.textContent = "Reading the selected board...";
+      postToPlugin({ type: "request-export" });
+    });
+    
+    downloadButton.addEventListener("click", () => {
+      if (!currentCode) return;
+      const blob = new Blob([currentCode], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = currentFilename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    });
+    
+    window.addEventListener("message", (event) => {
+      const message = event.data && event.data.pluginMessage;
+      if (!message || typeof message !== "object") return;
+      if (message.type === "export-result") {
+        showResult(message);
+      } else if (message.type === "export-error") {
+        statusElement.textContent = "Export failed.";
+        showError(message.message || "Unknown export error.");
+      }
+    });
+    </script>
+  </body>
+</html>

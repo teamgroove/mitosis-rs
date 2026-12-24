@@ -1,0 +1,8 @@
+{
+  "name": "Penpot to Mitosis",
+  "description": "Export the selected board as a Mitosis .lite.tsx component, compiled to 21 targets by mitosis-rs.",
+  "version": 2,
+  "code": "plugin.js",
+  "icon": "icon.svg",
+  "permissions": ["content:read", "allow:downloads"]
+}
