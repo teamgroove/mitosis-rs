@@ -14,7 +14,7 @@ def counter_source() -> str:
     return COUNTER.read_text(encoding="utf-8")
 
 
-def test_targets(counter_source):
+def test_t1_targets(counter_source):
     result = targets()
     assert len(result) == 21
     assert "react" in result
@@ -22,39 +22,39 @@ def test_targets(counter_source):
     assert "webcomponent" in result
 
 
-def test_compile_react(counter_source):
+def test_t2_compile_react(counter_source):
     code = compile(counter_source, "react", path="counter.lite.tsx")
     assert isinstance(code, str)
     assert "function Counter" in code
     assert "useState" in code
 
 
-def test_compile_svelte(counter_source):
+def test_t3_compile_svelte(counter_source):
     code = compile(counter_source, "svelte")
     assert isinstance(code, str)
     assert "<script>" in code
     assert "{#if count > 0}" in code
 
 
-def test_compile_unknown_target(counter_source):
+def test_t4_compile_unknown_target(counter_source):
     with pytest.raises(MitosisError, match="unbekanntes Ziel: gibtsnicht"):
         compile(counter_source, "gibtsnicht")
 
 
-def test_compile_invalid_source():
+def test_t5_compile_invalid_source():
     with pytest.raises(MitosisError) as excinfo:
         compile("export default function (", "react")
     assert str(excinfo.value)
 
 
-def test_emit_ir(counter_source):
+def test_t6_emit_ir(counter_source):
     ir = emit_ir(counter_source)
     data = json.loads(ir)
     assert data["@type"] == "@builder.io/mitosis/component"
     assert data["name"] == "Counter"
 
 
-def test_compile_project(counter_source):
+def test_t7_compile_project(counter_source):
     files = {
         "App.lite.tsx": counter_source,
         "Header.lite.tsx": counter_source.replace("Counter", "Header"),
@@ -65,6 +65,6 @@ def test_compile_project(counter_source):
     assert "function Header" in result["Header.jsx"]
 
 
-def test_compile_project_error(counter_source):
+def test_t8_compile_project_error(counter_source):
     with pytest.raises(MitosisError, match="unbekanntes Ziel"):
         compile_project({"App.lite.tsx": counter_source}, "App.lite.tsx", "gibtsnicht")
