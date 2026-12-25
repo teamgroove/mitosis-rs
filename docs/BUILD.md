@@ -176,6 +176,20 @@ The manifest `wasmer.toml` defines the private package `teamgroove/mitosis-rs`
 via the WASI runner `https://webc.org/runner/wasi`. The wasm must be built
 beforehand.
 
+## Deploying the API app
+
+`deploy/` holds the Edge app `wasmer-groove/mitosis-api` (`api.mitosis.apps.aicore.run`), built from
+`crates/edge` for `wasm32-wasmer-wasi`. One command, including the `/health` verification:
+
+```bash
+scripts/deploy-edge.sh            # build, deploy, verify
+scripts/deploy-edge.sh --dry-run  # build only
+```
+
+`WASMER_TOKEN` must be set. On a `v*` tag the CI job `deploy-edge` does the same, switched on with
+the repository variable `WASMER_EDGE_DEPLOY=true`. Current blocker and unblock options:
+[`deploy/README.md`](deploy/README.md).
+
 ## WASI Target: Limits and Preopens
 
 The WASI sandbox model has no access to the host file system by default.

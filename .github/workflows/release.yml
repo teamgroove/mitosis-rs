@@ -393,6 +393,58 @@ jobs:
             exit 1
           fi
 
+  deploy-edge:
+    name: deploy the API app to Wasmer Edge
+    needs: [test, extras]
+    # Ein Tag-Release rollt aus — aber nur, wenn die Repository-Variable
+    # WASMER_EDGE_DEPLOY=true gesetzt ist. Grund: der WASIX-Build scheitert derzeit an der
+    # Toolchain (cargo-wasix bringt rustc 1.97.1, oxc verlangt 1.98), und ein dauerhaft roter
+    # Job würde jedes Release rot färben, ohne dass daran etwas zu reparieren wäre.
+    # Details und Abbau: scripts/deploy-edge.sh, Abschnitt "the WASIX toolchain cannot build".
+    if: startsWith(github.ref, 'refs/tags/v') && vars.WASMER_EDGE_DEPLOY == 'true'
+    runs-on: ubuntu-22.04
+    env:
+      WASMER_TOKEN: ${{ secrets.WASMER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # deploy-edge.sh leitet die Version aus dem Tag ab
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasix
+
+      - name: Install cargo-wasix
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v cargo-wasix >/dev/null 2>&1; then
+            cargo install --locked cargo-wasix
+          fi
+          cargo-wasix --version
+
+      - name: Install wasmer CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/.wasmer/bin/wasmer" ]; then
+            curl -fsSL https://get.wasmer.io -o /tmp/install-wasmer.sh
+            sh /tmp/install-wasmer.sh >/dev/null
+          fi
+          "$HOME/.wasmer/bin/wasmer" --version
+
+      - name: Build and deploy (scripts/deploy-edge.sh)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${WASMER_TOKEN:-}" ]; then
+            echo "::error::WASMER_TOKEN ist nicht gesetzt — Edge-Deploy nicht möglich."
+            exit 1
+          fi
+          scripts/deploy-edge.sh
+
   release:
     name: publish GitHub release
     needs: [test, build, extras]
