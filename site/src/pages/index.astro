@@ -60,8 +60,8 @@ const facts = [
           <a href="/targets" role="button" class="secondary outline">Browse the 21 targets</a>
         </p>
       </div>
-      <figure>
-        <pre><code>brew install teamgroove/tap/mitosis-rs
+      <figure class="hero-code">
+        <pre data-language="bash"><code>brew install teamgroove/tap/mitosis-rs
 
 mitosis-rs -t svelte counter.lite.tsx
 
@@ -79,12 +79,12 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
       <h2>One core, four ways in</h2>
       <p>CLI, Wasm component, HTTP API and nine language adapters · <a href="/docs">Documentation →</a></p>
     </hgroup>
-    <div class="grid" style="--femto-grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));">
+    <div class="grid entry-grid">
       {entryPoints.map((card) => (
         <article>
           <h3><a href={card.href}>{card.title}</a></h3>
           <p>{card.body}</p>
-          <p><small><code>{card.label}</code> {card.meta}</small></p>
+          <p class="card-meta"><small><code>{card.label}</code> {card.meta}</small></p>
         </article>
       ))}
     </div>
