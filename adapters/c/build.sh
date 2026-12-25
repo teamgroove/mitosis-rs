@@ -16,7 +16,7 @@ case "$ARCH" in
 esac
 
 # 1) Component-WASM bauen, falls noetig.
-WASM="$ROOT/target/wasm32-wasip2/release/mitosis_rs_component.wasm"
+WASM="${CARGO_TARGET_DIR:-$ROOT/target}/wasm32-wasip2/release/mitosis_rs_component.wasm"
 if [ ! -f "$WASM" ]; then
   echo "[build] Baue Component (cargo build --release --target wasm32-wasip2 -p mitosis-rs-component)"
   (cd "$ROOT" && cargo build --release --target wasm32-wasip2 -p mitosis-rs-component)

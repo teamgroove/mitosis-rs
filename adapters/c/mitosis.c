@@ -21,6 +21,7 @@ struct mitosis_ctx {
   wasmtime_component_func_t func_compile;
   wasmtime_component_func_t func_targets;
   wasmtime_component_func_t func_emit_ir;
+  wasmtime_component_func_t func_compile_project;
   char last_error[2048];
 };
 
@@ -106,6 +107,155 @@ static int handle_result_variant(mitosis_ctx *ctx,
   return MITOSIS_ERR_COMPILE;
 }
 
+static size_t json_escaped_len(const unsigned char *s, size_t n) {
+  size_t len = 0;
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = s[i];
+    switch (c) {
+      case '"':
+      case '\\':
+      case '\b':
+      case '\f':
+      case '\n':
+      case '\r':
+      case '\t':
+        len += 2;
+        break;
+      default:
+        len += (c < 0x20) ? 6 : 1;
+        break;
+    }
+  }
+  return len;
+}
+
+static void json_write_escaped(char **p, const unsigned char *s, size_t n) {
+  static const char hex[] = "0123456789abcdef";
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = s[i];
+    switch (c) {
+      case '"':
+        *(*p)++ = '\\';
+        *(*p)++ = '"';
+        break;
+      case '\\':
+        *(*p)++ = '\\';
+        *(*p)++ = '\\';
+        break;
+      case '\b':
+        *(*p)++ = '\\';
+        *(*p)++ = 'b';
+        break;
+      case '\f':
+        *(*p)++ = '\\';
+        *(*p)++ = 'f';
+        break;
+      case '\n':
+        *(*p)++ = '\\';
+        *(*p)++ = 'n';
+        break;
+      case '\r':
+        *(*p)++ = '\\';
+        *(*p)++ = 'r';
+        break;
+      case '\t':
+        *(*p)++ = '\\';
+        *(*p)++ = 't';
+        break;
+      default:
+        if (c < 0x20) {
+          *(*p)++ = '\\';
+          *(*p)++ = 'u';
+          *(*p)++ = '0';
+          *(*p)++ = '0';
+          *(*p)++ = hex[(c >> 4) & 0xf];
+          *(*p)++ = hex[c & 0xf];
+        } else {
+          *(*p)++ = (char)c;
+        }
+        break;
+    }
+  }
+}
+
+static int handle_project_result(mitosis_ctx *ctx,
+                                 wasmtime_component_val_t *res, char *out,
+                                 size_t out_len) {
+  if (res->kind != WASMTIME_COMPONENT_RESULT) {
+    set_error(ctx, "Component lieferte keinen result-Wert");
+    return MITOSIS_ERR_WASMTIME;
+  }
+  wasmtime_component_val_t *payload = res->of.result.val;
+  if (!payload) {
+    set_error(ctx, "result-Wert ohne Payload");
+    return MITOSIS_ERR_WASMTIME;
+  }
+  if (!res->of.result.is_ok) {
+    if (payload->kind != WASMTIME_COMPONENT_STRING) {
+      set_error(ctx, "Err-Payload ist kein String");
+      return MITOSIS_ERR_WASMTIME;
+    }
+    int n = (int)payload->of.string.size;
+    if (n < 0) n = 0;
+    if ((size_t)n >= sizeof(ctx->last_error))
+      n = (int)sizeof(ctx->last_error) - 1;
+    if (n > 0) memcpy(ctx->last_error, payload->of.string.data, (size_t)n);
+    ctx->last_error[n] = '\0';
+    return MITOSIS_ERR_COMPILE;
+  }
+  if (!out) {
+    set_error(ctx, "Ausgabepuffer ist NULL");
+    return MITOSIS_ERR_INVALID;
+  }
+  if (payload->kind != WASMTIME_COMPONENT_LIST) {
+    set_error(ctx, "compile-project lieferte keine Liste");
+    return MITOSIS_ERR_WASMTIME;
+  }
+  size_t needed = 3; /* '{' + '}' + NUL */
+  for (size_t i = 0; i < payload->of.list.size; i++) {
+    wasmtime_component_val_t *item = &payload->of.list.data[i];
+    if (item->kind != WASMTIME_COMPONENT_TUPLE || item->of.tuple.size != 2 ||
+        item->of.tuple.data[0].kind != WASMTIME_COMPONENT_STRING ||
+        item->of.tuple.data[1].kind != WASMTIME_COMPONENT_STRING) {
+      set_error(ctx, "compile-project-Eintrag ist kein tuple<string,string>");
+      return MITOSIS_ERR_WASMTIME;
+    }
+    if (i) needed += 1; /* ',' */
+    needed += 2 + json_escaped_len(
+                       (const unsigned char *)item->of.tuple.data[0].of.string.data,
+                       item->of.tuple.data[0].of.string.size);
+    needed += 1 + 2 + json_escaped_len(
+                       (const unsigned char *)item->of.tuple.data[1].of.string.data,
+                       item->of.tuple.data[1].of.string.size);
+  }
+  if (needed > out_len) {
+    snprintf(ctx->last_error, sizeof(ctx->last_error),
+             "Ausgabepuffer zu klein: benoetigt %zu Bytes, vorhanden %zu",
+             needed, out_len);
+    return MITOSIS_ERR_BUFFER_TOO_SMALL;
+  }
+  char *p = out;
+  *p++ = '{';
+  for (size_t i = 0; i < payload->of.list.size; i++) {
+    wasmtime_component_val_t *item = &payload->of.list.data[i];
+    if (i) *p++ = ',';
+    *p++ = '"';
+    json_write_escaped(&p,
+                       (const unsigned char *)item->of.tuple.data[0].of.string.data,
+                       item->of.tuple.data[0].of.string.size);
+    *p++ = '"';
+    *p++ = ':';
+    *p++ = '"';
+    json_write_escaped(&p,
+                       (const unsigned char *)item->of.tuple.data[1].of.string.data,
+                       item->of.tuple.data[1].of.string.size);
+    *p++ = '"';
+  }
+  *p++ = '}';
+  *p = '\0';
+  return MITOSIS_OK;
+}
+
 mitosis_ctx *mitosis_new(void) {
   mitosis_ctx *ctx = calloc(1, sizeof(*ctx));
   if (!ctx) return NULL;
@@ -173,6 +323,7 @@ mitosis_ctx *mitosis_new(void) {
       {"compile", &ctx->func_compile},
       {"targets", &ctx->func_targets},
       {"emit-ir", &ctx->func_emit_ir},
+      {"compile-project", &ctx->func_compile_project},
   };
   for (size_t i = 0; i < sizeof(funcs) / sizeof(funcs[0]); i++) {
     wasmtime_component_export_index_t *fidx =
@@ -268,6 +419,60 @@ int mitosis_emit_ir(mitosis_ctx *ctx, const char *source, char *out,
     return MITOSIS_ERR_WASMTIME;
   }
   int rc = handle_result_variant(ctx, &res, out, out_len);
+  val_delete_result(&res);
+  return rc;
+}
+
+int mitosis_compile_project(mitosis_ctx *ctx, const char **paths,
+                            const char **sources, size_t count,
+                            const char *entry, const char *target, char *out,
+                            size_t out_len) {
+  if (!ctx) return MITOSIS_ERR_INVALID;
+  if (!paths || !sources || !entry || !target) {
+    set_error(ctx, "paths/sources/entry/target darf nicht NULL sein");
+    return MITOSIS_ERR_INVALID;
+  }
+  if (!out) {
+    set_error(ctx, "Ausgabepuffer ist NULL");
+    return MITOSIS_ERR_INVALID;
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (!paths[i] || !sources[i]) {
+      set_error(ctx, "paths[i]/sources[i] darf nicht NULL sein");
+      return MITOSIS_ERR_INVALID;
+    }
+  }
+  set_error(ctx, "");
+  /* WIT-Signatur:
+   * compile-project(files: list<tuple<string,string>>, entry: string,
+   *                 target: string) -> result<list<tuple<string,string>>, string>
+   */
+  wasmtime_component_val_t args[3];
+  memset(args, 0, sizeof(args));
+  args[0].kind = WASMTIME_COMPONENT_LIST;
+  wasmtime_component_vallist_new_uninit(&args[0].of.list, count);
+  for (size_t i = 0; i < count; i++) {
+    wasmtime_component_val_t *item = &args[0].of.list.data[i];
+    memset(item, 0, sizeof(*item));
+    item->kind = WASMTIME_COMPONENT_TUPLE;
+    wasmtime_component_valtuple_new_uninit(&item->of.tuple, 2);
+    val_make_string(&item->of.tuple.data[0], paths[i]);
+    val_make_string(&item->of.tuple.data[1], sources[i]);
+  }
+  val_make_string(&args[1], entry);
+  val_make_string(&args[2], target);
+
+  wasmtime_component_val_t res;
+  memset(&res, 0, sizeof(res));
+  res.kind = WASMTIME_COMPONENT_BOOL;
+  wasmtime_error_t *err = wasmtime_component_func_call(
+      &ctx->func_compile_project, ctx->context, args, 3, &res, 1);
+  for (int i = 0; i < 3; i++) val_delete_result(&args[i]);
+  if (err) {
+    set_wasmtime_error(ctx, "compile-project-Aufruf fehlgeschlagen", err);
+    return MITOSIS_ERR_WASMTIME;
+  }
+  int rc = handle_project_result(ctx, &res, out, out_len);
   val_delete_result(&res);
   return rc;
 }
