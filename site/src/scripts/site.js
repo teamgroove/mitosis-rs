@@ -1,5 +1,5 @@
 // Progressive enhancement for the docs site: theme, copy buttons, heading anchors,
-// search dialog, TOC scrollspy, mobile menu. No framework, no dependencies.
+// TOC scrollspy, mobile menu. No framework, no dependencies.
 
 const THEME_KEY = 'theme';
 
@@ -67,10 +67,15 @@ function initHeadingAnchors() {
 
 function initMobileNav() {
   const toggle = document.querySelector('[data-menu-toggle]');
-  const sidebar = document.querySelector('.sidebar');
-  if (!toggle || !sidebar) return;
+  if (!toggle) return;
+  // The burger must work on every page: the header navigation collapses into a panel,
+  // and on docs pages the sidebar opens with it. Toggling only `.sidebar` left the
+  // button dead on the landing page, which has no sidebar at all.
+  const panels = [document.querySelector('.nav-links'), document.querySelector('.sidebar')].filter(Boolean);
+  if (!panels.length) return;
   toggle.addEventListener('click', () => {
-    const open = sidebar.classList.toggle('is-open');
+    const open = !toggle.getAttribute('aria-expanded') || toggle.getAttribute('aria-expanded') === 'false';
+    panels.forEach((panel) => panel.classList.toggle('is-open', open));
     toggle.setAttribute('aria-expanded', String(open));
   });
 }
@@ -105,138 +110,12 @@ function initTocScrollspy() {
   update();
 }
 
-function initSearch() {
-  const dialog = document.querySelector('[data-search-dialog]');
-  if (!dialog) return;
-  const input = dialog.querySelector('input');
-  const list = dialog.querySelector('.search-results');
-  const empty = dialog.querySelector('.search-empty');
-  let index = null;
-  let results = [];
-  let active = -1;
-
-  const load = async () => {
-    if (index) return index;
-    const response = await fetch('/search-index');
-    index = await response.json();
-    return index;
-  };
-
-  const escape = (value) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-
-  const highlight = (text, query) => {
-    if (!query) return escape(text);
-    const at = text.toLowerCase().indexOf(query.toLowerCase());
-    if (at < 0) return escape(text);
-    return (
-      escape(text.slice(0, at)) +
-      '<mark>' +
-      escape(text.slice(at, at + query.length)) +
-      '</mark>' +
-      escape(text.slice(at + query.length))
-    );
-  };
-
-  const render = (query) => {
-    list.innerHTML = '';
-    empty.hidden = results.length > 0;
-    results.forEach((entry, i) => {
-      const li = document.createElement('li');
-      const link = document.createElement('a');
-      link.href = entry.url;
-      if (i === active) link.className = 'is-active';
-      link.innerHTML =
-        `<span class="match-title">${highlight(entry.title, query)}</span>` +
-        `<span class="match-path">${escape(entry.group)} · ${escape(entry.snippet ?? '')}</span>`;
-      list.append(li);
-      li.append(link);
-    });
-  };
-
-  const search = async (query) => {
-    const data = await load();
-    const q = query.trim().toLowerCase();
-    if (!q) {
-      results = data.slice(0, 8);
-    } else {
-      results = data
-        .map((entry) => {
-          const haystack = `${entry.title} ${entry.headings.join(' ')} ${entry.text}`.toLowerCase();
-          let score = 0;
-          if (entry.title.toLowerCase().includes(q)) score += 12;
-          if (entry.headings.some((h) => h.toLowerCase().includes(q))) score += 6;
-          if (haystack.includes(q)) score += 3;
-          const words = q.split(/\s+/).filter(Boolean);
-          score += words.filter((word) => haystack.includes(word)).length;
-          return { entry, score };
-        })
-        .filter((row) => row.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 10)
-        .map((row) => row.entry);
-    }
-    active = results.length ? 0 : -1;
-    render(query);
-  };
-
-  const open = async () => {
-    dialog.hidden = false;
-    input.value = '';
-    active = -1;
-    await search('');
-    input.focus();
-    document.body.style.overflow = 'hidden';
-  };
-
-  const close = () => {
-    dialog.hidden = true;
-    document.body.style.overflow = '';
-  };
-
-  document.querySelectorAll('[data-search-open]').forEach((button) => {
-    button.addEventListener('click', open);
-  });
-
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) close();
-  });
-
-  input.addEventListener('input', () => search(input.value));
-
-  dialog.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      close();
-      return;
-    }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (!results.length) return;
-      active = (active + (event.key === 'ArrowDown' ? 1 : results.length - 1)) % results.length;
-      render(input.value);
-      list.querySelectorAll('a')[active]?.focus();
-      return;
-    }
-    if (event.key === 'Enter' && results[active]) {
-      window.location.href = results[active].url;
-    }
-  });
-
-  document.addEventListener('keydown', (event) => {
-    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
-    if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !typing)) {
-      event.preventDefault();
-      open();
-    }
-  });
-}
-
 const start = () => {
   initTheme();
   initCopyButtons();
   initHeadingAnchors();
   initMobileNav();
   initTocScrollspy();
-  initSearch();
 };
 
 if (document.readyState === 'loading') {

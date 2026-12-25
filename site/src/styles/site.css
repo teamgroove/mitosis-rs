@@ -1,13 +1,12 @@
 /*
  * Site styles for what classless femto cannot know: the docs shell (header,
- * sidebar, article, TOC), the search dialog, the hex wall, and the code-block
+ * sidebar, article, TOC), the hex wall, and the code-block
  * label/copy affordances. Everything else is styled by femto's elements.
  *
  * Values femto has no token for, kept to layout widths:
  *   --site-sidebar: sidebar column width
  *   --site-toc: table-of-contents column width
  *   --site-measure: readable prose measure inside the article
- *   --site-search: maximum width of the search panel
  */
 :root {
   /* Measured against femto.style/docs at 1440px: 11rem aside, 60px column gap and no
@@ -16,7 +15,6 @@
   --site-sidebar: 10rem;
   --site-toc: 11rem;
   --site-measure: 46em;
-  --site-search: 42rem;
 }
 
 html {
@@ -194,213 +192,6 @@ html {
   text-decoration: underline;
 }
 
-/* ---------- search dialog ---------- */
-
-.search-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: grid;
-  place-items: start center;
-  padding: 12vh var(--femto-spacing) var(--femto-spacing);
-  background: var(--femto-modal-overlay-background-color);
-  backdrop-filter: var(--femto-modal-overlay-backdrop-filter);
-}
-
-.search-dialog[hidden] {
-  display: none;
-}
-
-.search-panel {
-  width: min(var(--site-search), 100%);
-  border: var(--femto-border-width) solid var(--femto-card-border-color);
-  border-radius: var(--femto-border-radius);
-  background: var(--femto-card-background-color);
-  box-shadow: var(--femto-box-shadow);
-  overflow: hidden;
-}
-
-.search-panel input[type="search"] {
-  width: 100%;
-  margin: 0;
-  padding: var(--femto-spacing);
-  border: 0;
-  border-bottom: var(--femto-border-width) solid var(--femto-muted-border-color);
-  border-radius: 0;
-  background: transparent;
-  color: var(--femto-color);
-  font-size: 1rem;
-}
-
-.search-panel input[type="search"]:focus {
-  border-color: var(--femto-primary);
-  box-shadow: none;
-}
-
-.search-results {
-  list-style: none;
-  margin: 0;
-  padding: calc(var(--femto-spacing) * 0.5);
-  max-height: 55vh;
-  overflow-y: auto;
-}
-
-.search-results li {
-  margin: 0;
-  list-style: none;
-}
-
-.search-results a {
-  display: block;
-  padding: calc(var(--femto-spacing) * 0.5) var(--femto-spacing);
-  border-radius: var(--femto-border-radius);
-  color: var(--femto-color);
-  text-decoration: none;
-}
-
-.search-results a:hover,
-.search-results a.is-active {
-  background: var(--femto-dropdown-hover-background-color);
-}
-
-.match-title {
-  font-weight: 700;
-}
-
-.match-path {
-  display: block;
-  color: var(--femto-muted-color);
-  font-family: var(--femto-font-family-monospace);
-  font-size: 0.75rem;
-}
-
-.search-empty {
-  margin: 0;
-  padding: var(--femto-spacing) calc(var(--femto-spacing) * 1.25);
-  color: var(--femto-muted-color);
-}
-
-/* ---------- landing cards & hero ---------- */
-
-.entry-grid {
-  --femto-grid-template-columns: 1fr;
-}
-
-@media (min-width: 64rem) {
-  .entry-grid {
-    --femto-grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.card-meta {
-  white-space: nowrap;
-  overflow-x: auto;
-}
-
-.hero-code {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  margin: 0;
-}
-
-.hero-code pre {
-  flex: 1;
-  margin-bottom: 0;
-  color: var(--femto-color);
-  background: var(--femto-code-background-color);
-}
-
-.hero-code figcaption {
-  margin-top: var(--femto-spacing);
-}
-
-/* ---------- code blocks ---------- */
-
-.prose pre,
-.hero-code pre {
-  position: relative;
-}
-
-.prose pre[data-language]::before,
-.hero-code pre[data-language]::before {
-  content: attr(data-language);
-  position: absolute;
-  top: 0.5rem;
-  right: 4rem;
-  color: var(--femto-muted-color);
-  font-family: var(--femto-font-family-monospace);
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
-.copy-button {
-  position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  margin: 0;
-  padding: 0.2rem 0.45rem;
-  border: var(--femto-border-width) solid var(--femto-muted-border-color);
-  border-radius: var(--femto-border-radius);
-  background: var(--femto-card-background-color);
-  color: var(--femto-muted-color);
-  font-family: var(--femto-font-family-monospace);
-  font-size: 0.7rem;
-  cursor: pointer;
-  opacity: 0.65;
-  transition: opacity var(--femto-transition);
-}
-
-.prose pre:hover .copy-button,
-.hero-code pre:hover .copy-button,
-.copy-button:focus-visible {
-  opacity: 1;
-}
-
-.copy-button[data-copied="true"] {
-  border-color: var(--femto-ins-color);
-  color: var(--femto-ins-color);
-}
-
-.prose :is(h2, h3) a.anchor {
-  margin-inline-start: 0.35rem;
-  color: var(--femto-muted-color);
-  text-decoration: none;
-  opacity: 0;
-}
-
-.prose :is(h2, h3):hover a.anchor,
-.prose :is(h2, h3) a.anchor:focus-visible {
-  opacity: 1;
-}
-
-/* Shiki dual themes follow the same data-theme / system scheme as femto. */
-html[data-theme="dark"] .astro-code,
-html[data-theme="dark"] .astro-code span,
-html[data-theme="dark"] .shiki,
-html[data-theme="dark"] .shiki span {
-  color: var(--shiki-dark) !important;
-  background-color: var(--shiki-dark-bg) !important;
-  font-style: var(--shiki-dark-font-style) !important;
-  font-weight: var(--shiki-dark-font-weight) !important;
-  text-decoration: var(--shiki-dark-text-decoration) !important;
-}
-
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme="light"]) .astro-code,
-  html:not([data-theme="light"]) .astro-code span,
-  html:not([data-theme="light"]) .shiki,
-  html:not([data-theme="light"]) .shiki span {
-    color: var(--shiki-dark) !important;
-    background-color: var(--shiki-dark-bg) !important;
-    font-style: var(--shiki-dark-font-style) !important;
-    font-weight: var(--shiki-dark-font-weight) !important;
-    text-decoration: var(--shiki-dark-text-decoration) !important;
-  }
-}
-
 /* ---------- hex wall ---------- */
 
 .hexwall {
@@ -456,9 +247,32 @@ html[data-theme="dark"] .shiki span {
     display: inline-grid;
   }
 
-  .nav-links,
-  .search-trigger span {
+  .site-header .container {
+    position: relative;
+  }
+
+  /* Header navigation folds into a panel under the bar; the burger opens it. */
+  .nav-links {
     display: none;
+  }
+
+  .nav-links.is-open {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    z-index: 45;
+    gap: calc(var(--femto-spacing) * 0.5);
+    padding: var(--femto-spacing);
+    background: var(--femto-background-color);
+    border-bottom: var(--femto-border-width) solid var(--femto-muted-border-color);
+  }
+
+  .nav-links.is-open a {
+    display: block;
+    padding-block: calc(var(--femto-spacing) * 0.25);
   }
 
   .docs-shell {
@@ -501,10 +315,3 @@ html[data-theme="dark"] .shiki span {
   font-size: 1.2rem;
 }
 
-/* The search keycap is an affordance, not a badge. */
-.search-trigger kbd {
-  background: none;
-  color: var(--femto-muted-color);
-  border: var(--femto-border-width) solid var(--femto-muted-border-color);
-  font-size: 0.7rem;
-}
