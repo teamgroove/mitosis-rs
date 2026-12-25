@@ -1,3 +1,9 @@
+---
+title: "Gate"
+description: "90 recorded cases compared against the original compiler, byte for byte."
+group: Reference
+order: 2
+---
 # Gate
 
 The gate runs with one command:

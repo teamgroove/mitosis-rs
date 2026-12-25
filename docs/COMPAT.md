@@ -1,3 +1,9 @@
+---
+title: "Two modes of operation"
+description: "The switch between 'like the original' and 'with the fixes'."
+group: Guide
+order: 4
+---
 # Two Modes of Operation
 
 Since 2026-12-22, `mitosis-rs` has two modes. The decision: **cleaned up is the default,

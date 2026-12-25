@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Not found">
+  <div class="section" style="max-width: 40rem; padding-block: var(--space-8);">
+    <span class="eyebrow">404</span>
+    <h1 style="font-size: var(--step-4); margin: var(--space-3) 0;">This page does not compile.</h1>
+    <p style="color: var(--fg-muted);">
+      The address you followed is not part of the documentation. Everything that exists is reachable
+      from the docs index.
+    </p>
+    <div class="hero__actions" style="margin-top: var(--space-5);">
+      <a class="button button--primary" href="/docs">Documentation</a>
+      <a class="button" href="/targets">Targets</a>
+    </div>
+  </div>
+</Base>

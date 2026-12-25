@@ -1,0 +1,140 @@
+---
+import Base from '../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+
+const targets = [
+  'react', 'svelte', 'vue', 'html', 'solid', 'angular', 'qwik', 'stencil', 'lit', 'alpine',
+  'customElement', 'liquid', 'marko', 'mitosis', 'preact', 'reactNative', 'rsc', 'swift',
+  'taro', 'template', 'webcomponent',
+];
+
+const docs = await getCollection('docs');
+const entryPoints = [
+  {
+    title: 'CLI',
+    body: 'Mitosis on the command line, one target per run. Reads a file or stdin, writes the generated code to stdout.',
+    label: 'command',
+    meta: 'mitosis-rs -t react counter.lite.tsx',
+    href: '/docs/build',
+  },
+  {
+    title: 'Wasm component',
+    body: 'The same core as a wasi-p2 component with a four-function interface: compile, compile-project, emit-ir, targets.',
+    label: 'interface',
+    meta: 'wit/compiler.wit',
+    href: '/docs/adapters',
+  },
+  {
+    title: 'HTTP API',
+    body: 'A REST surface on Wasmer Edge for hosts that cannot load wasm — plus an MCP endpoint for chat models.',
+    label: 'endpoint',
+    meta: 'POST /v1/compile',
+    href: '/docs/api',
+  },
+  {
+    title: 'Nine adapters',
+    body: 'Python, JavaScript, C, PHP, Ruby, Lua, Go, C#, Java. Each one proves the same eight-case matrix against the same fixture.',
+    label: 'coverage',
+    meta: '8/8 cases per language',
+    href: '/docs/adapter-tests',
+  },
+];
+const facts = [
+  ['21', 'targets from one component'],
+  ['90/90', 'parity cases byte-identical to the original'],
+  ['9 × 8/8', 'adapter languages passing the matrix'],
+  ['2.4 MB', 'the compiler as wasm'],
+];
+---
+<Base title={undefined}>
+  <section class="hero">
+    <div class="hero__grid" aria-hidden="true"></div>
+    <div class="hero__inner">
+      <div>
+        <span class="eyebrow">rust core · wasm component · 9 adapters</span>
+        <h1>Mitosis components,<br />compiled <em>in Rust</em>.</h1>
+        <p class="lede">
+          One <code>.lite.tsx</code> file in, 21 targets out. The same core powers a CLI, a
+          WebAssembly component, an HTTP API and adapters for 9 languages — without a Node runtime
+          in the compiler's path.
+        </p>
+        <div class="hero__actions">
+          <a class="button button--primary" href="/docs">Read the docs</a>
+          <a class="button" href="/targets">Browse the 21 targets</a>
+        </div>
+      </div>
+      <figure class="terminal" aria-label="Quick start">
+        <div class="terminal__bar" aria-hidden="true">
+          <span class="terminal__dot"></span><span class="terminal__dot"></span><span class="terminal__dot"></span>
+          <span class="terminal__title">shell</span>
+        </div>
+        <pre><code>brew install teamgroove/tap/mitosis-rs
+
+mitosis-rs -t svelte counter.lite.tsx
+
+cat counter.lite.tsx | mitosis-rs -t react</code></pre>
+        <figcaption>
+          Install once, compile to any target. The same binary backs the wasm component and the
+          HTTP API.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section__head">
+      <h2>One core, four ways in</h2>
+      <a href="/docs">Documentation →</a>
+    </div>
+    <div class="cards">
+      {entryPoints.map((card) => (
+        <a class="card" href={card.href}>
+          <h3>{card.title}</h3>
+          <p>{card.body}</p>
+          <span class="card__meta"><span class="label">{card.label}</span>{card.meta}</span>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section__head">
+      <h2>Every target, one component</h2>
+      <a href="/targets">Compare outputs →</a>
+    </div>
+    <div class="targets-strip">
+      {targets.map((target) => <a class="chip" href={`/targets#${target.toLowerCase()}`}>{target}</a>)}
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section__head">
+      <h2>Measured, not promised</h2>
+      <a href="/docs/gate">How the gate works →</a>
+    </div>
+    <div class="cards">
+      {facts.map(([value, label]) => (
+        <div class="card">
+          <h3 style="font-size: var(--step-2); font-family: var(--font-mono);">{value}</h3>
+          <p>{label}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section__head">
+      <h2>Documentation</h2>
+      <a href="/docs">{docs.length} pages →</a>
+    </div>
+    <div class="cards">
+      {docs.map((entry) => (
+        <a class="card" href={`/docs/${entry.id}`}>
+          <h3>{entry.data.title ?? entry.id}</h3>
+          <p>{entry.data.description ?? ''}</p>
+          <span class="card__meta"><span class="label">page</span>{entry.data.group}</span>
+        </a>
+      ))}
+    </div>
+  </section>
+</Base>

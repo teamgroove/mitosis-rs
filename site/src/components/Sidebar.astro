@@ -1,0 +1,34 @@
+---
+import type { NavItem } from '../lib/nav';
+import { docUrl } from '../lib/nav';
+
+interface Props {
+  groups: { name: string; items: NavItem[] }[];
+  current: string;
+}
+
+const { groups, current } = Astro.props;
+---
+<aside class="sidebar" aria-label="Documentation">
+  {groups.map((group) => (
+    <div class="sidebar__group">
+      <p class="sidebar__title">{group.name}</p>
+      <ul>
+        {group.items.map((item) => (
+          <li>
+            <a href={docUrl(item.slug)} aria-current={item.slug === current ? 'page' : undefined}>
+              {item.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ))}
+  <div class="sidebar__group">
+    <p class="sidebar__title">Live</p>
+    <ul>
+      <li><a href="/targets">All 21 targets</a></li>
+      <li><a href="https://api.mitosis.apps.aicore.run/health" rel="noopener">API status</a></li>
+    </ul>
+  </div>
+</aside>

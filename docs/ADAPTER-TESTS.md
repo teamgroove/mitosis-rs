@@ -1,3 +1,9 @@
+---
+title: "Adapter test matrix"
+description: "The eight cases every language integration has to prove, and why they are checked mechanically."
+group: Guide
+order: 3
+---
 # Adapter test matrix
 
 Every language integration in `adapters/` proves the same eight behaviours against the

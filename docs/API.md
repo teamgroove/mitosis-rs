@@ -1,3 +1,9 @@
+---
+title: "API — mitosis-rs as a Service"
+description: "REST, OpenAPI and MCP on Wasmer Edge — for hosts that cannot load wasm."
+group: Reference
+order: 1
+---
 # API — `mitosis-rs` as a Service
 
 A single app on Wasmer Edge, two hostnames:
