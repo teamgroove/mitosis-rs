@@ -22,10 +22,7 @@ fn properties(node: &Value) -> Option<&Map<String, Value>> {
 }
 
 fn binding_code<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
-    bindings(node)?
-        .get(key)?
-        .get("code")?
-        .as_str()
+    bindings(node)?.get(key)?.get("code")?.as_str()
 }
 
 fn binding_value<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
@@ -274,6 +271,132 @@ fn collect_css_node(node: &mut Value, ctx: &mut CssCollector) {
     }
 }
 
+fn css_namespace(component: &Value) -> Option<String> {
+    let candidates = [
+        component.get("cssNamespace"),
+        component.get("meta").and_then(|m| m.get("cssNamespace")),
+        component.get("meta").and_then(|m| m.get("css-namespace")),
+    ];
+    for value in candidates.into_iter().flatten() {
+        if let Some(s) = value.as_str() {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn collect_css_node_modern(node: &mut Value, ctx: &mut CssCollector, namespace: Option<&str>) {
+    let raw_name_owned = node_name(node).to_string();
+    if let Some(obj) = node.as_object_mut() {
+        let css_code = obj
+            .get("bindings")
+            .and_then(Value::as_object)
+            .and_then(|b| b.get("css"))
+            .and_then(|b| b.get("code"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if let Some(code) = css_code {
+            let parsed = parse_css_object(&code);
+            let custom = obj
+                .get("properties")
+                .and_then(Value::as_object)
+                .and_then(|p| p.get("$name"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let base = if let Some(custom) = custom.as_deref() {
+                dash_case(&normalize_name(custom))
+            } else if is_heading(&raw_name_owned) {
+                raw_name_owned.clone()
+            } else {
+                let norm = normalize_name(&raw_name_owned);
+                let d = dash_case(if norm.is_empty() { "div" } else { &norm });
+                if d.is_empty() { "div".to_string() } else { d }
+            };
+            let generated_class = if let Some(ns) = namespace {
+                Some(format!("{base}-{ns}"))
+            } else if custom.is_some() {
+                Some(base.clone())
+            } else {
+                None
+            };
+            if let Some(generated_class) = generated_class {
+                if !parsed.is_empty() {
+                    let hash = format!("{parsed:?}");
+                    let class_name = if ctx.hashes.get(&generated_class) == Some(&hash) {
+                        generated_class.clone()
+                    } else {
+                        if !ctx.hashes.contains_key(&generated_class) {
+                            ctx.hashes.insert(generated_class.clone(), hash.clone());
+                        }
+                        let idx = *ctx.counts.get(&generated_class).unwrap_or(&0) + 1;
+                        ctx.counts.insert(generated_class.clone(), idx);
+                        if idx == 1 {
+                            generated_class.clone()
+                        } else {
+                            format!("{generated_class}-{idx}")
+                        }
+                    };
+                    let existing = obj
+                        .get("properties")
+                        .and_then(Value::as_object)
+                        .and_then(|p| p.get("class"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let class_value = format!("{} {}", existing, class_name)
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+                        props.insert("class".to_string(), Value::String(class_value));
+                    }
+                    if let Some(existing_style) =
+                        ctx.styles.iter_mut().find(|(c, _)| *c == class_name)
+                    {
+                        existing_style.1 = parsed;
+                    } else {
+                        ctx.styles.push((class_name, parsed));
+                    }
+                }
+            } else if !parsed.is_empty() {
+                let decls = parsed
+                    .iter()
+                    .map(|(k, v)| format!("{}: {};", style_key_to_css(k), v))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let existing = obj
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .and_then(|p| p.get("style"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .trim_end_matches(';')
+                    .to_string();
+                let combined = if existing.is_empty() {
+                    decls
+                } else {
+                    format!("{existing}; {decls}")
+                };
+                if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+                    props.insert("style".to_string(), Value::String(combined));
+                }
+            }
+            if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                b.remove("css");
+            }
+        }
+        if let Some(children) = obj.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                collect_css_node_modern(child, ctx, namespace);
+            }
+        }
+    }
+}
+
 fn is_heading(name: &str) -> bool {
     let bytes = name.as_bytes();
     bytes.len() == 2 && bytes[0] == b'h' && bytes[1].is_ascii_digit()
@@ -502,8 +625,18 @@ fn is_state_assignment(stmt: &str) -> bool {
     for (i, c) in t.char_indices() {
         if c == '=' {
             let prev = if i > 0 { b[i - 1] as char } else { ' ' };
-            let next = if i + 1 < b.len() { b[i + 1] as char } else { ' ' };
-            if prev != '=' && prev != '!' && prev != '<' && prev != '>' && next != '=' && next != '>' {
+            let next = if i + 1 < b.len() {
+                b[i + 1] as char
+            } else {
+                ' '
+            };
+            if prev != '='
+                && prev != '!'
+                && prev != '<'
+                && prev != '>'
+                && next != '='
+                && next != '>'
+            {
                 return true;
             }
         }
@@ -592,8 +725,20 @@ fn html_attr_string(node: &Value, extra: &[(String, String)]) -> String {
 fn is_self_closing(name: &str) -> bool {
     matches!(
         name,
-        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
-            | "param" | "source" | "track" | "wbr"
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
     )
 }
 
@@ -647,7 +792,8 @@ fn render_node(
         el_id = opts.get_id(node);
         extra_attrs.push((opts.binding_attr().to_string(), el_id.clone()));
     }
-    let has_dom_state = name.contains("input") || name.contains("textarea") || name.contains("select");
+    let has_dom_state =
+        name.contains("input") || name.contains("textarea") || name.contains("select");
     if has_dom_state {
         let gid = opts.create_global_id(&name);
         extra_attrs.push(("data-dom-state".to_string(), gid));
@@ -659,34 +805,36 @@ fn render_node(
     if let Some(text) = properties(node)
         .and_then(|p| p.get("_text"))
         .and_then(Value::as_str)
-        && !text.is_empty() {
-            return vec![format!("{prec}{text}")];
-        }
+        && !text.is_empty()
+    {
+        return vec![format!("{prec}{text}")];
+    }
     if let Some(code) = binding_code(node, "_text")
-        && !code.is_empty() {
-            opts.has_text = true;
-            let js_code = normalize_quotes(code);
-            let mut parts = Vec::new();
-            let sc = scope_lines(scope_vars, &js_code, "el");
-            if !sc.is_empty() {
-                parts.push(sc);
-            }
-            parts.push(format!("renderTextNode(el, {js_code});"));
-            opts.add_change(&el_id, &parts.join("\n"));
-            let attr = opts.binding_attr();
-            if opts.modern {
-                return vec![format!("{prec}<template {attr}=\"{el_id}\"></template>")];
-            }
-            let one_line = format!("{prec}<template {attr}=\"{el_id}\"><!-- {code} --></template>");
-            if one_line.chars().count() <= 80 {
-                return vec![one_line];
-            }
-            return vec![
-                format!("{prec}<template {attr}=\"{el_id}\">"),
-                format!("{prec}  <!-- {code} -->"),
-                format!("{prec}</template>"),
-            ];
+        && !code.is_empty()
+    {
+        opts.has_text = true;
+        let js_code = normalize_quotes(code);
+        let mut parts = Vec::new();
+        let sc = scope_lines(scope_vars, &js_code, "el");
+        if !sc.is_empty() {
+            parts.push(sc);
         }
+        parts.push(format!("renderTextNode(el, {js_code});"));
+        opts.add_change(&el_id, &parts.join("\n"));
+        let attr = opts.binding_attr();
+        if opts.modern {
+            return vec![format!("{prec}<template {attr}=\"{el_id}\"></template>")];
+        }
+        let one_line = format!("{prec}<template {attr}=\"{el_id}\"><!-- {code} --></template>");
+        if one_line.chars().count() <= 80 {
+            return vec![one_line];
+        }
+        return vec![
+            format!("{prec}<template {attr}=\"{el_id}\">"),
+            format!("{prec}  <!-- {code} -->"),
+            format!("{prec}</template>"),
+        ];
+    }
 
     if name == "For" {
         opts.has_loop = true;
@@ -697,7 +845,10 @@ fn render_node(
         } else {
             args.push("item".to_string());
         }
-        if let Some(idx) = scope.and_then(|s| s.get("indexName")).and_then(Value::as_str) {
+        if let Some(idx) = scope
+            .and_then(|s| s.get("indexName"))
+            .and_then(Value::as_str)
+        {
             args.push(idx.to_string());
         }
         if let Some(col) = scope
@@ -707,13 +858,12 @@ fn render_node(
             args.push(col.to_string());
         }
         let each = binding_code(node, "each").unwrap_or("");
-        let each_formatted = if 8 + "let array = ".len() + each.chars().count() + 1 > 80
-            && each.ends_with(')')
-        {
-            format!("{} )", &each[..each.len() - 1])
-        } else {
-            each.to_string()
-        };
+        let each_formatted =
+            if 8 + "let array = ".len() + each.chars().count() + 1 > 80 && each.ends_with(')') {
+                format!("{} )", &each[..each.len() - 1])
+            } else {
+                each.to_string()
+            };
         let mut new_scope = scope_vars.to_vec();
         new_scope.extend(args.iter().cloned());
         let mut code_parts = Vec::new();
@@ -739,7 +889,9 @@ fn render_node(
 
     if name == "Show" {
         opts.has_show = true;
-        let when = binding_code(node, "when").unwrap_or("").trim_end_matches(';');
+        let when = binding_code(node, "when")
+            .unwrap_or("")
+            .trim_end_matches(';');
         let mut code_parts = Vec::new();
         let sc = scope_lines(scope_vars, when, "el");
         if !sc.is_empty() {
@@ -764,12 +916,7 @@ fn render_node(
             )];
         }
         let mut lines = vec![format!("{prec}<template {attr}=\"{el_id}\">")];
-        lines.extend(render_children(
-            show_children,
-            opts,
-            scope_vars,
-            indent + 2,
-        ));
+        lines.extend(render_children(show_children, opts, scope_vars, indent + 2));
         lines.push(format!("{prec}</template>"));
         return lines;
     }
@@ -789,7 +936,10 @@ fn render_node(
             Some(b) => b,
             None => continue,
         };
-        let btype = binding.get("type").and_then(Value::as_str).unwrap_or("single");
+        let btype = binding
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("single");
         if btype == "spread" {
             continue;
         }
@@ -815,11 +965,7 @@ fn render_node(
                 "// Event handler for '{}' event on {}",
                 event, el_id
             ));
-            handler_lines.push(format!(
-                "function {}({}) {{",
-                fn_name,
-                cus_args.join(", ")
-            ));
+            handler_lines.push(format!("function {}({}) {{", fn_name, cus_args.join(", ")));
             let sc = scope_lines(scope_vars, &event_code, "event.currentTarget");
             if !sc.is_empty() {
                 handler_lines.push(sc);
@@ -858,10 +1004,7 @@ fn render_node(
             if matches!(key.as_str(), "innerHTML" | "key" | "class" | "value") {
                 code_parts.push(format!("el.{} = {};", camel_case(&key), use_value));
             } else {
-                code_parts.push(format!(
-                    "el.setAttribute(\"{}\", {});",
-                    key, use_value
-                ));
+                code_parts.push(format!("el.setAttribute(\"{}\", {});", key, use_value));
             }
             opts.add_change(&el_id, &code_parts.join("\n"));
         }
@@ -975,7 +1118,10 @@ fn build_script(
     let mut has_special_state = false;
     if let Some(state) = state {
         for (key, val) in state {
-            let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
+            let kind = val
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("property");
             let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
             if matches!(kind, "getter" | "method" | "setter" | "function") {
                 has_special_state = true;
@@ -1048,7 +1194,10 @@ fn build_script(
     if !opts.changes.is_empty() {
         lines.push(String::new());
         lines.push("    // Function to update data bindings and loops".to_string());
-        lines.push("    // call update() when you mutate state and need the updates to reflect".to_string());
+        lines.push(
+            "    // call update() when you mutate state and need the updates to reflect"
+                .to_string(),
+        );
         lines.push("    // in the dom".to_string());
         lines.push("    function update() {".to_string());
         lines.push("      if (pendingUpdate === true) {".to_string());
@@ -1147,7 +1296,7 @@ fn build_script(
       el.after(textNode);
       nodesToDestroy.push(el.nextSibling);
     }"#
-            .to_string();
+        .to_string();
         if opts.modern {
             helper = helper.replace(
                 "child.context = el.context;",
@@ -1209,7 +1358,7 @@ fn build_script(
         }
       } while ((el = el.parentNode));
     }"#
-            .to_string();
+        .to_string();
         if opts.modern {
             helper = helper.replace(
                 "this.nodesToDestroy.push(child)",
@@ -1235,7 +1384,14 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         counts: HashMap::new(),
         hashes: HashMap::new(),
     };
-    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+    if options.modern {
+        let namespace = css_namespace(component);
+        if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                collect_css_node_modern(child, &mut css_ctx, namespace.as_deref());
+            }
+        }
+    } else if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             collect_css_node(child, &mut css_ctx);
         }
@@ -1279,14 +1435,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         .and_then(Value::as_array)
         .is_some_and(|a| !a.is_empty());
     if changes_exist || js_exist || hooks_mount || hooks_update || has_loop {
-        let script = build_script(
-            &comp,
-            &opts,
-            props_used,
-            has_loop,
-            has_show,
-            has_text,
-        );
+        let script = build_script(&comp, &opts, props_used, has_loop, has_show, has_text);
         out.push('\n');
         out.push_str(&script);
     }
@@ -1310,13 +1459,26 @@ mod tests {
     #[test]
     fn goldens() {
         for name in ["button", "counter", "form", "list", "repro", "slots"] {
-            let ir_path = format!("{}/../../testdata/golden/{}.ir.json", env!("CARGO_MANIFEST_DIR"), name);
-            let golden_path = format!("{}/../../testdata/golden/{}.html.txt", env!("CARGO_MANIFEST_DIR"), name);
-            let ir: Value = serde_json::from_str(&std::fs::read_to_string(&ir_path).unwrap()).unwrap();
+            let ir_path = format!(
+                "{}/../../testdata/golden/{}.ir.json",
+                env!("CARGO_MANIFEST_DIR"),
+                name
+            );
+            let golden_path = format!(
+                "{}/../../testdata/golden/{}.html.txt",
+                env!("CARGO_MANIFEST_DIR"),
+                name
+            );
+            let ir: Value =
+                serde_json::from_str(&std::fs::read_to_string(&ir_path).unwrap()).unwrap();
             let golden = std::fs::read_to_string(&golden_path).unwrap();
             let path = format!("testdata/components/{}.lite.tsx", name);
             let got = generate(&ir, &path, crate::codegen::Options::COMPAT);
-            assert_eq!(normalize(&got), normalize(&golden), "html golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
+            assert_eq!(
+                normalize(&got),
+                normalize(&golden),
+                "html golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}"
+            );
         }
     }
 }
