@@ -1,0 +1,136 @@
+---
+import type { Logo } from '../lib/logos';
+
+interface Props {
+  items: Logo[];
+  /** Columns in the wall; rows follow from the item count. */
+  cols?: number;
+  /** Circumradius of one hexagon in user units. */
+  radius?: number;
+  class?: string;
+  label: string;
+  /** Upper bound for the rendered wall; keeps the hexagons from growing absurdly wide. */
+  maxWidth?: string;
+}
+
+const { items, cols = 5, radius: R = 52, class: className = '', label, maxWidth = `${cols * 4.6}rem` } = Astro.props;
+
+// Flat-top hexagon: width 2R, height √3·R. Columns advance by 1.5R, every second
+// column is shifted down by half a height — that is what makes them interlock.
+const H = Math.sqrt(3) * R;
+const rows = Math.ceil(items.length / cols);
+const hexPoints = [
+  [R, 0],
+  [R / 2, -H / 2],
+  [-R / 2, -H / 2],
+  [-R, 0],
+  [-R / 2, H / 2],
+  [R / 2, H / 2],
+]
+  .map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`)
+  .join(' L');
+
+const pad = 4;
+const width = 1.5 * R * (cols - 1) + 2 * R + pad * 2;
+const height = H * rows + H / 2 + pad * 2;
+
+const placed = items.map((item, i) => {
+  const col = Math.floor(i / rows);
+  const row = i % rows;
+  const cx = pad + R + col * 1.5 * R;
+  const cy = pad + H / 2 + row * H + (col % 2 === 1 ? H / 2 : 0);
+
+  // Scale each icon by its own viewBox, not by an assumed 24×24.
+  const [vx, vy, vw, vh] = item.viewBox ?? [0, 0, 24, 24];
+  const box = Math.max(vw, vh);
+  const iconSize = R * 0.98;
+  const scale = iconSize / box;
+  const offsetX = cx - (vx + vw / 2) * scale;
+  const offsetY = cy - (vy + vh / 2) * scale;
+
+  return { ...item, cx, cy, scale, offsetX, offsetY };
+});
+---
+<figure class={`hexwall ${className}`} style={`max-width:${maxWidth}`}>
+  <svg
+    viewBox={`0 0 ${width.toFixed(0)} ${height.toFixed(0)}`}
+    role="img"
+    aria-label={label}
+    preserveAspectRatio="xMidYMid meet"
+  >
+    {placed.map((item) => (
+      <g class="hex" style={`--c:${item.color}`}>
+        <a href={item.href ?? '#'} aria-label={item.title}>
+          <title>{item.title}</title>
+          <path class="hex__body" d={`M${hexPoints} Z`} transform={`translate(${item.cx.toFixed(2)},${item.cy.toFixed(2)})`} />
+          {item.paths ? (
+            <g transform={`translate(${item.offsetX.toFixed(2)},${item.offsetY.toFixed(2)}) scale(${item.scale.toFixed(4)})`}>
+              {item.paths.map((entry) =>
+                entry.fill
+                  ? <path d={entry.d} fill={entry.fill} />
+                  : <path class="hex__icon" d={entry.d} />
+              )}
+            </g>
+          ) : (
+            <text
+              class="hex__monogram"
+              x={item.cx}
+              y={item.cy}
+              text-anchor="middle"
+              dominant-baseline="central"
+              font-size={R * 0.6}
+            >
+              {item.monogram}
+            </text>
+          )}
+        </a>
+      </g>
+    ))}
+  </svg>
+  <figcaption class="hexwall__caption">{label}</figcaption>
+</figure>
+
+<style>
+  .hexwall {
+    margin: 0;
+  }
+
+  .hexwall svg {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .hex__body {
+    /* Strong enough that neighbouring hexagons read as one closed wall: at low
+       tint the background shows between them and the honeytcomb looks like loose tiles. */
+    fill: color-mix(in oklab, var(--c) 20%, var(--bg-elev));
+    stroke: color-mix(in oklab, var(--c) 34%, var(--bg-elev));
+    stroke-width: 1;
+    shape-rendering: geometricPrecision;
+    transition: fill 0.15s ease, stroke 0.15s ease;
+  }
+
+  .hex:hover .hex__body {
+    fill: color-mix(in oklab, var(--c) 34%, var(--bg-elev));
+    stroke: var(--c);
+  }
+
+  .hex__icon {
+    /* Lifts very dark brand colours on a dark background without washing out bright ones. */
+    fill: color-mix(in oklab, var(--c) 82%, var(--fg) 18%);
+  }
+
+  .hex__monogram {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    fill: color-mix(in oklab, var(--c) 55%, var(--fg) 45%);
+  }
+
+  .hexwall__caption {
+    margin-top: var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--step--1);
+    color: var(--fg-faint);
+  }
+</style>

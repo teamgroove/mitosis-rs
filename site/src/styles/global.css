@@ -520,6 +520,24 @@ samp {
   font-size: 0.62rem;
 }
 
+.hex-split {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  align-items: center;
+}
+
+.hex-split__note p {
+  margin: 0 0 var(--space-3);
+  color: var(--fg-muted);
+}
+
+@media (max-width: 60rem) {
+  .hex-split {
+    grid-template-columns: 1fr;
+  }
+}
+
 .targets-strip {
   display: flex;
   flex-wrap: wrap;

@@ -1,12 +1,10 @@
 ---
 import Base from '../layouts/Base.astro';
 import { getCollection } from 'astro:content';
+import HexWall from '../components/HexWall.astro';
+import { languages, targets as targetLogos } from '../lib/logos';
 
-const targets = [
-  'react', 'svelte', 'vue', 'html', 'solid', 'angular', 'qwik', 'stencil', 'lit', 'alpine',
-  'customElement', 'liquid', 'marko', 'mitosis', 'preact', 'reactNative', 'rsc', 'swift',
-  'taro', 'template', 'webcomponent',
-];
+
 
 const docs = await getCollection('docs');
 const entryPoints = [
@@ -99,12 +97,27 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
 
   <section class="section">
     <div class="section__head">
-      <h2>Every target, one component</h2>
+      <h2>Nine languages, one interface</h2>
+      <a href="/docs/adapter-tests">The matrix →</a>
+    </div>
+    <div class="hex-split">
+      <HexWall items={languages} cols={5} label="python · javascript · c · c# · java · go · php · ruby · lua" />
+      <div class="hex-split__note">
+        <p>
+          Every adapter drives the same WebAssembly component through the same four functions and
+          proves the same eight cases — no adapter gets its own idea of “compiled correctly”.
+        </p>
+        <p class="card__meta"><span class="label">verified</span>9 × 8/8 via scripts/adapters-test.sh</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section__head">
+      <h2>21 targets, one component</h2>
       <a href="/targets">Compare outputs →</a>
     </div>
-    <div class="targets-strip">
-      {targets.map((target) => <a class="chip" href={`/targets#${target.toLowerCase()}`}>{target}</a>)}
-    </div>
+    <HexWall items={targetLogos} cols={7} maxWidth="34rem" label="react · preact · svelte · vue · angular · solid · qwik · stencil · lit · alpine · marko · react native · rsc · html · custom element · web component · liquid · taro · mitosis · template · swiftui" />
   </section>
 
   <section class="section">
