@@ -1,10 +1,11 @@
 // Browser editor: compiles the textarea content on every input with the
-// WASM compiler (jco transpile output from ./compiler/) and shows the outputs.
-// Ported from mitosis-astro-demo/src/lib/playground.js for the static bundle
-// under /playground/.
+// WASM compiler (jco transpile output from /playground/compiler/) and shows
+// the outputs inline. Ported from mitosis-astro-demo/src/lib/playground.js;
+// the preview runs in a plain DOM stage, never in an iframe.
 
 const CODE_TARGETS = ['react', 'svelte', 'vue', 'solid', 'preact', 'alpine', 'html', 'webcomponent', 'lit', 'stencil', 'angular'];
 const ALL_TARGETS = [...CODE_TARGETS, 'html'];
+const COMPILER_URL = '/playground/compiler/mitosis_rs_component.js';
 
 const postprocess = (_target, code) => code;
 
@@ -16,67 +17,20 @@ function describeError(err) {
   return String(err);
 }
 
-function previewDocument(fragment) {
-  // Self-check: after loading, the preview reports whether its JavaScript ran and
-  // what the rendered text looks like. Without this message it is impossible to tell from outside
-  // whether the script was blocked or the component simply does not react.
-  const probe = `<script>
-window.addEventListener('load', function () {
-  try {
-    parent.postMessage({ typ: 'mitosis-preview', ok: true, text: document.body.innerText.slice(0, 200) }, '*');
-  } catch (e) {
-    parent.postMessage({ typ: 'mitosis-preview', ok: false, grund: String(e) }, '*');
-  }
-});
-window.addEventListener('error', function (e) {
-  try {
-    parent.postMessage({ typ: 'mitosis-preview', ok: false, grund: e.message }, '*');
-  } catch (_) {}
-});
-</script>`;
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<style>
-  :root { color-scheme: light; }
-  body { margin: 0; padding: 14px; font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #0f172a; background: #ffffff; }
-  button { font: inherit; font-weight: 600; padding: 5px 12px; margin-right: 8px; border-radius: 8px; border: 1px solid #94a3b8; background: #f1f5f9; cursor: pointer; }
-  button:hover { background: #e2e8f0; }
-  .count { display: inline-block; min-width: 1.4em; padding: 2px 7px; border-radius: 999px; background: #0f172a; color: #ffffff; font-weight: 700; text-align: center; }
-  ul { margin: 8px 0 0; padding-left: 20px; }
-  li { margin: 2px 0; }
-</style>
-</head>
-<body>${fragment}${probe}</body>
-</html>`;
-}
-
 function escapeHtml(value) {
   return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
 export async function initPlayground() {
-  const root = document.getElementById('playground');
+  const root = document.getElementById('pg-app');
   if (!root) return;
 
   const sourceEl = root.querySelector('#pg-source');
   const previewEl = root.querySelector('#pg-preview');
+  const previewBadge = root.querySelector('#pg-preview-status');
   const statusEl = root.querySelector('#pg-status');
   const errorEl = root.querySelector('#pg-error');
   const runsEl = root.querySelector('#pg-runs');
-
-  // Message from the sandboxed preview iframe: proves that JavaScript runs there.
-  window.addEventListener('message', (e) => {
-    const d = e.data;
-    if (!d || d.typ !== 'mitosis-preview') return;
-    const badge = root.querySelector('#pg-preview-status');
-    if (!badge) return;
-    badge.dataset.state = d.ok ? 'ok' : 'error';
-    badge.textContent = d.ok
-      ? `Preview running · ${d.text.replace(/\s+/g, ' ').trim().slice(0, 40)}`
-      : `Preview blocked: ${d.grund}`;
-  });
 
   const outputs = Object.fromEntries(
     [...root.querySelectorAll('[data-output]')].map((el) => [el.dataset.output, el]),
@@ -85,6 +39,26 @@ export async function initPlayground() {
   let compileFn = null;
   let loadMs = 0;
   let runs = 0;
+
+  // Render the compiled HTML output into a regular element. Scripts inserted
+  // through innerHTML never execute, so they are re-created one by one after
+  // the markup and styles are in place.
+  function renderPreview(fragment) {
+    if (!previewEl) return;
+    previewEl.innerHTML = fragment;
+    previewEl.querySelectorAll('script').forEach((old) => {
+      const script = document.createElement('script');
+      for (const attr of old.attributes) script.setAttribute(attr.name, attr.value);
+      script.textContent = old.textContent;
+      old.replaceWith(script);
+    });
+    previewEl.dataset.state = 'ok';
+    if (previewBadge) {
+      const text = previewEl.textContent.replace(/\s+/g, ' ').trim().slice(0, 40);
+      previewBadge.dataset.state = 'ok';
+      previewBadge.textContent = `Preview running in page · ${text}`;
+    }
+  }
 
   function compileAll() {
     if (!compileFn) return;
@@ -119,13 +93,16 @@ export async function initPlayground() {
     }
 
     if (results.html.error) {
-      previewEl.srcdoc = previewDocument(
+      renderPreview(
         `<p style="color:#b91c1c;font-family:ui-monospace,monospace">Compile error: ${escapeHtml(results.html.error)}</p>`,
       );
-      previewEl.dataset.state = 'error';
+      if (previewEl) previewEl.dataset.state = 'error';
+      if (previewBadge) {
+        previewBadge.dataset.state = 'error';
+        previewBadge.textContent = `Preview error: ${results.html.error}`;
+      }
     } else {
-      previewEl.srcdoc = previewDocument(results.html.text);
-      previewEl.dataset.state = 'ok';
+      renderPreview(results.html.text);
     }
 
     runs += 1;
@@ -150,7 +127,7 @@ export async function initPlayground() {
     statusEl.textContent = 'Loading WASM compiler …';
     try {
       const started = performance.now();
-      const url = new URL('./compiler/mitosis_rs_component.js', import.meta.url).href;
+      const url = new URL(COMPILER_URL, window.location.origin).href;
       const mod = await import(/* @vite-ignore */ url);
       const iface = mod.compile ?? mod['mitosis:compiler/compile'];
       if (!iface || typeof iface.compile !== 'function') {
@@ -180,5 +157,3 @@ export async function initPlayground() {
   sourceEl.addEventListener('input', compileAll);
   loadCompiler();
 }
-
-initPlayground();

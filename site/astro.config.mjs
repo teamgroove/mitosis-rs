@@ -1,13 +1,26 @@
 // Docs site for mitosis-rs. Static Astro 5 + femto (classless CSS, semantic
 // HTML): femto, its orange theme, the responsive-spacings option, then site.css.
 import { defineConfig } from 'astro/config';
+import { fileURLToPath } from 'node:url';
 import sitemap from '@astrojs/sitemap';
+import react from '@astrojs/react';
+import svelte from '@astrojs/svelte';
+import vue from '@astrojs/vue';
+import solid from '@astrojs/solid-js';
 
 export default defineConfig({
   // Provisional: change this one line when the docs get their domain.
   site: 'https://mitosis-docs.apps.aicore.run',
   trailingSlash: 'ignore',
-  integrations: [sitemap()],
+  integrations: [
+    sitemap(),
+    // React and Solid both consume .jsx; each integration only sees its own
+    // generated directory under src/generated/.
+    react({ include: ['**/react/**'] }),
+    svelte(),
+    vue(),
+    solid({ include: ['**/solid/**'] }),
+  ],
   build: { format: 'directory' },
   markdown: {
     // Dual themes; the CSS picks one via prefers-color-scheme or the data-theme attribute.
@@ -18,6 +31,16 @@ export default defineConfig({
     headingIds: true,
   },
   vite: {
+    resolve: {
+      alias: [
+        {
+          // babel-preset-solid pulls in @babel/helper-module-imports, which
+          // imports Node's `assert` builtin. Browser/SSR bundles need a shim.
+          find: /^assert$/,
+          replacement: fileURLToPath(new URL('./src/lib/assert-browser.js', import.meta.url)),
+        },
+      ],
+    },
     build: {
       // Keep light-dark() intact so data-theme works: femto's minimum browsers.
       cssTarget: ['chrome125', 'edge125', 'firefox128', 'safari17.5', 'ios17.5'],

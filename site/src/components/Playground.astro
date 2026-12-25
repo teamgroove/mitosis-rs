@@ -1,0 +1,57 @@
+---
+import counterSource from '../islands/counter.lite.tsx?raw';
+
+const targets = ['react', 'svelte', 'vue', 'solid', 'preact', 'alpine', 'html', 'webcomponent', 'lit', 'stencil', 'angular'];
+---
+
+<div class="playground" id="pg-app" data-compiler="loading" data-compiles="0">
+  <div class="playground__grid">
+    <div class="editor">
+      <div class="pane__head">
+        <span class="pane__title">Source · <code>counter.lite.tsx</code></span>
+        <span class="pane__hint">editable – e.g. change <code>+1</code></span>
+      </div>
+      <textarea
+        id="pg-source"
+        class="editor__area"
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
+        wrap="soft"
+        aria-label="Mitosis source"
+        set:text={counterSource}
+      ></textarea>
+      <div class="editor__foot">
+        <span id="pg-status" class="status" data-state="loading">Loading WASM compiler …</span>
+        <span class="runs">Runs <strong id="pg-runs">0</strong></span>
+      </div>
+    </div>
+
+    <div class="outputs">
+      {targets.map((target) => (
+        <div class:list={['out', `out--${target}`]}>
+          <div class="pane__head">
+            <span class="pane__title">{target}</span>
+            <span class="pane__target">-t {target}</span>
+          </div>
+          <pre class="out__code" data-output={target} data-state="idle"><code>{'// waiting for the WASM compiler …'}</code></pre>
+        </div>
+      ))}
+    </div>
+  </div>
+
+  <div id="pg-error" class="playground__error" hidden></div>
+
+  <div class="preview">
+    <div class="pane__head">
+      <span class="pane__title">Live preview · <code>-t html</code> on this page</span>
+      <span class="pane__hint" id="pg-preview-status">Preview: checking …</span>
+    </div>
+    <div id="pg-preview" class="preview__stage" data-state="idle" aria-label="Live preview of the compiled HTML"></div>
+  </div>
+</div>
+
+<script>
+  import { initPlayground } from '../lib/playground.js';
+  initPlayground();
+</script>

@@ -1,38 +1,26 @@
 ---
 import Base from '../layouts/Base.astro';
+import Playground from '../components/Playground.astro';
+import CounterReact from '../generated/react/Counter.jsx';
+import CounterSvelte from '../generated/svelte/Counter.svelte';
+import CounterVue from '../generated/vue/Counter.vue';
+import CounterSolid from '../generated/solid/Counter.jsx';
 ---
 
 <Base
   title="Examples"
-  description="Live examples of mitosis-rs: a browser playground running the WebAssembly component and a deployed four-framework islands demo."
+  description="Live examples of mitosis-rs: an in-page browser playground running the WebAssembly component and four hydrated framework islands from one source."
 >
-  <style>
-    .example-frame {
-      display: block;
-      width: 100%;
-      max-width: 100%;
-      height: auto;
-      aspect-ratio: 16 / 10;
-      min-height: 34rem;
-      border: var(--femto-border-width) solid var(--femto-muted-border-color);
-      border-radius: var(--femto-border-radius);
-      background: var(--femto-card-background-color);
-    }
-
-    .example-frame--playground {
-      min-height: 44rem;
-    }
-
-    @media (max-width: 60rem) {
-      .example-frame {
-        min-height: 32rem;
-      }
-
-      .example-frame--playground {
-        min-height: 40rem;
+  <script type="importmap" is:inline>
+    {
+      "imports": {
+        "@bytecodealliance/preview2-shim/cli": "/playground/compiler/shims/browser/cli.js",
+        "@bytecodealliance/preview2-shim/clocks": "/playground/compiler/shims/browser/clocks.js",
+        "@bytecodealliance/preview2-shim/io": "/playground/compiler/shims/browser/io.js",
+        "@bytecodealliance/preview2-shim/random": "/playground/compiler/shims/browser/random.js"
       }
     }
-  </style>
+  </script>
 
   <section class="container">
     <header>
@@ -40,9 +28,9 @@ import Base from '../layouts/Base.astro';
       <hgroup>
         <h1>Live examples</h1>
         <p>
-          Two ways to see <code>mitosis-rs</code> in action, built from the existing demo project
-          instead of screenshots: a local playground running the wasm compiler and the deployed
-          islands demo.
+          Two ways to see <code>mitosis-rs</code> in action, inline on this page instead of
+          screenshots: a browser playground running the wasm compiler and four hydrated islands
+          compiled from one source.
         </p>
       </hgroup>
     </header>
@@ -52,55 +40,99 @@ import Base from '../layouts/Base.astro';
     <hgroup>
       <h2>1 · Playground, compiled in the browser</h2>
       <p>
-        Served from this site at <code>/playground/</code> · <a href="/playground/">open the playground on its own →</a>
+        Inline on this page · <code>/playground/compiler/</code> serves the jco-transpiled wasm
+        component to the editor below.
       </p>
     </hgroup>
-    <article>
-      <iframe
-        class="example-frame example-frame--playground"
-        src="/playground/"
-        title="Live mitosis-rs compiler playground running the WebAssembly component"
-        loading="lazy"
-      ></iframe>
-      <div class="prose">
-        <p>
-          <small>
-            What it proves: the <code>mitosis-rs</code> WebAssembly component, transpiled with
-            <code>jco</code>, compiles the editable <code>counter.lite.tsx</code> source to eleven
-            targets directly in the browser — no server round-trip. What it does not prove: it is not
-            the full 21-target set shown here, and it does not hydrate framework islands; the HTML
-            preview runs the compiled HTML output in a sandboxed frame.
-          </small>
-        </p>
-      </div>
-    </article>
+    <Playground />
+    <div class="prose">
+      <p>
+        <small>
+          What it proves: the <code>mitosis-rs</code> WebAssembly component, transpiled with
+          <code>jco</code>, compiles the editable <code>counter.lite.tsx</code> source to eleven
+          targets directly in the browser — no server round-trip. It is not the full 21-target set
+          shown on this site, and it does not hydrate framework islands; the HTML preview renders
+          the compiled HTML output in a stage on this page.
+        </small>
+      </p>
+    </div>
   </section>
 
   <section class="container" id="islands">
     <hgroup>
       <h2>2 · Islands: one source, four frameworks</h2>
       <p>
-        Deployed demo · <a href="https://mitosis-wasm-demo.apps.aicore.run/" target="_blank" rel="noopener">open in its own tab →</a>
+        Built at build time by <code>mitosis-rs -t &lt;target&gt;</code> from
+        <code>site/src/islands/counter.lite.tsx</code>
       </p>
     </hgroup>
-    <article>
-      <iframe
-        class="example-frame"
-        src="https://mitosis-wasm-demo.apps.aicore.run/"
-        title="Deployed islands demo: one Mitosis component hydrated with React, Svelte, Vue and Solid"
-        loading="lazy"
-      ></iframe>
-      <div class="prose">
-        <p>
-          <small>
-            What it proves: one <code>counter.lite.tsx</code> compiled to React, Svelte, Vue and Solid
-            can be hydrated side by side as four separate Astro islands. What it does not prove: this
-            is a separate deployed app, not a build step of this docs site — the embed only works when
-            that external site is reachable in your network.
-          </small>
-        </p>
-      </div>
-    </article>
+    <div class="island-grid">
+      <article class="island" data-island="react">
+        <header class="island__head">
+          <h3>React</h3>
+          <code>@astrojs/react</code>
+        </header>
+        <div class="island__stage">
+          <CounterReact client:load />
+        </div>
+        <footer class="island__foot">
+          <code>src/generated/react/Counter.jsx</code>
+          <span>client:load</span>
+        </footer>
+      </article>
+
+      <article class="island" data-island="svelte">
+        <header class="island__head">
+          <h3>Svelte</h3>
+          <code>@astrojs/svelte</code>
+        </header>
+        <div class="island__stage">
+          <CounterSvelte client:load />
+        </div>
+        <footer class="island__foot">
+          <code>src/generated/svelte/Counter.svelte</code>
+          <span>client:load</span>
+        </footer>
+      </article>
+
+      <article class="island" data-island="vue">
+        <header class="island__head">
+          <h3>Vue</h3>
+          <code>@astrojs/vue</code>
+        </header>
+        <div class="island__stage">
+          <CounterVue client:load />
+        </div>
+        <footer class="island__foot">
+          <code>src/generated/vue/Counter.vue</code>
+          <span>client:load</span>
+        </footer>
+      </article>
+
+      <article class="island" data-island="solid">
+        <header class="island__head">
+          <h3>Solid</h3>
+          <code>@astrojs/solid-js</code>
+        </header>
+        <div class="island__stage">
+          <CounterSolid client:load />
+        </div>
+        <footer class="island__foot">
+          <code>src/generated/solid/Counter.jsx</code>
+          <span>client:load</span>
+        </footer>
+      </article>
+    </div>
+    <div class="prose">
+      <p>
+        <small>
+          What it proves: one <code>counter.lite.tsx</code> compiled to React, Svelte, Vue and
+          Solid hydrates as four independent islands on this page with <code>client:load</code>.
+          Each button counts only once its framework runtime has loaded in the browser, so
+          clicking it is the hydration proof.
+        </small>
+      </p>
+    </div>
   </section>
 
   <section class="container" id="targets">
