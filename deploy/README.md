@@ -28,9 +28,18 @@ negotiable: a published package cannot be made private again.
 
 ## In CI
 
-`.github/workflows/release.yml` has the job `deploy-edge`, which runs on a `v*` tag — but only when
-the repository variable `WASMER_EDGE_DEPLOY=true` exists. Set it once under
-*Settings → Variables → Actions* to switch the automation on.
+`.github/workflows/release.yml` has the job `deploy-edge`. It runs on a `v*` tag (switched on with
+the repository variable `WASMER_EDGE_DEPLOY=true`) and also on `workflow_dispatch` with the input
+`deploy_edge: true` — that is the way to roll out without cutting a release.
+
+Verified end to end on 2026-12-25 (run 51795161642): tag pipeline green, app version `v8`,
+`/health` reporting `0.0.3`.
+
+One environment quirk is baked into the job: the runner's gcc refuses to link the host build
+scripts (`collect2: fatal error: cannot find 'ld'`) although `binutils` is installed and the
+identical rustc call succeeds on a normal machine. The job therefore sets
+`CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang` plus `-C link-arg=-fuse-ld=lld`, which keeps
+gcc out of the host link path. Remove it only with a run that proves the plain path works.
 
 ## Why oxc is pinned at 0.158 (2026-12-25)
 
