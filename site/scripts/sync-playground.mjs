@@ -3,11 +3,11 @@
 //   1. cargo build --release --target wasm32-wasip2 -p mitosis-rs-component
 //   2. npx @bytecodealliance/jco transpile <component.wasm> -o public/playground/compiler
 //   3. copy the preview2-shim browser/common builds beside the jco output
-//   4. copy the vanilla HTML/JS playground templates
 //
-// The artifact is ignored by git. If cargo or npx is unavailable (or the build
-// fails), a short static notice is written to public/playground/index.html so the
-// docs site still builds and its iframe never points at a broken frame.
+// The artifact is ignored by git. The docs page imports it inline from
+// /playground/compiler/. If cargo or npx is unavailable (or the build fails),
+// a short static notice is written to public/playground/index.html so the
+// failure is visible instead of silently shipping a missing compiler.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -17,7 +17,6 @@ const siteRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(siteRoot, '..');
 const outDir = join(siteRoot, 'public/playground');
 const compilerDir = join(outDir, 'compiler');
-const templateDir = join(siteRoot, 'scripts/playground');
 const wasmTarget = 'wasm32-wasip2';
 const targetDir = process.env.CARGO_TARGET_DIR
   ? resolve(repoRoot, process.env.CARGO_TARGET_DIR)
@@ -168,22 +167,16 @@ if (!transpile.ok) {
 cpSync(join(shimDist, 'browser'), join(compilerDir, 'shims/browser'), { recursive: true });
 cpSync(join(shimDist, 'common'), join(compilerDir, 'shims/common'), { recursive: true });
 
-for (const file of ['index.html', 'playground.js']) {
-  cpSync(join(templateDir, file), join(outDir, file));
-}
-
 const stats = walk(outDir);
 const wasmPath = join(compilerDir, 'mitosis_rs_component.core.wasm');
 const jsPath = join(compilerDir, 'mitosis_rs_component.js');
 const wasmSize = sizeOf(wasmPath) || sizeOf(componentPath);
 const jsSize = sizeOf(jsPath);
-const htmlSize = sizeOf(join(outDir, 'index.html'));
-const scriptSize = sizeOf(join(outDir, 'playground.js'));
 const shimsSize = walk(join(compilerDir, 'shims')).sum;
 
 console.log(
   `sync-playground: generated ${relative(repoRoot, outDir)} — ${stats.files} files, ${mib(stats.sum)} total`,
 );
 console.log(
-  `sync-playground: sizes: compiler js ${kib(jsSize)}, wasm ${kib(wasmSize)}, shims ${kib(shimsSize)}, index.html ${kib(htmlSize)}, playground.js ${kib(scriptSize)}`,
+  `sync-playground: sizes: compiler js ${kib(jsSize)}, wasm ${kib(wasmSize)}, shims ${kib(shimsSize)}`,
 );

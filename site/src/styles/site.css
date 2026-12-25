@@ -329,3 +329,257 @@ html {
 .prose :is(h2, h3) a.anchor:focus-visible {
   opacity: 1;
 }
+
+/* ---------- live examples: inline playground + hydrated islands ---------- */
+
+.playground {
+  min-width: 0;
+  margin-block: var(--femto-spacing);
+}
+
+.playground__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: var(--femto-spacing);
+  align-items: stretch;
+}
+
+.playground__grid > *,
+.outputs > *,
+.island-grid > * {
+  min-width: 0;
+}
+
+.editor,
+.out,
+.preview,
+.island {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  border: var(--femto-border-width) solid var(--femto-card-border-color);
+  border-radius: var(--femto-border-radius);
+  background: var(--femto-card-background-color);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.pane__head,
+.island__head,
+.island__foot,
+.editor__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--femto-spacing) * 0.5);
+  padding: calc(var(--femto-spacing) * 0.3) calc(var(--femto-spacing) * 0.5);
+  background: var(--femto-card-sectioning-background-color);
+  font-size: 0.75rem;
+}
+
+.pane__head,
+.island__head {
+  border-bottom: var(--femto-border-width) solid var(--femto-card-border-color);
+}
+
+.island__foot,
+.editor__foot {
+  border-top: var(--femto-border-width) solid var(--femto-card-border-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.68rem;
+  color: var(--femto-muted-color);
+}
+
+.pane__title,
+.island__head h3 {
+  margin: 0;
+  font-weight: 650;
+  color: var(--femto-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island__head h3 {
+  font-size: 0.9rem;
+}
+
+.pane__hint,
+.pane__target,
+.island__head code,
+.island__foot code {
+  min-width: 0;
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.68rem;
+  color: var(--femto-muted-color);
+  overflow-wrap: anywhere;
+}
+
+.pane__target {
+  flex: none;
+  color: var(--femto-primary);
+}
+
+.editor__area {
+  flex: 1;
+  width: 100%;
+  min-height: 25rem;
+  margin: 0;
+  padding: calc(var(--femto-spacing) * 0.5);
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  resize: vertical;
+  background: var(--femto-code-background-color);
+  color: var(--femto-code-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.76rem;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+.editor__area:focus {
+  box-shadow: inset 0 0 0 1px var(--femto-primary);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status::before {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--femto-muted-color);
+}
+
+.status[data-state="ready"]::before {
+  background: var(--femto-primary);
+  box-shadow: 0 0 6px var(--femto-primary);
+}
+
+.status[data-state="error"] {
+  color: var(--femto-del-color);
+}
+
+.status[data-state="error"]::before {
+  background: var(--femto-del-color);
+}
+
+.runs {
+  flex: none;
+}
+
+.runs strong {
+  color: var(--femto-color);
+}
+
+.outputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--femto-spacing) * 0.5);
+  min-width: 0;
+}
+
+.out__code {
+  flex: 1;
+  margin: 0;
+  padding: calc(var(--femto-spacing) * 0.4) calc(var(--femto-spacing) * 0.45);
+  min-height: 10rem;
+  max-height: 15rem;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--femto-code-background-color);
+  color: var(--femto-code-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.68rem;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.out__code[data-state="error"] {
+  color: var(--femto-del-color);
+}
+
+.playground__error {
+  margin-top: calc(var(--femto-spacing) * 0.5);
+  padding: calc(var(--femto-spacing) * 0.45) calc(var(--femto-spacing) * 0.5);
+  border: var(--femto-border-width) solid var(--femto-del-color);
+  border-radius: var(--femto-border-radius);
+  background: color-mix(in oklab, var(--femto-del-color) 12%, var(--femto-card-background-color));
+  color: var(--femto-del-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  margin-top: var(--femto-spacing);
+}
+
+.preview__stage {
+  min-height: 12rem;
+  max-height: 18rem;
+  overflow: auto;
+  padding: calc(var(--femto-spacing) * 0.6);
+  background: var(--femto-card-background-color);
+  color: var(--femto-color);
+}
+
+.preview__stage .count {
+  margin-inline-start: 0.5rem;
+  font-weight: 700;
+  color: var(--femto-primary);
+}
+
+.island-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--femto-spacing);
+  margin-block: var(--femto-spacing);
+}
+
+.island__stage {
+  flex: 1;
+  min-width: 0;
+  padding: calc(var(--femto-spacing) * 0.6);
+  overflow-x: auto;
+}
+
+.island__stage ul {
+  margin-block: calc(var(--femto-spacing) * 0.35) 0;
+  padding-inline-start: calc(var(--femto-spacing) * 1.1);
+}
+
+@media (max-width: 60rem) {
+  .island-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 48rem) {
+  .playground__grid,
+  .outputs,
+  .island-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .editor__area {
+    min-height: 18rem;
+  }
+}
