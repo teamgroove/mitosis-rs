@@ -20,11 +20,13 @@ The script:
    version, and bumps the patch otherwise — so the version only ever moves forward,
 3. builds `target/wasm32-wasmer-wasi/release/mitosis-edge.wasm`,
 4. sets that version in `wasmer.toml` (the working copy is restored on exit),
-5. runs `wasmer deploy --dir deploy --non-interactive --publish-package --bump`,
+5. runs `wasmer deploy --dir deploy --non-interactive --publish-package` (no `--bump`: the script
+   decides the version),
 6. polls `/health` and fails unless the reported version matches `crates/edge/Cargo.toml`.
 
-`WASMER_TOKEN` must be set. `private = true` in the manifest is not negotiable: a published
-package cannot be made private again.
+`WASMER_TOKEN` must be set in CI; locally the CLI's stored login (`wasmer login`) is enough — the
+script probes `wasmer whoami` before touching anything. `private = true` in the manifest is not
+negotiable: a published package cannot be made private again.
 
 ## In CI
 
@@ -52,5 +54,5 @@ green while the deploy silently stops working. `scripts/deploy-edge.sh` fails wi
 toolchain message in exactly that case. Unblock by upgrading `cargo-wasix` to a release whose rustc
 is >= 1.98, then raising the oxc pins.
 
-The app on Edge still runs the build that was deployed by hand (`/health` reports `0.0.1` while the
-repository is at `0.0.2`) — deploying it is now a single command.
+The app on Edge runs the build from 2026-12-25 (`/health` reports `0.0.2`), the first one deployed
+by this script rather than by hand.

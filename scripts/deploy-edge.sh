@@ -86,15 +86,23 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 # --- deploy --------------------------------------------------------------------------
-[ -n "${WASMER_TOKEN:-}" ] || fail 4 "WASMER_TOKEN is not set"
+# Authenticate via WASMER_TOKEN (CI) or the CLI's stored login (local). Checking
+# `whoami` beats assuming: an unauthenticated deploy fails halfway with a registry error.
+token_args=()
+if [ -n "${WASMER_TOKEN:-}" ]; then
+    token_args=(--token "$WASMER_TOKEN")
+elif ! "$WASMER" whoami 2>/dev/null | grep -qi "logged into"; then
+    fail 4 "not authenticated: set WASMER_TOKEN or run 'wasmer login'"
+fi
 
 cp "$APP_MANIFEST" "$APP_MANIFEST.bak"
 trap 'mv -f "$APP_MANIFEST.bak" "$APP_MANIFEST"' EXIT
 sed -i "s/^version = \".*\"$/version = \"$DEPLOY_VERSION\"/" "$APP_MANIFEST"
 
-say "deploying $APP_DIR (app: mitosis-api)"
-if ! "$WASMER" deploy --dir "$APP_DIR" --non-interactive --publish-package --bump \
-        --token "$WASMER_TOKEN"; then
+say "deploying $APP_DIR (app: mitosis-api, package version $DEPLOY_VERSION)"
+# No --bump: the version above is derived, not left to the CLI.
+if ! "$WASMER" deploy --dir "$APP_DIR" --non-interactive --publish-package \
+        "${token_args[@]}"; then
     fail 4 "wasmer deploy failed"
 fi
 
