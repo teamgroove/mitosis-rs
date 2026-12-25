@@ -46,23 +46,43 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     out.push('\n');
 
     if modern.as_ref().is_some_and(|m| m.needs_valtio_import) {
-        out.push_str("function useLocalStore(initial) {\n");
-        out.push_str("  const [, rerender] = React.useReducer((count) => count + 1, 0);\n");
-        out.push_str("  const store = React.useRef(null);\n");
-        out.push_str("  if (store.current === null) {\n");
-        out.push_str("    store.current = new Proxy(initial, {\n");
-        out.push_str("      get(target, key, receiver) {\n");
-        out.push_str("        return Reflect.get(target, key, receiver);\n");
-        out.push_str("      },\n");
-        out.push_str("      set(target, key, value) {\n");
-        out.push_str("        target[key] = value;\n");
-        out.push_str("        rerender();\n");
-        out.push_str("        return true;\n");
-        out.push_str("      },\n");
-        out.push_str("    });\n");
-        out.push_str("  }\n");
-        out.push_str("  return store.current;\n");
-        out.push_str("}\n\n");
+        out.push_str(
+            r#"function useLocalStore(initial) {
+  const [, rerender] = React.useReducer((count) => count + 1, 0);
+  const store = React.useRef(null);
+  if (store.current === null) {
+    const cache = new WeakMap();
+    const proxies = new WeakSet();
+    const wrap = (target) => {
+      if (target === null || typeof target !== "object" || proxies.has(target)) {
+        return target;
+      }
+      const proto = Object.getPrototypeOf(target);
+      if (!Array.isArray(target) && proto !== Object.prototype && proto !== null) {
+        return target;
+      }
+      if (cache.has(target)) return cache.get(target);
+      const proxy = new Proxy(target, {
+        get(t, key, receiver) {
+          return wrap(Reflect.get(t, key, receiver));
+        },
+        set(t, key, value) {
+          t[key] = value;
+          rerender();
+          return true;
+        },
+      });
+      cache.set(target, proxy);
+      proxies.add(proxy);
+      return proxy;
+    };
+    store.current = wrap(initial);
+  }
+  return store.current;
+}
+
+"#,
+        );
     }
 
     out.push_str(&format!("function {name}(props) {{\n"));
