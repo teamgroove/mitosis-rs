@@ -36,8 +36,9 @@ command -v cargo-wasix >/dev/null 2>&1 || fail 3 "cargo-wasix is not installed"
 
 # --- build ---------------------------------------------------------------------------
 say "building $EDGE_WASM"
-build_out="$(cargo wasix build -v --release -p mitosis-rs-edge 2>&1)"
+build_out="$(cargo wasix build --release -p mitosis-rs-edge 2>&1)"
 build_status=$?
+printf '%s\n' "$build_out" > "${TMPDIR:-/tmp}/wasix-build.log"
 printf '%s\n' "$build_out" | tail -5
 
 if [ "$build_status" -ne 0 ]; then
@@ -51,7 +52,11 @@ error: the WASIX toolchain cannot build this workspace.
 EOF
         exit 3
     fi
-    fail 3 "cargo wasix build failed (exit $build_status)"
+    cat >&2 <<EOF
+error: cargo wasix build failed (exit $build_status)
+  full log: ${TMPDIR:-/tmp}/wasix-build.log
+EOF
+    exit 3
 fi
 
 [ -f "$EDGE_WASM" ] || fail 3 "build reported success but $EDGE_WASM is missing"

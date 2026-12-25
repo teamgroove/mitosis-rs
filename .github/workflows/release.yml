@@ -458,8 +458,15 @@ jobs:
 
       - name: Build and deploy (scripts/deploy-edge.sh)
         shell: bash
+        env:
+          # The WASIX build compiles host build scripts; on the runner gcc's collect2 fails
+          # with "cannot find 'ld'" although binutils is installed. Linking those with
+          # clang + lld removes gcc from the host link path entirely.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld
           if [ -z "${WASMER_TOKEN:-}" ]; then
             echo "::error::WASMER_TOKEN ist nicht gesetzt — Edge-Deploy nicht möglich."
             exit 1
