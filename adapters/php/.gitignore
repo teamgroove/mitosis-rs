@@ -1,0 +1,4 @@
+*.so
+/vendor/
+/build/
+.phpunit.result.cache
