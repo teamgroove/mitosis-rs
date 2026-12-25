@@ -1,0 +1,13 @@
+<div class="div">
+  <button>+</button>
+
+  {% for item in items %}
+  <p>{{item}}</p>
+  {% endfor %}
+</div>
+<style>
+  .div {
+    color: red;
+    padding: 8px;
+  }
+</style>

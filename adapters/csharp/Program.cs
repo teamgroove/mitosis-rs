@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using MitosisRs;
 
@@ -20,9 +21,10 @@ internal static class Program
         RunCase("t6", "emit ir", () => CaseT6EmitIr(counter));
         RunCase("t7", "compile project", () => CaseT7CompileProject(counter));
         RunCase("t8", "compile project unknown target", () => CaseT8CompileProjectUnknownTarget(counter));
+        RunCase("t9", "all-targets parity", () => CaseT9AllTargetsParity(counter));
 
-        Console.WriteLine($"adapter csharp: {passed}/8");
-        return passed == 8 ? 0 : 1;
+        Console.WriteLine($"adapter csharp: {passed}/9");
+        return passed == 9 ? 0 : 1;
 
         void RunCase(string id, string name, Action action)
         {
@@ -149,6 +151,47 @@ internal static class Program
         Assert(error is not null, "expected an error compiling project with unknown target");
         Assert(!string.IsNullOrWhiteSpace(error!.Message), "error message is empty");
         Assert(error.Message.Contains("gibtsnicht", StringComparison.Ordinal), $"error does not name offending target: {error.Message}");
+    }
+
+    private static string FirstDiffHint(string expected, string actual)
+    {
+        string[] expLines = expected.Split('\n');
+        string[] actLines = actual.Split('\n');
+        int count = Math.Max(expLines.Length, actLines.Length);
+        for (int i = 0; i < count; i++)
+        {
+            string e = i < expLines.Length ? expLines[i] : "<missing>";
+            string a = i < actLines.Length ? actLines[i] : "<missing>";
+            if (e != a)
+            {
+                if (e.Length > 120) e = e[..120] + "...";
+                if (a.Length > 120) a = a[..120] + "...";
+                return $"first differing line {i + 1}: expected `{e}`, got `{a}`";
+            }
+        }
+        return $"bytes differ (expected {Encoding.UTF8.GetByteCount(expected)}, got {Encoding.UTF8.GetByteCount(actual)})";
+    }
+
+    private static void CaseT9AllTargetsParity(string source)
+    {
+        using var ctx = new MitosisContext();
+        string goldenDir = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(LocateFixture())!, "..", "golden", "targets", "counter"));
+        IReadOnlyList<string> targets = ctx.Targets();
+        Assert(targets.Count == 21, $"expected 21 targets, got {targets.Count}");
+        foreach (string target in targets)
+        {
+            string goldenPath = Path.Combine(goldenDir, target + ".txt");
+            Assert(File.Exists(goldenPath), $"target {target}: missing golden {goldenPath}");
+            byte[] expected = File.ReadAllBytes(goldenPath);
+            string actual = ctx.Compile(source, target, "counter.lite.tsx");
+            byte[] actualBytes = Encoding.UTF8.GetBytes(actual);
+            if (!expected.AsSpan().SequenceEqual(actualBytes))
+            {
+                throw new InvalidOperationException(
+                    $"target {target}: {FirstDiffHint(Encoding.UTF8.GetString(expected), actual)}");
+            }
+        }
     }
 
     private static string LocateFixture()

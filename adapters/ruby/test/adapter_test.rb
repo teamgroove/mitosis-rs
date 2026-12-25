@@ -1,16 +1,17 @@
 # frozen_string_literal: true
 
-# Eight-case adapter test matrix from docs/ADAPTER-TESTS.md (t1..t8).
+# Nine-case adapter test matrix from docs/ADAPTER-TESTS.md (t1..t9).
 # Plain Ruby script: no minitest/rspec dependency.
 
 require "json"
 require_relative "../lib/mitosis_rs"
 
 COUNTER_PATH = File.expand_path("../../../testdata/components/counter.lite.tsx", __dir__)
+GOLDEN_DIR = File.expand_path("../../../testdata/golden/targets/counter", __dir__)
 SOURCE = File.read(COUNTER_PATH, encoding: "UTF-8")
 
 $passed = 0
-$total = 8
+$total = 9
 
 def check(condition, message)
   raise message unless condition
@@ -32,6 +33,19 @@ def expect_error
   nil
 rescue MitosisRs::Error => e
   e.message
+end
+
+def first_diff_hint(expected, actual)
+  exp_lines = expected.split("\n", -1)
+  act_lines = actual.split("\n", -1)
+  [exp_lines.length, act_lines.length].max.times do |i|
+    e = exp_lines[i] || "<missing>"
+    a = act_lines[i] || "<missing>"
+    next if e == a
+
+    return "first differing line #{i + 1}: expected `#{e[0, 120]}`, got `#{a[0, 120]}`"
+  end
+  "bytes differ (expected #{expected.bytesize}, got #{actual.bytesize})"
 end
 
 ctx = MitosisRs::Context.new
@@ -101,6 +115,21 @@ begin
     check(!msg.empty?, "error message is empty")
     check(msg.include?("gibtsnicht"),
           "error does not name the offending target: #{msg}")
+  end
+
+  run_case("t9", "all-targets parity") do
+    targets = ctx.targets
+    check(targets.length == 21, "expected 21 targets, got #{targets.length}")
+    targets.each do |target|
+      golden_path = File.join(GOLDEN_DIR, "#{target}.txt")
+      raise "target #{target}: missing golden #{golden_path}" unless File.file?(golden_path)
+
+      expected = File.binread(golden_path)
+      actual = ctx.compile(SOURCE, target, "counter.lite.tsx")
+      next if actual.b == expected
+
+      raise "target #{target}: #{first_diff_hint(expected, actual)}"
+    end
   end
 ensure
   ctx.close

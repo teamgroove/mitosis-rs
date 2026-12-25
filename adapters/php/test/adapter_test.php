@@ -133,6 +133,49 @@ function test_t8_compile_project_unknown_target(MitosisRs $adapter, string $sour
     );
 }
 
+function first_diff_hint(string $expected, string $actual): string
+{
+    $expLines = explode("\n", $expected);
+    $actLines = explode("\n", $actual);
+    $count = max(count($expLines), count($actLines));
+    for ($i = 0; $i < $count; $i++) {
+        $e = $expLines[$i] ?? '<missing>';
+        $a = $actLines[$i] ?? '<missing>';
+        if ($e !== $a) {
+            return sprintf(
+                'first differing line %d: expected `%s`, got `%s`',
+                $i + 1,
+                substr($e, 0, 120),
+                substr($a, 0, 120)
+            );
+        }
+    }
+    return sprintf('bytes differ (expected %d, got %d)', strlen($expected), strlen($actual));
+}
+
+function test_t9_all_targets_parity(MitosisRs $adapter, string $source): void
+{
+    $goldenDir = dirname(__DIR__, 3) . '/testdata/golden/targets/counter';
+    $targets = $adapter->targets();
+    assert_true(count($targets) === 21, 'expected 21 targets, got ' . count($targets));
+    foreach ($targets as $target) {
+        $goldenPath = $goldenDir . '/' . $target . '.txt';
+        if (!is_file($goldenPath)) {
+            throw new RuntimeException("target {$target}: missing golden {$goldenPath}");
+        }
+        $expected = file_get_contents($goldenPath);
+        if ($expected === false) {
+            throw new RuntimeException("target {$target}: cannot read golden {$goldenPath}");
+        }
+        $actual = $adapter->compile($source, $target, 'counter.lite.tsx');
+        if ($actual !== $expected) {
+            throw new RuntimeException(
+                "target {$target}: " . first_diff_hint($expected, $actual)
+            );
+        }
+    }
+}
+
 $cases = [
     't1' => 'test_t1_targets',
     't2' => 'test_t2_compile_react',
@@ -142,6 +185,7 @@ $cases = [
     't6' => 'test_t6_emit_ir',
     't7' => 'test_t7_compile_project',
     't8' => 'test_t8_compile_project_unknown_target',
+    't9' => 'test_t9_all_targets_parity',
 ];
 
 $passed = 0;

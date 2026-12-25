@@ -1,4 +1,4 @@
-// Eight-case adapter test matrix from docs/ADAPTER-TESTS.md (t1..t8).
+// Nine-case adapter test matrix from docs/ADAPTER-TESTS.md (t1..t9).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -93,4 +93,34 @@ test('t8 compile project unknown target', () => {
   );
   assert.equal(value, undefined, 'expected an error, got a result');
   assert.match(message, /gibtsnicht/);
+});
+
+function firstDiffHint(expected, actual) {
+  const expLines = expected.split('\n');
+  const actLines = actual.split('\n');
+  const count = Math.max(expLines.length, actLines.length);
+  for (let i = 0; i < count; i++) {
+    const e = i < expLines.length ? expLines[i] : '<missing>';
+    const a = i < actLines.length ? actLines[i] : '<missing>';
+    if (e !== a) {
+      return `first differing line ${i + 1}: expected ${JSON.stringify(e.slice(0, 120))}, got ${JSON.stringify(a.slice(0, 120))}`;
+    }
+  }
+  return `bytes differ (expected ${Buffer.byteLength(expected)}, got ${Buffer.byteLength(actual)})`;
+}
+
+test('t9 all-targets parity', () => {
+  const targetList = compiler.targets();
+  assert.equal(targetList.length, 21);
+  const goldenDir = resolve(root, 'testdata/golden/targets/counter');
+  for (const target of targetList) {
+    const goldenPath = resolve(goldenDir, `${target}.txt`);
+    const expected = readFileSync(goldenPath);
+    const actual = compiler.compile(source, 'counter.lite.tsx', target);
+    const actualBytes = Buffer.from(actual, 'utf8');
+    if (!actualBytes.equals(expected)) {
+      const hint = firstDiffHint(expected.toString('utf8'), actual);
+      assert.fail(`target ${target}: ${hint}`);
+    }
+  }
 });

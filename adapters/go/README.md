@@ -27,9 +27,9 @@ cd adapters/go
 go test ./...
 ```
 
-The suite runs the eight cases from `docs/ADAPTER-TESTS.md` (`t1`–`t8`) against
-`testdata/components/counter.lite.tsx` and prints `adapter go: n/8`; it exits non-zero
-unless all eight pass.
+The suite runs the nine cases from `docs/ADAPTER-TESTS.md` (`t1`–`t9`) against
+`testdata/components/counter.lite.tsx` and prints `adapter go: n/9`; it exits non-zero
+unless all nine pass.
 
 ## Linking choice: static
 

@@ -24,15 +24,15 @@ public final class Main {
                 ctx = new MitosisContext();
             } catch (RuntimeException e) {
                 String reason = "context init failed: " + nonEmpty(e.getMessage());
-                for (String id : new String[] {"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"}) {
+                for (String id : new String[] {"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"}) {
                     System.out.println(id + " FAIL " + reason);
                 }
-                System.out.println("adapter java: 0/8");
+                System.out.println("adapter java: 0/9");
                 System.exit(1);
                 return;
             }
 
-            String[] ids = {"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"};
+            String[] ids = {"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"};
             for (String id : ids) {
                 String reason;
                 try {
@@ -51,7 +51,7 @@ public final class Main {
             }
         } catch (Exception e) {
             System.out.println("t1 FAIL " + nonEmpty(e.getMessage()));
-            System.out.println("adapter java: 0/8");
+            System.out.println("adapter java: 0/9");
             System.exit(1);
             return;
         } finally {
@@ -59,8 +59,8 @@ public final class Main {
                 ctx.close();
             }
         }
-        System.out.println("adapter java: " + passed + "/8");
-        System.exit(passed == 8 ? 0 : 1);
+        System.out.println("adapter java: " + passed + "/9");
+        System.exit(passed == 9 ? 0 : 1);
     }
 
     private static String runCase(String id, MitosisContext ctx, String source) {
@@ -81,6 +81,8 @@ public final class Main {
                 return caseT7(ctx, source);
             case "t8":
                 return caseT8(ctx, source);
+            case "t9":
+                return caseT9(ctx, source);
             default:
                 return "unknown case";
         }
@@ -204,6 +206,52 @@ public final class Main {
             }
             return null;
         }
+    }
+
+    private static String firstDiffHint(String expected, String actual) {
+        String[] expLines = expected.split("\\n", -1);
+        String[] actLines = actual.split("\\n", -1);
+        int count = Math.max(expLines.length, actLines.length);
+        for (int i = 0; i < count; i++) {
+            String e = i < expLines.length ? expLines[i] : "<missing>";
+            String a = i < actLines.length ? actLines[i] : "<missing>";
+            if (!e.equals(a)) {
+                if (e.length() > 120) {
+                    e = e.substring(0, 120) + "...";
+                }
+                if (a.length() > 120) {
+                    a = a.substring(0, 120) + "...";
+                }
+                return "first differing line " + (i + 1)
+                        + ": expected `" + e + "`, got `" + a + "`";
+            }
+        }
+        return "bytes differ (expected " + expected.getBytes(StandardCharsets.UTF_8).length
+                + ", got " + actual.getBytes(StandardCharsets.UTF_8).length + ")";
+    }
+
+    private static String caseT9(MitosisContext ctx, String source) {
+        List<String> targets = ctx.targets();
+        if (targets.size() != 21) {
+            return "expected 21 targets, got " + targets.size();
+        }
+        Path goldenDir = findRepoRoot().resolve("testdata/golden/targets/counter");
+        for (String target : targets) {
+            Path goldenPath = goldenDir.resolve(target + ".txt");
+            byte[] golden;
+            try {
+                golden = Files.readAllBytes(goldenPath);
+            } catch (IOException e) {
+                return "target " + target + ": missing golden " + goldenPath + " (" + e.getMessage() + ")";
+            }
+            String actual = ctx.compile(source, target, "counter.lite.tsx");
+            byte[] actualBytes = actual.getBytes(StandardCharsets.UTF_8);
+            if (!Arrays.equals(golden, actualBytes)) {
+                String expected = new String(golden, StandardCharsets.UTF_8);
+                return "target " + target + ": " + firstDiffHint(expected, actual);
+            }
+        }
+        return null;
     }
 
     private static Path findRepoRoot() {

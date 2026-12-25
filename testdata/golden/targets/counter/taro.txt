@@ -1,0 +1,26 @@
+/** @jsxImportSource react */
+import * as React from "react";
+import { useState } from "react";
+import { View, Button, Text } from "@tarojs/components";
+
+function Counter(props) {
+  const [count, setCount] = useState(() => 0);
+  const [items, setItems] = useState(() => ["a", "b"]);
+
+  return (
+    <View
+      style={{
+  color: "red",
+  padding: "8px"
+}}
+    >
+      <Button onClick={(event) => setCount(count + 1)}>+</Button>
+      {count > 0 ? <div>{count}</div> : null}
+      {items?.map((item) => (
+        <View>{item}</View>
+      ))}
+    </View>
+  );
+}
+
+export default Counter;

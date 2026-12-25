@@ -1,0 +1,35 @@
+import {
+  $,
+  Fragment,
+  component$,
+  h,
+  useStore,
+  useStylesScoped$,
+} from "@builder.io/qwik";
+
+export const Counter = component$((props) => {
+  useStylesScoped$(STYLES);
+
+  const state = useStore({ count: 0, items: ["a", "b"] });
+
+  return (
+    <div class="div-Counter">
+      <button onClick$={$((event) => (state.count = state.count + 1))}>
+        +
+      </button>
+      {state.count > 0 ? <span>{state.count}</span> : null}
+      {(state.items || []).map((item) => {
+        return <p>{item}</p>;
+      })}
+    </div>
+  );
+});
+
+export default Counter;
+
+export const STYLES = `
+.div-Counter {
+  color: red;
+  padding: 8px;
+}
+`;

@@ -17,7 +17,7 @@ dotnet run --project MitosisRs.csproj
 ```
 
 The runner prints `t1 ok` / `t<n> FAIL <reason>` per case, finishes with
-`adapter csharp: n/8`, and exits 0 only at 8/8.
+`adapter csharp: n/9`, and exits 0 only at 9/9.
 
 `libmitosis.so` is located by walking up from `AppContext.BaseDirectory` to the repo root
 (`adapters/c/libmitosis.so`). `DllImport` otherwise resolves `libmitosis.so` from

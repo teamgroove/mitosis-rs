@@ -1,0 +1,35 @@
+import { CommonModule } from "@angular/common";
+
+import { Component } from "@angular/core";
+
+@Component({
+  selector: "counter",
+  standalone: true,
+  imports: [CommonModule],
+  template: `
+    <div class="div">
+      <button (click)="count = count + 1">+</button>
+      <ng-container *ngIf="count > 0"
+        ><span>{{count}}</span></ng-container
+      >
+      <ng-container *ngFor="let item of items"
+        ><p>{{item}}</p></ng-container
+      >
+    </div>
+  `,
+  styles: [
+    `
+      :host {
+        display: contents;
+      }
+      .div {
+        color: red;
+        padding: 8px;
+      }
+    `,
+  ],
+})
+export default class Counter {
+  count = 0;
+  items = ["a", "b"];
+}

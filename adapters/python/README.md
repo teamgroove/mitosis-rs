@@ -55,4 +55,4 @@ except MitosisError as e:
 cd adapters/python && uv run --with wasmtime --with pytest --python 3.13 pytest -q tests
 ```
 
-Test names carry the case ids `t1`–`t8` from `docs/ADAPTER-TESTS.md` so coverage is machine-checkable.
+Test names carry the case ids `t1`–`t9` from `docs/ADAPTER-TESTS.md` so coverage is machine-checkable.

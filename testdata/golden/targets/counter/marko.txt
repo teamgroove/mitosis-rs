@@ -1,0 +1,19 @@
+class {
+  onCreate() {
+    this.state = { count: 0, items: ["a", "b"] };
+  }
+}
+
+style {
+  .div-48105044 {
+    color: red;
+    padding: 8px;
+  }
+}
+<div class="div-48105044">
+  <button on-click((event) => state.count = state.count + 1)>+</button>
+  <if(state.count > 0)> <span>${state.count}</span></if>
+  <for|item| of=(state.items)>
+    <p>${item}</p>
+  </for>
+</div>

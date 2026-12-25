@@ -2,8 +2,8 @@
 # Runs the adapter test matrix (docs/ADAPTER-TESTS.md) for every language integration.
 #
 # Builds the WebAssembly component and the C base (libmitosis.a/.so) once, transpiles the
-# component with jco for Node, then runs each suite and checks that all eight case ids
-# (t1..t8) appear in its source. Exit 0 only when every language is green and covered.
+# component with jco for Node, then runs each suite and checks that all nine case ids
+# (t1..t9) appear in its source. Exit 0 only when every language is green and covered.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,7 +14,7 @@ TARGET="wasm32-wasip2"
 TDIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 COMPONENT="$TDIR/$TARGET/release/mitosis_rs_component.wasm"
 
-CASES=(t1 t2 t3 t4 t5 t6 t7 t8)
+CASES=(t1 t2 t3 t4 t5 t6 t7 t8 t9)
 FAILED=0
 ROWS=()
 
@@ -59,11 +59,11 @@ record() {
     local lang="$1" covered="$2" rc="$3" state
     if   [ "$rc" -eq 127 ];   then state="missing toolchain"
     elif [ "$rc" -ne 0 ];     then state="RED (exit $rc)"
-    elif [ "$covered" -ne 8 ]; then state="cases $covered/8"
+    elif [ "$covered" -ne 9 ]; then state="cases $covered/9"
     else                           state="ok"
     fi
     [ "$state" != "ok" ] && FAILED=1
-    ROWS+=("$(printf '%-11s cases %s/8  exit %-3s %s' "$lang" "$covered" "$rc" "$state")")
+    ROWS+=("$(printf '%-11s cases %s/9  exit %-3s %s' "$lang" "$covered" "$rc" "$state")")
 }
 
 # lang | dir | command | coverage glob | toolchain probe

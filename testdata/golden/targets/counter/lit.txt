@@ -1,0 +1,26 @@
+import { LitElement, html, css } from "lit";
+import { customElement, state } from "lit/decorators.js";
+
+// IR gap: the For key is not represented in the IR; lists are rendered without a key attribute.
+@customElement("my-counter")
+export default class Counter extends LitElement {
+  static styles = css`
+    .div {
+      color: red;
+      padding: 8px;
+    }
+  `;
+
+  @state() count = 0;
+  @state() items = ["a", "b"];
+
+  render() {
+    return html`
+      <div class="div">
+        <button @click=${() => { this.count = this.count + 1; }}>+</button>
+        ${this.count > 0 ? html`<span>${this.count}</span>` : null}
+        ${this.items?.map((item) => html`<p>${item}</p>`)}
+      </div>
+    `;
+  }
+}

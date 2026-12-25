@@ -17,12 +17,15 @@ struct Component;
 impl exports::mitosis::compiler::compile::Guest for Component {
     fn compile(source: String, path: String, target: String) -> Result<String, String> {
         let component = mitosis_rs_core::build(&source)?;
-        mitosis_rs_core::codegen::generate(
+        let code = mitosis_rs_core::codegen::generate(
             &target,
             &component,
             &path,
             mitosis_rs_core::codegen::Options::MODERN,
-        )
+        )?;
+        // Match the modern CLI's stdout: exactly one trailing newline, no
+        // additional normalisation.
+        Ok(format!("{}\n", code.trim_end_matches('\n')))
     }
 
     fn compile_project(

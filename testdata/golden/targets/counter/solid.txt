@@ -1,0 +1,28 @@
+/** @jsxImportSource solid-js */
+import { Show, For, createSignal, createMemo } from "solid-js";
+
+function Counter(props) {
+  const [count, setCount] = createSignal(0);
+
+  const [items, setItems] = createSignal(["a", "b"]);
+
+  return (
+    <div style={{
+  color: "red",
+  padding: "8px"
+}}>
+      <button onClick={(event) => setCount(count() + 1)}>+</button>
+      <Show when={count() > 0}>
+        <span>{count()}</span>
+      </Show>
+      <For each={items()}>
+        {(item, _index) => {
+          const index = _index();
+          return <p>{item}</p>;
+        }}
+      </For>
+    </div>
+  );
+}
+
+export default Counter;

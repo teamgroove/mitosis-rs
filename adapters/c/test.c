@@ -466,6 +466,102 @@ static int test_t8_compile_project_unknown_target(mitosis_ctx *ctx,
   return 1;
 }
 
+
+static void first_diff_hint(const char *expected, size_t elen,
+                            const char *actual, size_t alen,
+                            char *hint, size_t hlen) {
+  size_t ep = 0, ap = 0;
+  int line = 1;
+  while (ep < elen || ap < alen) {
+    size_t es = ep;
+    while (ep < elen && expected[ep] != '\n') ep++;
+    int e_nl = ep < elen;
+    size_t e_len = ep - es;
+    if (e_nl) ep++;
+    size_t as = ap;
+    while (ap < alen && actual[ap] != '\n') ap++;
+    int a_nl = ap < alen;
+    size_t a_len = ap - as;
+    if (a_nl) ap++;
+    if (e_len != a_len || memcmp(expected + es, actual + as, e_len) != 0) {
+      int eshow = e_len > 120 ? 120 : (int)e_len;
+      int ashow = a_len > 120 ? 120 : (int)a_len;
+      snprintf(hint, hlen,
+               "first differing line %d: expected `%.*s`, got `%.*s`",
+               line, eshow, expected + es, ashow, actual + as);
+      return;
+    }
+    if (e_nl != a_nl) {
+      snprintf(hint, hlen,
+               "first differing line %d: expected `%.*s`%s newline, got `%.*s`%s newline",
+               line, e_len > 120 ? 120 : (int)e_len, expected + es,
+               e_nl ? " with" : " without",
+               a_len > 120 ? 120 : (int)a_len, actual + as,
+               a_nl ? " with" : " without");
+      return;
+    }
+    line++;
+  }
+  snprintf(hint, hlen, "bytes differ (expected %zu, got %zu)", elen, alen);
+}
+
+static int test_t9_all_targets_parity(mitosis_ctx *ctx, const char *src,
+                                      char *reason, size_t rlen) {
+  char targets_buf[4096];
+  int rc = mitosis_targets(ctx, targets_buf, sizeof(targets_buf));
+  if (rc != MITOSIS_OK) {
+    snprintf(reason, rlen, "targets failed (rc=%d): %s", rc,
+             mitosis_last_error(ctx));
+    return 0;
+  }
+  int count = 0;
+  const char *p = targets_buf;
+  while (*p) {
+    char target[128];
+    const char *comma = strchr(p, ',');
+    size_t len = comma ? (size_t)(comma - p) : strlen(p);
+    if (len >= sizeof(target)) len = sizeof(target) - 1;
+    memcpy(target, p, len);
+    target[len] = '\0';
+    count++;
+
+    char golden_path[512];
+    snprintf(golden_path, sizeof(golden_path),
+             "../../testdata/golden/targets/counter/%s.txt", target);
+    size_t glen = 0;
+    char *golden = read_file(golden_path, &glen);
+    if (!golden) {
+      snprintf(reason, rlen, "target %s: missing golden %s", target,
+               golden_path);
+      return 0;
+    }
+    int crc = mitosis_compile(ctx, src, target, "counter.lite.tsx", out,
+                              sizeof(out));
+    if (crc != MITOSIS_OK) {
+      snprintf(reason, rlen, "target %s: compile failed (rc=%d): %s", target,
+               crc, mitosis_last_error(ctx));
+      free(golden);
+      return 0;
+    }
+    size_t olen = strlen(out);
+    if (olen != glen || memcmp(out, golden, olen) != 0) {
+      char hint[1024];
+      first_diff_hint(golden, glen, out, olen, hint, sizeof(hint));
+      snprintf(reason, rlen, "target %s: %s", target, hint);
+      free(golden);
+      return 0;
+    }
+    free(golden);
+    if (!comma) break;
+    p = comma + 1;
+  }
+  if (count != 21) {
+    snprintf(reason, rlen, "expected 21 targets, got %d", count);
+    return 0;
+  }
+  return 1;
+}
+
 typedef int (*case_fn)(mitosis_ctx *, const char *, char *, size_t);
 
 int main(void) {
@@ -478,7 +574,7 @@ int main(void) {
   (void)src_len;
 
   int passed = 0;
-  int total = 8;
+  int total = 9;
   char reason[4096];
 
   mitosis_ctx *ctx = mitosis_new();
@@ -501,6 +597,7 @@ int main(void) {
       {"t6", test_t6_emit_ir},
       {"t7", test_t7_compile_project},
       {"t8", test_t8_compile_project_unknown_target},
+      {"t9", test_t9_all_targets_parity},
   };
 
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {

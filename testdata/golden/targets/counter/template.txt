@@ -1,0 +1,7 @@
+export default function template(props) {
+  let state = { count: 0, items: ["a", "b"] };
+
+  return `<div class="div" ><button >+</button> ${
+    !(state.count > 0) ? "" : `<span >${state.count}</span>`
+  } ${state.items?.map((item) => `<p >${item}</p>`).join("")}</div><style>.div { color: red; padding: 8px; }</style>`;
+}

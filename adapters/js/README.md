@@ -36,8 +36,8 @@ cd adapters/js && node --test test/
 
 `test/adapter.test.mjs` uses Node's built-in `node:test` and
 `node:assert/strict` against the shared fixture
-`testdata/components/counter.lite.tsx`. The suite is the eight-case matrix from
-`docs/ADAPTER-TESTS.md`: cases `t1`–`t8` cover targets, React/Svelte output,
+`testdata/components/counter.lite.tsx`. The suite is the nine-case matrix from
+`docs/ADAPTER-TESTS.md`: cases `t1`–`t9` cover targets, React/Svelte output,
 unknown target, invalid source, IR emission, and project compilation/errors.
 
 ## Demo
