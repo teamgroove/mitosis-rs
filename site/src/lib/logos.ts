@@ -44,7 +44,11 @@ function fromDevicon(name: string, color: string): Partial<Logo> | undefined {
       const attrs = match[1];
       const d = attrs.match(/\sd="([^"]+)"/)?.[1];
       const fill = attrs.match(/\sfill="([^"]+)"/)?.[1];
-      return d ? { d, fill } : undefined;
+      // Angular and Solid paint with linearGradient (fill="url(#a)"). Only the paths are
+      // kept, so that gradient reference would point at a <defs> block that is not in the
+      // page and the shape would render invisible. Use the brand colour instead.
+      const solid = fill && fill.startsWith('url(') ? color : fill;
+      return d ? { d, fill: solid } : undefined;
     })
     .filter((entry): entry is { d: string; fill?: string } => Boolean(entry));
   if (!paths.length) return undefined;
