@@ -1,14 +1,14 @@
 ---
 # mitosis-rs-wpq9
 title: 'lua adapter: bind libmitosis and prove t1..t8'
-status: in-progress
+status: completed
 type: task
 priority: high
 tags:
     - adapters
     - adapter-lua
 created_at: 2026-12-25T12:07:20Z
-updated_at: 2026-12-25T12:07:20Z
+updated_at: 2026-12-25T12:10:08Z
 parent: mitosis-rs-ttiw
 ---
 
