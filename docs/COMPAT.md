@@ -42,8 +42,15 @@ it.**
 
 The default mode keeps the measuring instrument without inheriting its quirks:
 
-- `data-el` attributes in HTML output are emitted as `data-bind` — the original's attribute name
-  only exists to serve Builder's runtime.
+- `data-el` attributes in HTML **and** web component output are emitted as `data-bind`; the
+  original's attribute name only exists to serve Builder's runtime. The placeholder comments inside
+  `<template>` (`<!-- state.count -->`) are gone as well.
+- Styled nodes get a scoped class derived from the component name (`counter-1`) instead of the
+  original's bare element-name class (`class="div"`), which collided with author classes. Author
+  classes are kept.
+- React output no longer imports `valtio/utils` (`useLocalProxy`). State objects with getters,
+  setters or methods get a self-contained `useLocalStore` helper — a proxy that re-renders on write
+  and wraps nested objects through a cache, so `state.user.name = …` still updates the view.
 - Svelte output does not import `on-change`; the original pulls it in to watch state.
 - `transpile` keeps `export const …` instead of regrouping it into `const …;` plus an export list
   at the end of the file.
