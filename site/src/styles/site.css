@@ -205,24 +205,26 @@ html {
 }
 
 .hex__body {
-  fill: color-mix(in oklab, var(--femto-primary) 18%, var(--femto-card-background-color));
-  stroke: color-mix(in oklab, var(--femto-primary) 36%, var(--femto-card-background-color));
+  /* --c is the individual brand colour set per hexagon; --femto-primary would paint
+     every tile in the theme accent and make the whole wall monochrome. */
+  fill: color-mix(in oklab, var(--c) 18%, var(--femto-card-background-color));
+  stroke: color-mix(in oklab, var(--c) 36%, var(--femto-card-background-color));
   stroke-width: 1;
   shape-rendering: geometricPrecision;
   transition: fill var(--femto-transition), stroke var(--femto-transition);
 }
 
 .hex:hover .hex__body {
-  fill: color-mix(in oklab, var(--femto-primary) 32%, var(--femto-card-background-color));
-  stroke: var(--femto-primary);
+  fill: color-mix(in oklab, var(--c) 32%, var(--femto-card-background-color));
+  stroke: var(--c);
 }
 
 .hex__icon {
-  fill: color-mix(in oklab, var(--femto-primary) 72%, var(--femto-color) 28%);
+  fill: color-mix(in oklab, var(--c) 82%, var(--femto-color) 18%);
 }
 
 .hex__monogram {
-  fill: color-mix(in oklab, var(--femto-primary) 55%, var(--femto-color) 45%);
+  fill: color-mix(in oklab, var(--c) 60%, var(--femto-color) 40%);
   font-family: var(--femto-font-family-monospace);
   font-weight: 600;
 }

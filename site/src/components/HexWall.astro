@@ -59,7 +59,7 @@ const placed = items.map((item, i) => {
     preserveAspectRatio="xMidYMid meet"
   >
     {placed.map((item) => (
-      <g class="hex">
+      <g class="hex" style={`--c:${item.color}`}>
         <a href={item.href ?? '#'} aria-label={item.title}>
           <title>{item.title}</title>
           <path class="hex__body" d={`M${hexPoints} Z`} transform={`translate(${item.cx.toFixed(2)},${item.cy.toFixed(2)})`} />

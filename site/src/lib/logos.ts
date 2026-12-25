@@ -65,6 +65,7 @@ function make(
   sources: (() => Partial<Logo> | undefined)[],
   monogram?: string,
   href?: string,
+  monogramColor = '#8b8f96',
 ): Logo {
   for (const source of sources) {
     const found = source();
@@ -79,7 +80,9 @@ function make(
       };
     }
   }
-  return { key, title, color: '#8b8f96', monogram: monogram ?? title.slice(0, 2), href };
+  // No official mark exists for these; a tinted monogram still keeps the wall coloured
+  // instead of leaving grey holes in it.
+  return { key, title, color: monogramColor, monogram: monogram ?? title.slice(0, 2), href };
 }
 
 // --- the nine adapter languages -------------------------------------------------------
@@ -108,14 +111,16 @@ export const targets: Logo[] = [
   make('lit', 'Lit', [() => fromSimpleIcons('siLit')], undefined, '/targets#lit'),
   make('alpine', 'Alpine.js', [() => fromSimpleIcons('siAlpinedotjs')], undefined, '/targets#alpine'),
   make('marko', 'Marko', [() => fromSimpleIcons('siMarko')], undefined, '/targets#marko'),
-  make('reactNative', 'React Native', [() => fromDevicon('reactnative', '#61DAFB')], 'RN', '/targets#reactnative'),
-  make('rsc', 'React Server Components', [() => fromSimpleIcons('siReact')], 'RSC', '/targets#rsc'),
+  // React, React Native and RSC share the React atom and therefore the same brand blue;
+  // identical tiles are indistinguishable on the wall, so the two relatives get a monogram.
+  make('reactNative', 'React Native', [], 'RN', '/targets#reactnative', '#61DAFB'),
+  make('rsc', 'React Server Components', [], 'RSC', '/targets#rsc', '#61DAFB'),
   make('html', 'HTML', [() => fromSimpleIcons('siHtml5')], undefined, '/targets#html'),
-  make('customElement', 'Custom Element', [], 'cE', '/targets#customelement'),
-  make('webcomponent', 'Web Component', [], 'WC', '/targets#webcomponent'),
+  make('customElement', 'Custom Element', [], 'cE', '/targets#customelement', '#3B82F6'),
+  make('webcomponent', 'Web Component', [], 'WC', '/targets#webcomponent', '#7C3AED'),
   make('liquid', 'Liquid', [() => fromSimpleIcons('siShopify')], 'Lq', '/targets#liquid'),
-  make('taro', 'Taro', [], 'Ta', '/targets#taro'),
-  make('mitosis', 'Mitosis', [], 'Mi', '/targets#mitosis'),
-  make('template', 'Template', [], 'Tp', '/targets#template'),
+  make('taro', 'Taro', [], 'Ta', '/targets#taro', '#0EA5E9'),
+  make('mitosis', 'Mitosis', [], 'Mi', '/targets#mitosis', '#FF6B35'),
+  make('template', 'Template', [], 'Tp', '/targets#template', '#64748B'),
   make('swift', 'SwiftUI', [() => fromSimpleIcons('siSwift')], undefined, '/targets#swift'),
 ];
