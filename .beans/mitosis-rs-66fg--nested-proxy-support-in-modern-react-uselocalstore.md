@@ -5,7 +5,7 @@ status: completed
 type: bug
 priority: normal
 created_at: 2026-12-25T16:17:28Z
-updated_at: 2026-12-25T16:34:20Z
+updated_at: 2026-12-25T16:36:08Z
 ---
 
 modern useLocalStore only proxies top-level state; nested state.user.name mutations never rerender. Add recursive lazy proxies sharing rerender and identity cache.

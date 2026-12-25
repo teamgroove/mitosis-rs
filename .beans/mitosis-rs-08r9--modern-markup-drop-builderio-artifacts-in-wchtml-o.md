@@ -5,7 +5,7 @@ status: completed
 type: task
 priority: normal
 created_at: 2026-12-25T16:09:01Z
-updated_at: 2026-12-25T16:14:54Z
+updated_at: 2026-12-25T16:36:08Z
 ---
 
 Remove data-el, template placeholder comments, and auto element-name class in modern mode; compat byte-identical. Tests in crates/core/tests/modern_markup.rs.
