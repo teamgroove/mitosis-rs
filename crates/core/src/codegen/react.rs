@@ -25,10 +25,6 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if modern.as_ref().is_some_and(|m| m.uses_use_state) {
         out.push_str("import { useState } from \"react\";\n");
     }
-    if modern.as_ref().is_some_and(|m| m.needs_valtio_import) {
-        // The store is emitted as a proxy; the dependency is now declared.
-        out.push_str("import { useLocalProxy } from \"valtio/utils\";\n");
-    }
     let on_mount = hook_array(component, "onMount");
     let on_update = hook_array(component, "onUpdate");
     let on_unmount = hook_object(component, "onUnMount");
@@ -48,6 +44,26 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         out.push('\n');
     }
     out.push('\n');
+
+    if modern.as_ref().is_some_and(|m| m.needs_valtio_import) {
+        out.push_str("function useLocalStore(initial) {\n");
+        out.push_str("  const [, rerender] = React.useReducer((count) => count + 1, 0);\n");
+        out.push_str("  const store = React.useRef(null);\n");
+        out.push_str("  if (store.current === null) {\n");
+        out.push_str("    store.current = new Proxy(initial, {\n");
+        out.push_str("      get(target, key, receiver) {\n");
+        out.push_str("        return Reflect.get(target, key, receiver);\n");
+        out.push_str("      },\n");
+        out.push_str("      set(target, key, value) {\n");
+        out.push_str("        target[key] = value;\n");
+        out.push_str("        rerender();\n");
+        out.push_str("        return true;\n");
+        out.push_str("      },\n");
+        out.push_str("    });\n");
+        out.push_str("  }\n");
+        out.push_str("  return store.current;\n");
+        out.push_str("}\n\n");
+    }
 
     out.push_str(&format!("function {name}(props) {{\n"));
 
@@ -82,9 +98,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             && let Some(state) = component.get("state").and_then(Value::as_object)
             && !state.is_empty()
         {
-            // Getters/setters/methods: keep the proxy instead of converting them into functions.
+            // Getters/setters/methods: keep a local proxy store instead of converting them into functions.
             out.push_str(&format!(
-                "  const state = useLocalProxy({});\n\n",
+                "  const state = useLocalStore({});\n\n",
                 render_state_object(state)
             ));
         }
@@ -335,7 +351,7 @@ struct ModernState {
     uses_use_state: bool,
     /// The state contains getters/setters/methods — with `useState` per field this cannot
     /// be represented without changing semantics (a getter would become a function reference).
-    /// Then it stays on `useLocalProxy`, but **with a declared import**.
+    /// Then it uses the self-contained `useLocalStore` helper emitted in the file.
     needs_valtio_import: bool,
 }
 
