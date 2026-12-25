@@ -433,7 +433,7 @@ fn match_ordinal(chars: &[char], pos: usize, upper: bool) -> Option<usize> {
             }
         }
         if start < chars.len()
-            && !matches!(chars[start], '1' | '2' | '3')
+            && !matches!(chars[start], '1'..='3')
             && is_digit_char(chars[start])
             && start + 1 < chars.len()
         {

@@ -672,10 +672,8 @@ version = "0.0.3"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
- "oxc_codegen",
  "oxc_parser",
  "oxc_span",
- "oxc_transformer",
  "serde",
  "serde_json",
 ]
