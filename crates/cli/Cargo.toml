@@ -1,6 +1,6 @@
 [package]
 name = "mitosis-rs-cli"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 description = "mitosis-rs — Mitosis component compiler CLI. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
 license = "MIT"
