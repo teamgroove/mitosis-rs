@@ -83,6 +83,13 @@ Adapters that drive it:
 | JavaScript/TypeScript | jco transpilation (browser and Node) | [`adapters/js`](adapters/js) |
 | Python | wasmtime-py | [`adapters/python`](adapters/python) |
 | C | wasmtime C API, `libmitosis.a` + `mitosis.h` | [`adapters/c`](adapters/c) |
+| PHP | C library via FFI (`libmitosis.so`) | [`adapters/php`](adapters/php) |
+| Ruby | C library via Fiddle | [`adapters/ruby`](adapters/ruby) |
+| Lua | C module over the C library | [`adapters/lua`](adapters/lua) |
+| Go | cgo over the C library | [`adapters/go`](adapters/go) |
+
+Every adapter proves the same eight cases against the same fixture — see
+[`docs/ADAPTER-TESTS.md`](docs/ADAPTER-TESTS.md); `scripts/adapters-test.sh` runs them all.
 
 In Rust use the core crate directly (`mitosis-rs-core`) — no adapter needed.
 

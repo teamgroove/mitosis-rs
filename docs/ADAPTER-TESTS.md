@@ -46,9 +46,16 @@ assert the message is non-empty.
 | python | `cd adapters/python && uv run --with wasmtime --with pytest --python 3.13 pytest -q tests` | `tests/test_adapter.py` |
 | javascript | `cd adapters/js && node --test test/` | `test/adapter.test.mjs` |
 | c | `cd adapters/c && ./build.sh && ./test` | `test.c` |
+| php | `cd adapters/php && php -d ffi.enable=1 test/adapter_test.php` | `test/adapter_test.php` |
+| ruby | `cd adapters/ruby && ruby test/adapter_test.rb` | `test/adapter_test.rb` |
+| lua | `cd adapters/lua && make && lua5.4 test/adapter_test.lua` | `test/adapter_test.lua` |
+| go | `cd adapters/go && go test ./...` | `mitosis_test.go` |
 
-All three at once: `scripts/adapters-test.sh` (builds the component, transpiles it for Node,
-then runs each suite and prints one line per language).
+PHP, Ruby, Lua and Go reach the component through the C library (`adapters/c`, `libmitosis.so` /
+`libmitosis.a`), so `cd adapters/c && ./build.sh` has to run once before their suites.
+
+All seven at once: `scripts/adapters-test.sh` (builds the component and the C base, transpiles it
+for Node, then runs each suite and prints one line per language).
 
 ## Adding a language
 
