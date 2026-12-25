@@ -64,6 +64,6 @@ try {
 cd adapters/php && php -d ffi.enable=1 test/adapter_test.php
 ```
 
-The suite runs the eight cases `t1`–`t8` from `docs/ADAPTER-TESTS.md` against the
+The suite runs the nine cases `t1`–`t9` from `docs/ADAPTER-TESTS.md` against the
 shared fixture `testdata/components/counter.lite.tsx`, prints `t<n> ok` or
-`t<n> FAIL <reason>`, prints `adapter php: n/8`, and exits 0 only at 8/8.
+`t<n> FAIL <reason>`, prints `adapter php: n/9`, and exits 0 only at 9/9.

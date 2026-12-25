@@ -1,0 +1,28 @@
+import { Component, h, Fragment, State } from "@stencil/core";
+
+@Component({
+  tag: "x-counter",
+
+  styles: `
+          .div {
+          color: red;
+          padding: 8px;
+        }
+`,
+})
+export class Counter {
+  @State() count = 0;
+  @State() items = ["a", "b"];
+
+  componentDidLoad() {}
+
+  render() {
+    return (
+      <div class="div">
+        <button onClick={() => (this.count = this.count + 1)}>+</button>
+        {this.count > 0 ? <span>{this.count}</span> : null}
+        {this.items?.map((item) => <p>{item}</p>)}
+      </div>
+    );
+  }
+}

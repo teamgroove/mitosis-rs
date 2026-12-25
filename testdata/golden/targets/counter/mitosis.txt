@@ -1,0 +1,22 @@
+import { useStore, Show, For } from "../..";
+
+export default function Counter(props) {
+  const state = useStore({ count: 0, items: ["a", "b"] });
+
+  return (
+    <div
+      css={{
+        color: "red",
+        padding: "8px",
+      }}
+    >
+      <button onClick={(event) => (state.count = state.count + 1)}>+</button>
+      <Show when={state.count > 0}>
+        <span>{state.count}</span>
+      </Show>
+      <For each={state.items}>
+        {(item, index) => <p>{item}</p>}
+      </For>
+    </div>
+  );
+}

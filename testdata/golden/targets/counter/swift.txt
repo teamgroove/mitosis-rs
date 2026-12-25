@@ -1,0 +1,30 @@
+import SwiftUI
+
+struct Counter: View {
+  @State private var count: Double = 0
+  @State private var items: String = ["a", "b"]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+    Button(action: { self.count = self.count + 1 }) {
+    Text("+")
+    }
+    Show {
+    Text("")
+    }
+    ForEach(self.items, id: \.self) { item in
+    Text("")
+    }
+    }
+  }
+}
+
+#if DEBUG
+struct Counter_Previews: PreviewProvider {
+  static var previews: some View {
+    Counter(
+
+    )
+  }
+}
+#endif

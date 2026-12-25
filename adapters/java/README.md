@@ -1,7 +1,7 @@
 # Java adapter (`adapters/java`)
 
 Binds the shared C library (`adapters/c/libmitosis.so`) through the JDK 21
-Foreign Function & Memory API and runs the eight-case adapter matrix from
+Foreign Function & Memory API and runs the nine-case adapter matrix from
 `docs/ADAPTER-TESTS.md` against `testdata/components/counter.lite.tsx`.
 
 ## Prerequisites
@@ -33,5 +33,5 @@ cd adapters/java && ./run.sh
 
 The runner locates `adapters/c/libmitosis.so` and
 `testdata/components/counter.lite.tsx` by walking up from the working directory
-to the repository root. It prints `t1 ok` … `t8 ok` (or `t<n> FAIL <reason>`),
-then `adapter java: n/8`, and exits 0 only at 8/8.
+to the repository root. It prints `t1 ok` … `t9 ok` (or `t<n> FAIL <reason>`),
+then `adapter java: n/9`, and exits 0 only at 9/9.

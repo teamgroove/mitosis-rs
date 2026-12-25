@@ -1,0 +1,21 @@
+<style>
+  .div {
+    color: red;
+    padding: 8px;
+  }
+</style>
+<div class="div" x-data="counter()">
+  <button x-on:click="count = count + 1">+</button>
+  <template x-if="count > 0">
+    <span><span x-html="count"></span></span>
+  </template>
+  <template x-for="item in items"><p><span x-html="item"></span></p></template>
+</div>
+<script>
+  document.addEventListener("alpine:init", () => {
+    Alpine.data("counter", () => ({
+      count: 0,
+      items: ["a", "b"],
+    }));
+  });
+</script>

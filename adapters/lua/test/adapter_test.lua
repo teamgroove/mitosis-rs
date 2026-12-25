@@ -308,7 +308,52 @@ cases.t8 = function()
   assert(contains(err, "gibtsnicht"), "error does not name offending target: " .. err)
 end
 
-local order = { "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8" }
+local function first_diff_hint(expected, actual)
+  local epos, apos = 1, 1
+  local elen, alen = #expected, #actual
+  local line = 1
+  local function short(s)
+    if #s > 120 then return s:sub(1, 120) .. "..." end
+    return s
+  end
+  while epos <= elen or apos <= alen do
+    local e_nl = expected:find("\n", epos, true)
+    local e_end = e_nl and (e_nl - 1) or elen
+    local a_nl = actual:find("\n", apos, true)
+    local a_end = a_nl and (a_nl - 1) or alen
+    local e_line = epos <= elen and expected:sub(epos, e_end) or "<missing>"
+    local a_line = apos <= alen and actual:sub(apos, a_end) or "<missing>"
+    if e_line ~= a_line then
+      return string.format("first differing line %d: expected `%s`, got `%s`",
+        line, short(e_line), short(a_line))
+    end
+    if (e_nl ~= nil) ~= (a_nl ~= nil) then
+      return string.format("first differing line %d: expected `%s`%s, got `%s`%s",
+        line, short(e_line), e_nl and " with newline" or "",
+        short(a_line), a_nl and " with newline" or "")
+    end
+    if e_nl then epos = e_nl + 1 else epos = elen + 1 end
+    if a_nl then apos = a_nl + 1 else apos = alen + 1 end
+    line = line + 1
+  end
+  return string.format("bytes differ (expected %d, got %d)", elen, alen)
+end
+
+cases.t9 = function()
+  local targets = split_commas(ctx:targets())
+  assert(#targets == 21, "expected 21 targets, got " .. #targets)
+  for _, target in ipairs(targets) do
+    local golden_path = ROOT .. "/testdata/golden/targets/counter/" .. target .. ".txt"
+    local ok, golden = pcall(read_file, golden_path)
+    if not ok then error("target " .. target .. ": missing golden " .. golden_path, 0) end
+    local out = ctx:compile(SRC, target, "counter.lite.tsx")
+    if out ~= golden then
+      error("target " .. target .. ": " .. first_diff_hint(golden, out), 0)
+    end
+  end
+end
+
+local order = { "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9" }
 local passed = 0
 for _, id in ipairs(order) do
   local ok, why = pcall(cases[id])
@@ -320,5 +365,5 @@ for _, id in ipairs(order) do
   end
 end
 
-print(string.format("adapter lua: %d/8", passed))
-os.exit(passed == 8 and 0 or 1)
+print(string.format("adapter lua: %d/9", passed))
+os.exit(passed == 9 and 0 or 1)

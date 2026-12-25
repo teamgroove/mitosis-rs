@@ -2,6 +2,7 @@ package mitosisrs
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -48,6 +49,7 @@ func TestAdapter(t *testing.T) {
 		{"t6 emit ir", caseT6EmitIR},
 		{"t7 compile project", caseT7CompileProject},
 		{"t8 compile project unknown target", caseT8CompileProjectUnknownTarget},
+		{"t9 all-targets parity", caseT9AllTargetsParity},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -190,10 +192,65 @@ func caseT8CompileProjectUnknownTarget(t *testing.T) {
 	}
 }
 
+func firstDiffHint(expected, actual string) string {
+	expLines := strings.Split(expected, "\n")
+	actLines := strings.Split(actual, "\n")
+	count := len(expLines)
+	if len(actLines) > count {
+		count = len(actLines)
+	}
+	for i := 0; i < count; i++ {
+		e := "<missing>"
+		if i < len(expLines) {
+			e = expLines[i]
+		}
+		a := "<missing>"
+		if i < len(actLines) {
+			a = actLines[i]
+		}
+		if e != a {
+			if len(e) > 120 {
+				e = e[:120] + "..."
+			}
+			if len(a) > 120 {
+				a = a[:120] + "..."
+			}
+			return fmt.Sprintf("first differing line %d: expected %q, got %q", i+1, e, a)
+		}
+	}
+	return fmt.Sprintf("bytes differ (expected %d, got %d)", len(expected), len(actual))
+}
+
+func caseT9AllTargetsParity(t *testing.T) {
+	ctx := newCtx(t)
+	src := counterSource(t)
+	targets, err := ctx.Targets()
+	if err != nil {
+		t.Fatalf("Targets: %v", err)
+	}
+	if len(targets) != 21 {
+		t.Fatalf("expected 21 targets, got %d", len(targets))
+	}
+	for _, target := range targets {
+		goldenPath := filepath.Join("..", "..", "testdata", "golden", "targets", "counter", target+".txt")
+		expected, err := os.ReadFile(goldenPath)
+		if err != nil {
+			t.Fatalf("target %s: missing golden %s: %v", target, goldenPath, err)
+		}
+		actual, err := ctx.Compile(src, target, "counter.lite.tsx")
+		if err != nil {
+			t.Fatalf("target %s: compile failed: %v", target, err)
+		}
+		if actual != string(expected) {
+			t.Fatalf("target %s: %s", target, firstDiffHint(string(expected), actual))
+		}
+	}
+}
+
 func TestMain(m *testing.M) {
 	code := m.Run()
-	os.Stdout.WriteString("adapter go: " + itoa(passedCases) + "/8\n")
-	if passedCases != 8 {
+	os.Stdout.WriteString("adapter go: " + itoa(passedCases) + "/9\n")
+	if passedCases != 9 {
 		if code == 0 {
 			code = 1
 		}

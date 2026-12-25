@@ -49,12 +49,12 @@ C API returns `MITOSIS_ERR_BUFFER_TOO_SMALL` (rc 1).
 
 ## Tests
 
-The suite is a plain Ruby script (no minitest/rspec) covering cases `t1`–`t8` from
+The suite is a plain Ruby script (no minitest/rspec) covering cases `t1`–`t9` from
 `docs/ADAPTER-TESTS.md`:
 
 ```bash
 cd adapters/ruby && ruby test/adapter_test.rb
 ```
 
-It prints `t<n> ok` or `t<n> FAIL <reason>` per case, then `adapter ruby: n/8`, and
-exits 0 only at 8/8.
+It prints `t<n> ok` or `t<n> FAIL <reason>` per case, then `adapter ruby: n/9`, and
+exits 0 only at 9/9.

@@ -68,3 +68,34 @@ def test_t7_compile_project(counter_source):
 def test_t8_compile_project_error(counter_source):
     with pytest.raises(MitosisError, match="gibtsnicht"):
         compile_project({"App.lite.tsx": counter_source}, "App.lite.tsx", "gibtsnicht")
+
+
+def _first_diff_hint(expected: str, actual: str) -> str:
+    exp_lines = expected.split("\n")
+    act_lines = actual.split("\n")
+    for i in range(max(len(exp_lines), len(act_lines))):
+        e = exp_lines[i] if i < len(exp_lines) else "<missing>"
+        a = act_lines[i] if i < len(act_lines) else "<missing>"
+        if e != a:
+            return (
+                f"first differing line {i + 1}: "
+                f"expected {e[:120]!r}, got {a[:120]!r}"
+            )
+    return f"bytes differ (expected {len(expected.encode())}, got {len(actual.encode())})"
+
+
+def test_t9_all_targets_parity(counter_source):
+    golden_dir = ROOT / "testdata" / "golden" / "targets" / "counter"
+    target_list = targets()
+    assert len(target_list) == 21
+    for target in target_list:
+        golden_path = golden_dir / f"{target}.txt"
+        assert golden_path.is_file(), f"target {target}: missing golden {golden_path}"
+        expected = golden_path.read_bytes()
+        actual = compile(counter_source, target, "counter.lite.tsx").encode("utf-8")
+        if actual != expected:
+            hint = _first_diff_hint(
+                expected.decode("utf-8", errors="replace"),
+                actual.decode("utf-8", errors="replace"),
+            )
+            pytest.fail(f"target {target}: {hint}")

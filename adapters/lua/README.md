@@ -22,8 +22,8 @@ make
 lua5.4 test/adapter_test.lua
 ```
 
-`make` builds `build/mitosis.so`. The test suite runs the eight cases from
-`docs/ADAPTER-TESTS.md` (`t1`–`t8`) and exits 0 only when all eight pass.
+`make` builds `build/mitosis.so`. The test suite runs the nine cases from
+`docs/ADAPTER-TESTS.md` (`t1`–`t9`) and exits 0 only when all nine pass.
 
 ## API
 

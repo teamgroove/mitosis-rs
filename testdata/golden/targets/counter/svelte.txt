@@ -1,0 +1,26 @@
+<script>
+
+  let count = 0;
+  let items = ["a", "b"];
+</script>
+
+<div class="div">
+  <button
+    on:click={(event) => {
+      count = count + 1;
+    }}>+</button
+  >
+  {#if count > 0}
+    <span>{count}</span>
+  {/if}
+  {#each items as item}
+    <p>{item}</p>
+  {/each}
+</div>
+
+<style>
+  .div {
+    color: red;
+    padding: 8px;
+  }
+</style>
