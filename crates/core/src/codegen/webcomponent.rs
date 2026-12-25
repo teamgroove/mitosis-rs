@@ -5,11 +5,7 @@
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
-pub fn generate(
-    component: &Value,
-    _path: &str,
-    options: super::Options,
-) -> Result<String, String> {
+pub fn generate(component: &Value, _path: &str, options: super::Options) -> Result<String, String> {
     Ok(generate_impl(component, options.modern))
 }
 
@@ -37,10 +33,7 @@ fn properties(node: &Value) -> Option<&Map<String, Value>> {
 }
 
 fn binding_code<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
-    bindings(node)?
-        .get(key)?
-        .get("code")?
-        .as_str()
+    bindings(node)?.get(key)?.get("code")?.as_str()
 }
 
 fn binding_value<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
@@ -228,17 +221,18 @@ fn split_line_statements(line: &str) -> Vec<String> {
 
 fn is_state_assignment(stmt: &str) -> bool {
     let t = stmt.trim();
-    if !(t.starts_with("state.")
-        || t.starts_with("this.state.")
-        || t.starts_with("self.state."))
-    {
+    if !(t.starts_with("state.") || t.starts_with("this.state.") || t.starts_with("self.state.")) {
         return false;
     }
     let b = t.as_bytes();
     for (i, c) in t.char_indices() {
         if c == '=' {
             let prev = if i > 0 { b[i - 1] as char } else { ' ' };
-            let next = if i + 1 < b.len() { b[i + 1] as char } else { ' ' };
+            let next = if i + 1 < b.len() {
+                b[i + 1] as char
+            } else {
+                ' '
+            };
             if prev != '='
                 && prev != '!'
                 && prev != '<'
@@ -253,12 +247,7 @@ fn is_state_assignment(stmt: &str) -> bool {
     false
 }
 
-fn format_js_code(
-    code: &str,
-    base: usize,
-    inject_update: bool,
-    update_call: &str,
-) -> Vec<String> {
+fn format_js_code(code: &str, base: usize, inject_update: bool, update_call: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
     for raw in code.lines() {
@@ -501,6 +490,53 @@ fn collect_css_node(node: &mut Value, ctx: &mut CssCollector) {
     }
 }
 
+fn collect_css_node_modern(
+    node: &mut Value,
+    ctx: &mut CssCollector,
+    slug: &str,
+    counter: &mut usize,
+) {
+    if let Some(obj) = node.as_object_mut() {
+        let css_code = obj
+            .get("bindings")
+            .and_then(Value::as_object)
+            .and_then(|b| b.get("css"))
+            .and_then(|b| b.get("code"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if let Some(code) = css_code {
+            let parsed = parse_css_object(&code);
+            if !parsed.is_empty() {
+                *counter += 1;
+                let class_name = format!("{slug}-{counter}");
+                let existing = obj
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .and_then(|p| p.get("class"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let class_value = format!("{} {}", existing, class_name)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+                    props.insert("class".to_string(), Value::String(class_value));
+                }
+                ctx.styles.push((class_name, parsed));
+            }
+            if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                b.remove("css");
+            }
+        }
+        if let Some(children) = obj.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                collect_css_node_modern(child, ctx, slug, counter);
+            }
+        }
+    }
+}
+
 fn is_heading(name: &str) -> bool {
     let bytes = name.as_bytes();
     bytes.len() == 2 && bytes[0] == b'h' && bytes[1].is_ascii_digit()
@@ -644,7 +680,10 @@ fn render_state(component: &Value, context_vars: &[String]) -> Vec<String> {
     let mut normal: Vec<String> = Vec::new();
     let mut special: Vec<(u8, String)> = Vec::new();
     for (key, val) in state {
-        let kind = val.get("type").and_then(Value::as_str).unwrap_or("property");
+        let kind = val
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("property");
         let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
         if matches!(kind, "getter" | "method" | "setter" | "function") {
             let rank = match kind {
@@ -654,8 +693,7 @@ fn render_state(component: &Value, context_vars: &[String]) -> Vec<String> {
             };
             let normalized = normalize_quotes(code);
             let rewritten = rewrite_refs(&normalized, "self", context_vars);
-            let mut lines =
-                format_js_code(&rewritten, 6, true, "self.update();");
+            let mut lines = format_js_code(&rewritten, 6, true, "self.update();");
             if let Some(last) = lines.last_mut() {
                 last.push(',');
             }
@@ -707,12 +745,7 @@ fn update_deps_array(component: &Value, prefix: &str, context_vars: &[String]) -
     result
 }
 
-fn format_hook_code(
-    code: &str,
-    prefix: &str,
-    context_vars: &[String],
-    base: usize,
-) -> Vec<String> {
+fn format_hook_code(code: &str, prefix: &str, context_vars: &[String], base: usize) -> Vec<String> {
     let normalized = normalize_quotes(code);
     let rewritten = rewrite_refs(&normalized, prefix, context_vars);
     format_js_code(&rewritten, base, false, "")
@@ -760,6 +793,10 @@ impl RenderOpts {
             has_loop: false,
             has_input: false,
         }
+    }
+
+    fn binding_attr(&self) -> &'static str {
+        if self.modern { "data-bind" } else { "data-el" }
     }
 
     fn add_change(&mut self, id: &str, code: &str) {
@@ -834,12 +871,7 @@ fn contains_scope_var(code: &str, var: &str) -> bool {
     false
 }
 
-fn scope_lines_web(
-    scope_vars: &[String],
-    code: &str,
-    target: &str,
-    prefix: &str,
-) -> Vec<String> {
+fn scope_lines_web(scope_vars: &[String], code: &str, target: &str, prefix: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for var in scope_vars {
         if contains_scope_var(code, var) {
@@ -891,8 +923,20 @@ fn html_attr_string(node: &Value, extra: &[(String, String)]) -> String {
 fn is_self_closing(name: &str) -> bool {
     matches!(
         name,
-        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
-            | "param" | "source" | "track" | "wbr"
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
     )
 }
 
@@ -980,7 +1024,7 @@ fn render_node(
     let mut el_id = String::new();
     if has_data {
         el_id = opts.get_id(node);
-        extra_attrs.push(("data-el".to_string(), el_id.clone()));
+        extra_attrs.push((opts.binding_attr().to_string(), el_id.clone()));
     }
     let has_dom_state =
         name.contains("input") || name.contains("textarea") || name.contains("select");
@@ -1009,12 +1053,16 @@ fn render_node(
         let mut parts = scope_lines_web(scope_vars, &js_code, "el", "this");
         parts.push(format!("this.renderTextNode(el, {js_code});"));
         opts.add_change(&el_id, &parts.join("\n"));
-        let one_line = format!("{prec}<template data-el=\"{el_id}\"><!-- {code} --></template>");
+        let attr = opts.binding_attr();
+        if opts.modern {
+            return vec![format!("{prec}<template {attr}=\"{el_id}\"></template>")];
+        }
+        let one_line = format!("{prec}<template {attr}=\"{el_id}\"><!-- {code} --></template>");
         if one_line.chars().count() <= 80 {
             return vec![one_line];
         }
         return vec![
-            format!("{prec}<template data-el=\"{el_id}\">"),
+            format!("{prec}<template {attr}=\"{el_id}\">"),
             format!("{prec}  <!-- {code} -->"),
             format!("{prec}</template>"),
         ];
@@ -1029,7 +1077,10 @@ fn render_node(
         } else {
             args.push("item".to_string());
         }
-        if let Some(idx) = scope.and_then(|s| s.get("indexName")).and_then(Value::as_str) {
+        if let Some(idx) = scope
+            .and_then(|s| s.get("indexName"))
+            .and_then(Value::as_str)
+        {
             args.push(idx.to_string());
         }
         if let Some(col) = scope
@@ -1041,13 +1092,12 @@ fn render_node(
         let each_raw = binding_code(node, "each").unwrap_or("");
         let each_norm = normalize_quotes(each_raw);
         let each = rewrite_refs(&each_norm, "this", &opts.context_vars);
-        let each_formatted = if 6 + "let array = ".len() + each.chars().count() + 1 > 80
-            && each.ends_with(')')
-        {
-            format!("{} )", &each[..each.len() - 1])
-        } else {
-            each.clone()
-        };
+        let each_formatted =
+            if 6 + "let array = ".len() + each.chars().count() + 1 > 80 && each.ends_with(')') {
+                format!("{} )", &each[..each.len() - 1])
+            } else {
+                each.clone()
+            };
         let mut new_scope = scope_vars.to_vec();
         new_scope.extend(args.iter().cloned());
         let mut code_parts = Vec::new();
@@ -1059,7 +1109,8 @@ fn render_node(
             .join(", ");
         code_parts.push(format!("this.renderLoop(el, array, {args_str});"));
         opts.add_change(&el_id, &code_parts.join("\n"));
-        let mut lines = vec![format!("{prec}<template data-el=\"{el_id}\">")];
+        let attr = opts.binding_attr();
+        let mut lines = vec![format!("{prec}<template {attr}=\"{el_id}\">")];
         lines.extend(render_children(
             node_children(node),
             opts,
@@ -1083,6 +1134,7 @@ fn render_node(
         code_parts.push("this.showContent(el);".to_string());
         code_parts.push("}".to_string());
         opts.add_change(&el_id, &code_parts.join("\n"));
+        let attr = opts.binding_attr();
         let show_children = node_children(node);
         if show_children.len() == 1
             && let Some(text) = properties(&show_children[0])
@@ -1091,17 +1143,12 @@ fn render_node(
             && !text.trim().is_empty()
         {
             return vec![format!(
-                "{prec}<template data-el=\"{el_id}\">{}</template>",
+                "{prec}<template {attr}=\"{el_id}\">{}</template>",
                 text.trim()
             )];
         }
-        let mut lines = vec![format!("{prec}<template data-el=\"{el_id}\">")];
-        lines.extend(render_children(
-            show_children,
-            opts,
-            scope_vars,
-            indent + 2,
-        ));
+        let mut lines = vec![format!("{prec}<template {attr}=\"{el_id}\">")];
+        lines.extend(render_children(show_children, opts, scope_vars, indent + 2));
         lines.push(format!("{prec}</template>"));
         return lines;
     }
@@ -1120,7 +1167,10 @@ fn render_node(
             Some(b) => b,
             None => continue,
         };
-        let btype = binding.get("type").and_then(Value::as_str).unwrap_or("single");
+        let btype = binding
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("single");
         if btype == "spread" {
             continue;
         }
@@ -1464,10 +1514,7 @@ fn generate_impl(component: &Value, modern: bool) -> String {
         .map(|m| {
             m.iter()
                 .map(|(k, v)| {
-                    let name = v
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("undefined");
+                    let name = v.get("name").and_then(Value::as_str).unwrap_or("undefined");
                     (k.clone(), normalize_quotes(name))
                 })
                 .collect()
@@ -1484,7 +1531,14 @@ fn generate_impl(component: &Value, modern: bool) -> String {
         counts: HashMap::new(),
         hashes: HashMap::new(),
     };
-    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+    if modern {
+        let mut counter = 0usize;
+        if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                collect_css_node_modern(child, &mut css_ctx, &tag, &mut counter);
+            }
+        }
+    } else if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             collect_css_node(child, &mut css_ctx);
         }
@@ -1516,6 +1570,7 @@ fn generate_impl(component: &Value, modern: bool) -> String {
     let has_loop = opts.has_loop;
     let has_input = opts.has_input;
     let changes = opts.changes.clone();
+    let binding_attr = opts.binding_attr();
     let handlers = opts.handlers;
 
     let mut lines: Vec<String> = Vec::new();
@@ -1596,16 +1651,10 @@ fn generate_impl(component: &Value, modern: bool) -> String {
         lines.push("  disconnectedCallback() {".to_string());
         lines.push("    // onUnMount".to_string());
         if let Some(code) = on_unmount.get("code").and_then(Value::as_str) {
-            lines.extend(format_hook_code(
-                code,
-                "this",
-                &context_vars,
-                4,
-            ));
+            lines.extend(format_hook_code(code, "this", &context_vars, 4));
         }
         lines.push(
-            "    this.destroyAnyNodes(); // clean up nodes when component is destroyed"
-                .to_string(),
+            "    this.destroyAnyNodes(); // clean up nodes when component is destroyed".to_string(),
         );
         lines.push("  }".to_string());
         lines.push(String::new());
@@ -1692,7 +1741,10 @@ fn generate_impl(component: &Value, modern: bool) -> String {
         lines.push(String::new());
         for (idx, hook) in on_update.iter().enumerate() {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-            let deps = self_deps.get(idx).cloned().unwrap_or_else(|| "[]".to_string());
+            let deps = self_deps
+                .get(idx)
+                .cloned()
+                .unwrap_or_else(|| "[]".to_string());
             lines.push("    (function (__prev, __next) {".to_string());
             lines.push(
                 "      const __hasChange = __prev.find((val, index) => val !== __next[index]);"
@@ -1702,9 +1754,7 @@ fn generate_impl(component: &Value, modern: bool) -> String {
             lines.extend(format_hook_code(code, "self", &context_vars, 8));
             lines.push(format!("        self.updateDeps[{idx}] = __next;"));
             lines.push("      }".to_string());
-            lines.push(format!(
-                "    }})(self.updateDeps[{idx}], {deps});"
-            ));
+            lines.push(format!("    }})(self.updateDeps[{idx}], {deps});"));
         }
         lines.push("  }".to_string());
     }
@@ -1763,7 +1813,7 @@ fn generate_impl(component: &Value, modern: bool) -> String {
                 lines.push(String::new());
             }
             lines.push(format!(
-                "    this._root.querySelectorAll(\"[data-el='{}']\").forEach((el) => {{",
+                "    this._root.querySelectorAll(\"[{binding_attr}='{}']\").forEach((el) => {{",
                 id
             ));
             emit_code_block(&mut lines, code, 6);
