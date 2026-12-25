@@ -10,9 +10,12 @@
  *   --site-search: maximum width of the search panel
  */
 :root {
-  --site-sidebar: 15rem;
-  --site-toc: 15rem;
-  --site-measure: 72ch;
+  /* Measured against femto.style/docs at 1440px: 11rem aside, 60px column gap and no
+     extra cap on the content column. The air in their docs comes from those numbers,
+     not from a different type scale. */
+  --site-sidebar: 10rem;
+  --site-toc: 11rem;
+  --site-measure: 46em;
   --site-search: 42rem;
 }
 
@@ -39,6 +42,22 @@ html {
 
 /* ---------- shell ---------- */
 
+/* Passive navigation stays neutral, the current page carries the accent — that is the
+   difference between femto's own docs and a page where every link shouts. */
+.nav-links a {
+  color: var(--femto-muted-color);
+  text-decoration: none;
+}
+
+.nav-links a:hover {
+  color: var(--femto-color);
+}
+
+.nav-links a[aria-current='page'] {
+  color: var(--femto-primary);
+  font-weight: 650;
+}
+
 .site-header {
   position: sticky;
   top: 0;
@@ -61,8 +80,11 @@ html {
 .docs-shell {
   display: grid;
   grid-template-columns: var(--site-sidebar) minmax(0, 1fr);
-  gap: var(--femto-grid-column-gap);
-  max-width: 84rem;
+  column-gap: calc(var(--femto-spacing) * 2);
+  row-gap: var(--femto-block-spacing-vertical);
+  /* Same container as femto's own docs (1200px): at 1440px that leaves ~120px of
+     margin, which is where their page gets its calm edge. */
+  max-width: 60rem;
   margin-inline: auto;
   padding-inline: var(--femto-spacing);
 }
@@ -90,12 +112,35 @@ html {
 
 .sidebar nav,
 .toc nav {
-  --femto-nav-element-spacing-vertical: 0.25rem;
+  --femto-nav-element-spacing-vertical: 0.4rem;
   --femto-nav-element-spacing-horizontal: 0;
+  line-height: 1.55;
+}
+
+.sidebar details + details,
+.sidebar details + .sidebar__group {
+  margin-top: calc(var(--femto-spacing) * 0.5);
 }
 
 .sidebar details {
   margin-bottom: calc(var(--femto-spacing) * 0.5);
+}
+
+.sidebar a:not([aria-current='page']),
+.toc a:not(.is-active) {
+  color: var(--femto-muted-color);
+  text-decoration: none;
+  font-weight: 400;
+}
+
+.sidebar a:hover,
+.toc a:hover {
+  color: var(--femto-color);
+}
+
+.sidebar a[aria-current='page'] {
+  color: var(--femto-primary);
+  font-weight: 650;
 }
 
 .sidebar details > summary {
@@ -111,8 +156,15 @@ html {
 }
 
 .article {
+  /* femto styles <article> as a card; a docs column is not one. Their own docs
+     show the article on the page background with no border, shadow or padding. */
   min-width: 0;
   margin-block: var(--femto-block-spacing-vertical);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
 
 .article__inner {
@@ -437,4 +489,22 @@ html[data-theme="dark"] .shiki span {
   .docs-shell {
     display: block;
   }
+}
+
+/* Heading hierarchy: h2 must not compete with h1 (femto's docs keep them far apart). */
+.prose h2 {
+  font-size: 1.5rem;
+  margin-block-start: calc(var(--femto-spacing) * 2.25);
+}
+
+.prose h3 {
+  font-size: 1.2rem;
+}
+
+/* The search keycap is an affordance, not a badge. */
+.search-trigger kbd {
+  background: none;
+  color: var(--femto-muted-color);
+  border: var(--femto-border-width) solid var(--femto-muted-border-color);
+  font-size: 0.7rem;
 }
