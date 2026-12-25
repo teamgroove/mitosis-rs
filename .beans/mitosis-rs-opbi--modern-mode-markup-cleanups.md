@@ -1,14 +1,14 @@
 ---
 # mitosis-rs-opbi
 title: 'modern mode: markup cleanups'
-status: todo
+status: completed
 type: task
 priority: high
 tags:
     - codegen
     - modern
 created_at: 2026-12-25T16:08:46Z
-updated_at: 2026-12-25T16:08:46Z
+updated_at: 2026-12-25T18:14:15Z
 ---
 
 Repo: a mitosis-rs worktree (branch `feature/modern-markup`).
