@@ -315,3 +315,17 @@ html {
   font-size: 1.2rem;
 }
 
+/* Heading anchors are an affordance: invisible until the heading is hovered or the
+   link is focused. Without this they sit on the title as a stray "#". */
+.prose :is(h2, h3) a.anchor {
+  margin-inline-start: 0.35em;
+  color: var(--femto-muted-color);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.prose :is(h2, h3):hover a.anchor,
+.prose :is(h2, h3) a.anchor:focus-visible {
+  opacity: 1;
+}
