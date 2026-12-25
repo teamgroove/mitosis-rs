@@ -38,18 +38,14 @@ the merge of the Props lane. The rate in the challenge corpus remained unchanged
 (whitespace is normalized there), `check.sh` was green — **only the byte gate found
 it.**
 
-## What Still Needs Cleaning Up (Ordered by Visibility)
+## What the standard mode drops
 
-1. **Builder.io remnants in HTML**: `data-el="…"` attributes and `<!-- state.count -->`
-   comments are runtime artifacts of the Builder platform. They are meaningless in
-   standalone HTML.
-2. **CSS class names in Vue output**: `class="div"` comes from the original's CSS
-   namespace logic and collides with real class names.
-3. **Hidden runtime dependencies**: React output pulls `valtio/utils` (`useLocalProxy`),
-   Svelte output `on-change`. Neither is declared anywhere; anyone embedding the output
-   gets a runtime error.
-4. **Babel legacy baggage in transpile**: `export const x` is regrouped into `const x;`
-   + `export { x }`.
+The default mode keeps the measuring instrument without inheriting its quirks:
 
-Items 1–3 are in the generator and will be addressed after the Context lane (the same
-files). Item 4 is in transpile and is independent.
+- `data-el` attributes in HTML output are emitted as `data-bind` — the original's attribute name
+  only exists to serve Builder's runtime.
+- Svelte output does not import `on-change`; the original pulls it in to watch state.
+- `transpile` keeps `export const …` instead of regrouping it into `const …;` plus an export list
+  at the end of the file.
+
+`--compat` keeps every one of these, byte for byte.
