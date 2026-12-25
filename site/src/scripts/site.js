@@ -30,7 +30,7 @@ function initTheme() {
 }
 
 function initCopyButtons() {
-  document.querySelectorAll('.prose pre, .terminal pre').forEach((pre) => {
+  document.querySelectorAll('.prose pre, .terminal pre, .hero-code pre').forEach((pre) => {
     const button = document.createElement('button');
     button.className = 'copy-button';
     button.type = 'button';

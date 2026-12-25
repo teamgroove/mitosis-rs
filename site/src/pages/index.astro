@@ -4,8 +4,6 @@ import { getCollection } from 'astro:content';
 import HexWall from '../components/HexWall.astro';
 import { languages, targets as targetLogos } from '../lib/logos';
 
-
-
 const docs = await getCollection('docs');
 const entryPoints = [
   {
@@ -45,28 +43,25 @@ const facts = [
 ];
 ---
 <Base title={undefined}>
-  <section class="hero">
-    <div class="hero__grid" aria-hidden="true"></div>
-    <div class="hero__inner">
+  <section class="container">
+    <div class="grid">
       <div>
-        <span class="eyebrow">rust core · wasm component · 9 adapters</span>
-        <h1>Mitosis components,<br />compiled <em>in Rust</em>.</h1>
-        <p class="lede">
-          One <code>.lite.tsx</code> file in, 21 targets out. The same core powers a CLI, a
-          WebAssembly component, an HTTP API and adapters for 9 languages — without a Node runtime
-          in the compiler's path.
+        <p><small>rust core · wasm component · 9 adapters</small></p>
+        <hgroup>
+          <h1>Mitosis components, compiled <em>in Rust</em>.</h1>
+          <p>
+            One <code>.lite.tsx</code> file in, 21 targets out. The same core powers a CLI, a
+            WebAssembly component, an HTTP API and adapters for 9 languages — without a Node runtime
+            in the compiler's path.
+          </p>
+        </hgroup>
+        <p>
+          <a href="/docs" role="button">Read the docs</a>
+          <a href="/targets" role="button" class="secondary outline">Browse the 21 targets</a>
         </p>
-        <div class="hero__actions">
-          <a class="button button--primary" href="/docs">Read the docs</a>
-          <a class="button" href="/targets">Browse the 21 targets</a>
-        </div>
       </div>
-      <figure class="terminal" aria-label="Quick start">
-        <div class="terminal__bar" aria-hidden="true">
-          <span class="terminal__dot"></span><span class="terminal__dot"></span><span class="terminal__dot"></span>
-          <span class="terminal__title">shell</span>
-        </div>
-        <pre><code>brew install teamgroove/tap/mitosis-rs
+      <figure class="hero-code">
+        <pre data-language="bash"><code>brew install teamgroove/tap/mitosis-rs
 
 mitosis-rs -t svelte counter.lite.tsx
 
@@ -79,74 +74,74 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
     </div>
   </section>
 
-  <section class="section">
-    <div class="section__head">
+  <section class="container">
+    <hgroup>
       <h2>One core, four ways in</h2>
-      <a href="/docs">Documentation →</a>
-    </div>
-    <div class="cards">
+      <p>CLI, Wasm component, HTTP API and nine language adapters · <a href="/docs">Documentation →</a></p>
+    </hgroup>
+    <div class="grid entry-grid">
       {entryPoints.map((card) => (
-        <a class="card" href={card.href}>
-          <h3>{card.title}</h3>
+        <article>
+          <h3><a href={card.href}>{card.title}</a></h3>
           <p>{card.body}</p>
-          <span class="card__meta"><span class="label">{card.label}</span>{card.meta}</span>
-        </a>
+          <p class="card-meta"><small><code>{card.label}</code> {card.meta}</small></p>
+        </article>
       ))}
     </div>
   </section>
 
-  <section class="section">
-    <div class="section__head">
+  <section class="container">
+    <hgroup>
       <h2>Nine languages, one interface</h2>
-      <a href="/docs/adapter-tests">The matrix →</a>
-    </div>
-    <div class="hex-split">
+      <p><a href="/docs/adapter-tests">The matrix →</a></p>
+    </hgroup>
+    <div class="grid">
       <HexWall items={languages} cols={5} label="python · javascript · c · c# · java · go · php · ruby · lua" />
-      <div class="hex-split__note">
+      <div>
         <p>
           Every adapter drives the same WebAssembly component through the same four functions and
           proves the same eight cases — no adapter gets its own idea of “compiled correctly”.
         </p>
-        <p class="card__meta"><span class="label">verified</span>9 × 8/8 via scripts/adapters-test.sh</p>
+        <p><small><code>verified</code> 9 × 8/8 via scripts/adapters-test.sh</small></p>
       </div>
     </div>
   </section>
 
-  <section class="section">
-    <div class="section__head">
+  <section class="container">
+    <hgroup>
       <h2>21 targets, one component</h2>
-      <a href="/targets">Compare outputs →</a>
-    </div>
+      <p><a href="/targets">Compare outputs →</a></p>
+    </hgroup>
     <HexWall items={targetLogos} cols={7} maxWidth="34rem" label="react · preact · svelte · vue · angular · solid · qwik · stencil · lit · alpine · marko · react native · rsc · html · custom element · web component · liquid · taro · mitosis · template · swiftui" />
   </section>
 
-  <section class="section">
-    <div class="section__head">
+  <section class="container">
+    <hgroup>
       <h2>Measured, not promised</h2>
-      <a href="/docs/gate">How the gate works →</a>
-    </div>
-    <div class="cards">
+      <p><a href="/docs/gate">How the gate works →</a></p>
+    </hgroup>
+    <div class="grid" style="--femto-grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));">
       {facts.map(([value, label]) => (
-        <div class="card">
-          <h3 style="font-size: var(--step-2); font-family: var(--font-mono);">{value}</h3>
+        <article>
+          <h3><code>{value}</code></h3>
           <p>{label}</p>
-        </div>
+        </article>
       ))}
     </div>
   </section>
 
-  <section class="section">
-    <div class="section__head">
+  <section class="container">
+    <hgroup>
       <h2>Documentation</h2>
-      <a href="/docs">{docs.length} pages →</a>
-    </div>
-    <div class="cards">
+      <p>{docs.length} pages · <a href="/docs">Browse all docs →</a></p>
+    </hgroup>
+    <div class="grid" style="--femto-grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));">
       {docs.map((entry) => (
-        <a class="card" href={`/docs/${entry.id}`}>
-          <h3>{entry.data.title ?? entry.id}</h3>
+        <article>
+          <h3><a href={`/docs/${entry.id}`}>{entry.data.title ?? entry.id}</a></h3>
           <p>{entry.data.description ?? ''}</p>
-          <span class="card__meta"><span class="label">page</span>{entry.data.group}</span>
-        </a>
+          <p><small>{entry.data.group}</small></p>
+        </article>
       ))}
     </div>
   </section>

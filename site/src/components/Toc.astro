@@ -13,14 +13,16 @@ const { headings } = Astro.props;
 const visible = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
 ---
 {visible.length > 1 && (
-  <nav class="toc" aria-label="On this page">
-    <p class="toc__title">On this page</p>
-    <ul>
-      {visible.map((heading) => (
-        <li class={`depth-${heading.depth}`}>
-          <a href={`#${heading.slug}`}>{heading.text}</a>
-        </li>
-      ))}
-    </ul>
-  </nav>
+  <aside class="toc" aria-label="On this page">
+    <nav aria-label="On this page">
+      <p><small>On this page</small></p>
+      <ul>
+        {visible.map((heading) => (
+          <li class={`depth-${heading.depth}`}>
+            <a href={`#${heading.slug}`}>{heading.text}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  </aside>
 )}
