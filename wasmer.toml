@@ -1,9 +1,9 @@
 [package]
-name = "teamgroove/mitosis-rs"
+name = "wasmer-groove/mitosis-rs"
 version = "0.0.3"
 license = "MIT"
-private = true
 entrypoint = "mitosis"
+private = true
 
 [[module]]
 name = "mitosis"

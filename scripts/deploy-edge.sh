@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Builds the WASIX app and deploys it to Wasmer Edge (api.mitosis.apps.aicore.run).
 #
-#   scripts/deploy-edge.sh              # version derived (see version_for_deploy)
+#   scripts/deploy-edge.sh              # build, deploy, verify /health
 #   scripts/deploy-edge.sh --dry-run    # build + inspect, deploy nothing
-#   VERSION=0.0.7 scripts/deploy-edge.sh
+#
+# The app package version is chosen by the registry (--bump); this script does not
+# invent one. What it does pin down is the /health version, which must equal the
+# version in crates/edge/Cargo.toml.
 #
 # Exit codes: 0 deployed (or dry run ok), 2 nothing to deploy, 3 toolchain cannot build,
 #             4 deploy failed, 5 deployed but /health does not report the expected version.
@@ -30,32 +33,6 @@ fail() { local code="$1"; shift; printf 'error: %s\n' "$*" >&2; exit "$code"; }
 "$WASMER" --version
 
 command -v cargo-wasix >/dev/null 2>&1 || fail 3 "cargo-wasix is not installed"
-
-# --- version: monotonic, and it follows the release tag once the tag overtakes the manifest --
-manifest_version() {
-    sed -n 's/^version = "\(.*\)"$/\1/p' "$APP_MANIFEST" | head -1
-}
-
-version_for_deploy() {
-    local manifest="$1" tag="$2"
-    python3 - "$manifest" "$tag" <<'PY'
-import sys
-manifest, tag = sys.argv[1], sys.argv[2].lstrip("v")
-def parse(v):
-    try: return tuple(int(x) for x in v.split("."))
-    except ValueError: return (0, 0, 0)
-m, t = parse(manifest), parse(tag)
-if t > m: print(".".join(str(x) for x in t))
-elif t == m: print(".".join(str(x) for x in (m[0], m[1], m[2] + 1)))
-else: print(".".join(str(x) for x in (m[0], m[1], m[2] + 1)))
-PY
-}
-
-MANIFEST_VERSION="$(manifest_version)"
-[ -n "$MANIFEST_VERSION" ] || fail 3 "no version in $APP_MANIFEST"
-TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
-DEPLOY_VERSION="${VERSION:-$(version_for_deploy "$MANIFEST_VERSION" "$TAG")}"
-say "app package version: $DEPLOY_VERSION (manifest $MANIFEST_VERSION, tag $TAG)"
 
 # --- build ---------------------------------------------------------------------------
 say "building $EDGE_WASM"
@@ -95,13 +72,11 @@ elif ! "$WASMER" whoami 2>/dev/null | grep -qi "logged into"; then
     fail 4 "not authenticated: set WASMER_TOKEN or run 'wasmer login'"
 fi
 
-cp "$APP_MANIFEST" "$APP_MANIFEST.bak"
-trap 'mv -f "$APP_MANIFEST.bak" "$APP_MANIFEST"' EXIT
-sed -i "s/^version = \".*\"$/version = \"$DEPLOY_VERSION\"/" "$APP_MANIFEST"
-
-say "deploying $APP_DIR (app: mitosis-api, package version $DEPLOY_VERSION)"
-# No --bump: the version above is derived, not left to the CLI.
-if ! "$WASMER" deploy --dir "$APP_DIR" --non-interactive --publish-package \
+say "deploying $APP_DIR (app: mitosis-api)"
+# --bump lets the registry pick the next free package version. Deriving it from the
+# manifest fails as soon as a version was published by a hand deploy (0.0.7 exists while
+# the manifest still said 0.0.6), and two authorities over one number is how drift starts.
+if ! "$WASMER" deploy --dir "$APP_DIR" --non-interactive --publish-package --bump \
         "${token_args[@]}"; then
     fail 4 "wasmer deploy failed"
 fi

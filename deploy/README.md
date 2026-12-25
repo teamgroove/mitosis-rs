@@ -3,7 +3,7 @@
 `app.yaml` + `wasmer.toml` in this directory describe the Edge app **`wasmer-groove/mitosis-api`**
 (`api.mitosis.apps.aicore.run`). The module is built from `crates/edge` for `wasm32-wasmer-wasi`
 via `cargo wasix` — not from the CLI modules in the root `wasmer.toml`, which is the registry
-package `teamgroove/mitosis-rs`.
+package `wasmer-groove/mitosis-rs`.
 
 ## One command
 
@@ -16,13 +16,11 @@ VERSION=0.0.7 scripts/deploy-edge.sh
 The script:
 
 1. checks `wasmer` and `cargo-wasix`,
-2. derives the app package version: it follows the release tag once the tag overtakes the manifest
-   version, and bumps the patch otherwise — so the version only ever moves forward,
-3. builds `target/wasm32-wasmer-wasi/release/mitosis-edge.wasm`,
-4. sets that version in `wasmer.toml` (the working copy is restored on exit),
-5. runs `wasmer deploy --dir deploy --non-interactive --publish-package` (no `--bump`: the script
-   decides the version),
-6. polls `/health` and fails unless the reported version matches `crates/edge/Cargo.toml`.
+2. builds `target/wasm32-wasmer-wasi/release/mitosis-edge.wasm`,
+3. runs `wasmer deploy --dir deploy --non-interactive --publish-package --bump` — the registry
+   assigns the next free package version; a version derived from the manifest breaks as soon as
+   one was published by a hand deploy,
+4. polls `/health` and fails unless the reported version matches `crates/edge/Cargo.toml`.
 
 `WASMER_TOKEN` must be set in CI; locally the CLI's stored login (`wasmer login`) is enough — the
 script probes `wasmer whoami` before touching anything. `private = true` in the manifest is not

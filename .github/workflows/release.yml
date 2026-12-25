@@ -7,7 +7,13 @@ on:
     branches:
       - main
   # Manueller Probelauf: baut alles, veröffentlicht aber nichts.
+  # `deploy_edge: true` rollt die API-App aus, ohne einen Tag zu schneiden.
   workflow_dispatch:
+    inputs:
+      deploy_edge:
+        description: "Deploy the API app to Wasmer Edge (no tag needed)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -401,7 +407,7 @@ jobs:
     # Toolchain (cargo-wasix bringt rustc 1.97.1, oxc verlangt 1.98), und ein dauerhaft roter
     # Job würde jedes Release rot färben, ohne dass daran etwas zu reparieren wäre.
     # Details und Abbau: scripts/deploy-edge.sh, Abschnitt "the WASIX toolchain cannot build".
-    if: startsWith(github.ref, 'refs/tags/v') && vars.WASMER_EDGE_DEPLOY == 'true'
+    if: (startsWith(github.ref, 'refs/tags/v') && vars.WASMER_EDGE_DEPLOY == 'true') || inputs.deploy_edge == true
     runs-on: ubuntu-22.04
     env:
       WASMER_TOKEN: ${{ secrets.WASMER_TOKEN }}
@@ -409,6 +415,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # deploy-edge.sh leitet die Version aus dem Tag ab
+
+      - name: Install build essentials for cargo-wasix build scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # `cargo wasix build` compiles build scripts with the host gcc; the runner image
+          # ships cc but not ld, which fails the whole edge build with "cannot find 'ld'".
+          if ! command -v ld >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq binutils
+          fi
+          ld --version | head -1
 
       - uses: dtolnay/rust-toolchain@stable
 
