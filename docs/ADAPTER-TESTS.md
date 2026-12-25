@@ -50,11 +50,14 @@ assert the message is non-empty.
 | ruby | `cd adapters/ruby && ruby test/adapter_test.rb` | `test/adapter_test.rb` |
 | lua | `cd adapters/lua && make && lua5.4 test/adapter_test.lua` | `test/adapter_test.lua` |
 | go | `cd adapters/go && go test ./...` | `mitosis_test.go` |
+| csharp | `cd adapters/csharp && dotnet run --project MitosisRs.csproj` | `Program.cs` |
+| java | `cd adapters/java && ./run.sh` | `src/Main.java` |
 
-PHP, Ruby, Lua and Go reach the component through the C library (`adapters/c`, `libmitosis.so` /
-`libmitosis.a`), so `cd adapters/c && ./build.sh` has to run once before their suites.
+PHP, Ruby, Lua, Go, C# and Java reach the component through the C library (`adapters/c`,
+`libmitosis.so` / `libmitosis.a`), so `cd adapters/c && ./build.sh` has to run once before their
+suites.
 
-All seven at once: `scripts/adapters-test.sh` (builds the component and the C base, transpiles it
+All nine at once: `scripts/adapters-test.sh` (builds the component and the C base, transpiles it
 for Node, then runs each suite and prints one line per language).
 
 ## Adding a language

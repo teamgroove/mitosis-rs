@@ -87,6 +87,8 @@ Adapters that drive it:
 | Ruby | C library via Fiddle | [`adapters/ruby`](adapters/ruby) |
 | Lua | C module over the C library | [`adapters/lua`](adapters/lua) |
 | Go | cgo over the C library | [`adapters/go`](adapters/go) |
+| C# | P/Invoke over the C library | [`adapters/csharp`](adapters/csharp) |
+| Java | Foreign Function & Memory API (JDK 21, preview) over the C library | [`adapters/java`](adapters/java) |
 
 Every adapter proves the same eight cases against the same fixture — see
 [`docs/ADAPTER-TESTS.md`](docs/ADAPTER-TESTS.md); `scripts/adapters-test.sh` runs them all.

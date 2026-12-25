@@ -75,6 +75,8 @@ SUITES=(
   "ruby|adapters/ruby|ruby test/adapter_test.rb|adapters/ruby/test/*.rb|ruby"
   "lua|adapters/lua|make -s && lua5.4 test/adapter_test.lua|adapters/lua/test/*.lua|lua5.4"
   "go|adapters/go|go test ./...|adapters/go/*_test.go|go"
+  "csharp|adapters/csharp|dotnet run --project MitosisRs.csproj|adapters/csharp/*.cs|dotnet"
+  "java|adapters/java|./run.sh|adapters/java/src/*.java adapters/java/src/mitosisrs/*.java|javac"
 )
 
 build_component || true
