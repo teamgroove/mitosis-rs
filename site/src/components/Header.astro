@@ -7,34 +7,45 @@ const links = [
 const path = Astro.url.pathname;
 const isCurrent = (href: string) => (href === '/docs' ? path.startsWith('/docs') : path === href);
 ---
-<header class="header">
-  <div class="header__inner">
-    <a class="brand" href="/">
-      <span class="brand__mark" aria-hidden="true">mr</span>
-      <span>mitosis-rs</span>
-      <span class="brand__version">v0.0.3</span>
-    </a>
-
-    <nav class="nav" aria-label="Main">
+<header class="site-header">
+  <nav class="container" aria-label="Main">
+    <ul>
+      <li>
+        <a class="contrast" href="/">
+          <strong>mitosis-rs</strong>
+          <small>v0.0.3</small>
+        </a>
+      </li>
+    </ul>
+    <ul class="nav-links">
       {links.map((link) => (
-        <a href={link.href} aria-current={isCurrent(link.href) ? 'page' : undefined}>{link.label}</a>
+        <li>
+          <a href={link.href} aria-current={isCurrent(link.href) ? 'page' : undefined}>{link.label}</a>
+        </li>
       ))}
-      <a class="nav__keep" href="https://github.com/teamgroove/mitosis-rs" rel="noopener">GitHub</a>
-      <button class="search-trigger" type="button" data-search-open aria-label="Search docs">
-        <span>Search</span>
-        <kbd>/</kbd>
-      </button>
-      <button class="icon-button" type="button" data-theme-toggle aria-label="Toggle theme">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="12" cy="12" r="4"></circle>
-          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>
-        </svg>
-      </button>
-      <button class="icon-button menu-toggle" type="button" data-menu-toggle aria-expanded="false" aria-label="Toggle navigation">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M4 7h16M4 12h16M4 17h16"></path>
-        </svg>
-      </button>
-    </nav>
-  </div>
+      <li><a href="https://github.com/teamgroove/mitosis-rs" rel="noopener">GitHub</a></li>
+    </ul>
+    <ul>
+      <li>
+        <button class="secondary outline search-trigger" type="button" data-search-open aria-label="Search docs">
+          <span>Search</span> <kbd>/</kbd>
+        </button>
+      </li>
+      <li>
+        <button class="secondary outline icon-button" type="button" data-theme-toggle aria-label="Toggle theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>
+          </svg>
+        </button>
+      </li>
+      <li>
+        <button class="secondary outline icon-button menu-toggle" type="button" data-menu-toggle aria-expanded="false" aria-label="Toggle navigation">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
+      </li>
+    </ul>
+  </nav>
 </header>

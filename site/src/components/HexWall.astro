@@ -59,7 +59,7 @@ const placed = items.map((item, i) => {
     preserveAspectRatio="xMidYMid meet"
   >
     {placed.map((item) => (
-      <g class="hex" style={`--c:${item.color}`}>
+      <g class="hex">
         <a href={item.href ?? '#'} aria-label={item.title}>
           <title>{item.title}</title>
           <path class="hex__body" d={`M${hexPoints} Z`} transform={`translate(${item.cx.toFixed(2)},${item.cy.toFixed(2)})`} />
@@ -89,48 +89,3 @@ const placed = items.map((item, i) => {
   </svg>
   <figcaption class="hexwall__caption">{label}</figcaption>
 </figure>
-
-<style>
-  .hexwall {
-    margin: 0;
-  }
-
-  .hexwall svg {
-    width: 100%;
-    height: auto;
-    overflow: visible;
-  }
-
-  .hex__body {
-    /* Strong enough that neighbouring hexagons read as one closed wall: at low
-       tint the background shows between them and the honeytcomb looks like loose tiles. */
-    fill: color-mix(in oklab, var(--c) 20%, var(--bg-elev));
-    stroke: color-mix(in oklab, var(--c) 34%, var(--bg-elev));
-    stroke-width: 1;
-    shape-rendering: geometricPrecision;
-    transition: fill 0.15s ease, stroke 0.15s ease;
-  }
-
-  .hex:hover .hex__body {
-    fill: color-mix(in oklab, var(--c) 34%, var(--bg-elev));
-    stroke: var(--c);
-  }
-
-  .hex__icon {
-    /* Lifts very dark brand colours on a dark background without washing out bright ones. */
-    fill: color-mix(in oklab, var(--c) 82%, var(--fg) 18%);
-  }
-
-  .hex__monogram {
-    font-family: var(--font-mono);
-    font-weight: 600;
-    fill: color-mix(in oklab, var(--c) 55%, var(--fg) 45%);
-  }
-
-  .hexwall__caption {
-    margin-top: var(--space-3);
-    font-family: var(--font-mono);
-    font-size: var(--step--1);
-    color: var(--fg-faint);
-  }
-</style>

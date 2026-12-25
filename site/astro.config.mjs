@@ -1,5 +1,5 @@
-// Docs site for mitosis-rs. Static, no framework, no Tailwind: the whole design
-// lives in src/styles/global.css with custom properties.
+// Docs site for mitosis-rs. Static Astro 5 + femto (classless CSS, semantic
+// HTML): femto, its orange theme, the responsive-spacings option, then site.css.
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 
@@ -18,6 +18,10 @@ export default defineConfig({
     headingIds: true,
   },
   vite: {
+    build: {
+      // Keep light-dark() intact so data-theme works: femto's minimum browsers.
+      cssTarget: ['chrome125', 'edge125', 'firefox128', 'safari17.5', 'ios17.5'],
+    },
     server: {
       // src/content/docs is a symlink to ../../docs, which lives outside this project.
       fs: { allow: ['..'] },

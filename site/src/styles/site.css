@@ -1,0 +1,386 @@
+/*
+ * Site styles for what classless femto cannot know: the docs shell (header,
+ * sidebar, article, TOC), the search dialog, the hex wall, and the code-block
+ * label/copy affordances. Everything else is styled by femto's elements.
+ *
+ * Values femto has no token for, kept to layout widths:
+ *   --site-sidebar: sidebar column width
+ *   --site-toc: table-of-contents column width
+ *   --site-measure: readable prose measure inside the article
+ *   --site-search: maximum width of the search panel
+ */
+:root {
+  --site-sidebar: 16rem;
+  --site-toc: 17rem;
+  --site-measure: 74ch;
+  --site-search: 42rem;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--femto-spacing) * 5);
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+
+.skip:focus {
+  left: var(--femto-spacing);
+  top: var(--femto-spacing);
+  z-index: 100;
+  padding: var(--femto-spacing);
+  border: var(--femto-border-width) solid var(--femto-card-border-color);
+  border-radius: var(--femto-border-radius);
+  background: var(--femto-card-background-color);
+  color: var(--femto-color);
+}
+
+/* ---------- shell ---------- */
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding-block: 0;
+  border-bottom: var(--femto-border-width) solid var(--femto-muted-border-color);
+  background: color-mix(in srgb, var(--femto-background-color) 92%, transparent);
+  backdrop-filter: blur(0.625rem);
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+}
+
+.menu-toggle {
+  display: none;
+}
+
+.docs-shell {
+  display: grid;
+  grid-template-columns: var(--site-sidebar) minmax(0, 1fr);
+  gap: var(--femto-grid-column-gap);
+  max-width: 90rem;
+  margin-inline: auto;
+  padding-inline: var(--femto-spacing);
+}
+
+@media (min-width: 78rem) {
+  .docs-shell {
+    grid-template-columns: var(--site-sidebar) minmax(0, 1fr) var(--site-toc);
+  }
+}
+
+.sidebar,
+.toc {
+  position: sticky;
+  top: calc(var(--femto-spacing) * 4);
+  align-self: start;
+  max-height: calc(100vh - var(--femto-spacing) * 5);
+  overflow: hidden auto;
+  padding-block: var(--femto-block-spacing-vertical);
+  font-size: 0.875rem;
+}
+
+.sidebar nav,
+.toc nav {
+  --femto-nav-element-spacing-vertical: 0.25rem;
+  --femto-nav-element-spacing-horizontal: 0;
+}
+
+.sidebar details {
+  margin-bottom: calc(var(--femto-spacing) * 0.5);
+}
+
+.sidebar details > summary {
+  color: var(--femto-muted-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sidebar details[open] > summary {
+  margin-bottom: calc(var(--femto-spacing) * 0.25);
+}
+
+.article {
+  min-width: 0;
+  margin-block: var(--femto-block-spacing-vertical);
+}
+
+.article__inner {
+  max-width: var(--site-measure);
+  margin-inline: auto;
+}
+
+.toc li.depth-3 {
+  padding-inline-start: var(--femto-spacing);
+}
+
+.toc a.is-active {
+  color: var(--femto-primary);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* ---------- search dialog ---------- */
+
+.search-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: start center;
+  padding: 12vh var(--femto-spacing) var(--femto-spacing);
+  background: var(--femto-modal-overlay-background-color);
+  backdrop-filter: var(--femto-modal-overlay-backdrop-filter);
+}
+
+.search-dialog[hidden] {
+  display: none;
+}
+
+.search-panel {
+  width: min(var(--site-search), 100%);
+  border: var(--femto-border-width) solid var(--femto-card-border-color);
+  border-radius: var(--femto-border-radius);
+  background: var(--femto-card-background-color);
+  box-shadow: var(--femto-box-shadow);
+  overflow: hidden;
+}
+
+.search-panel input[type="search"] {
+  width: 100%;
+  margin: 0;
+  padding: var(--femto-spacing);
+  border: 0;
+  border-bottom: var(--femto-border-width) solid var(--femto-muted-border-color);
+  border-radius: 0;
+  background: transparent;
+  color: var(--femto-color);
+  font-size: 1rem;
+}
+
+.search-panel input[type="search"]:focus {
+  border-color: var(--femto-primary);
+  box-shadow: none;
+}
+
+.search-results {
+  list-style: none;
+  margin: 0;
+  padding: calc(var(--femto-spacing) * 0.5);
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.search-results li {
+  margin: 0;
+  list-style: none;
+}
+
+.search-results a {
+  display: block;
+  padding: calc(var(--femto-spacing) * 0.5) var(--femto-spacing);
+  border-radius: var(--femto-border-radius);
+  color: var(--femto-color);
+  text-decoration: none;
+}
+
+.search-results a:hover,
+.search-results a.is-active {
+  background: var(--femto-dropdown-hover-background-color);
+}
+
+.match-title {
+  font-weight: 700;
+}
+
+.match-path {
+  display: block;
+  color: var(--femto-muted-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.75rem;
+}
+
+.search-empty {
+  margin: 0;
+  padding: var(--femto-spacing) calc(var(--femto-spacing) * 1.25);
+  color: var(--femto-muted-color);
+}
+
+/* ---------- code blocks ---------- */
+
+.prose pre {
+  position: relative;
+}
+
+.prose pre[data-language]::before {
+  content: attr(data-language);
+  position: absolute;
+  top: 0.5rem;
+  right: 4rem;
+  color: var(--femto-muted-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.copy-button {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  margin: 0;
+  padding: 0.2rem 0.45rem;
+  border: var(--femto-border-width) solid var(--femto-muted-border-color);
+  border-radius: var(--femto-border-radius);
+  background: var(--femto-card-background-color);
+  color: var(--femto-muted-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.7rem;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity var(--femto-transition);
+}
+
+.prose pre:hover .copy-button,
+.copy-button:focus-visible {
+  opacity: 1;
+}
+
+.copy-button[data-copied="true"] {
+  border-color: var(--femto-ins-color);
+  color: var(--femto-ins-color);
+}
+
+.prose :is(h2, h3) a.anchor {
+  margin-inline-start: 0.35rem;
+  color: var(--femto-muted-color);
+  text-decoration: none;
+  opacity: 0;
+}
+
+.prose :is(h2, h3):hover a.anchor,
+.prose :is(h2, h3) a.anchor:focus-visible {
+  opacity: 1;
+}
+
+/* Shiki dual themes follow the same data-theme / system scheme as femto. */
+html[data-theme="dark"] .astro-code,
+html[data-theme="dark"] .astro-code span,
+html[data-theme="dark"] .shiki,
+html[data-theme="dark"] .shiki span {
+  color: var(--shiki-dark) !important;
+  background-color: var(--shiki-dark-bg) !important;
+  font-style: var(--shiki-dark-font-style) !important;
+  font-weight: var(--shiki-dark-font-weight) !important;
+  text-decoration: var(--shiki-dark-text-decoration) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .astro-code,
+  html:not([data-theme="light"]) .astro-code span,
+  html:not([data-theme="light"]) .shiki,
+  html:not([data-theme="light"]) .shiki span {
+    color: var(--shiki-dark) !important;
+    background-color: var(--shiki-dark-bg) !important;
+    font-style: var(--shiki-dark-font-style) !important;
+    font-weight: var(--shiki-dark-font-weight) !important;
+    text-decoration: var(--shiki-dark-text-decoration) !important;
+  }
+}
+
+/* ---------- hex wall ---------- */
+
+.hexwall {
+  margin: 0;
+}
+
+.hexwall svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.hex__body {
+  fill: color-mix(in oklab, var(--femto-primary) 18%, var(--femto-card-background-color));
+  stroke: color-mix(in oklab, var(--femto-primary) 36%, var(--femto-card-background-color));
+  stroke-width: 1;
+  shape-rendering: geometricPrecision;
+  transition: fill var(--femto-transition), stroke var(--femto-transition);
+}
+
+.hex:hover .hex__body {
+  fill: color-mix(in oklab, var(--femto-primary) 32%, var(--femto-card-background-color));
+  stroke: var(--femto-primary);
+}
+
+.hex__icon {
+  fill: color-mix(in oklab, var(--femto-primary) 72%, var(--femto-color) 28%);
+}
+
+.hex__monogram {
+  fill: color-mix(in oklab, var(--femto-primary) 55%, var(--femto-color) 45%);
+  font-family: var(--femto-font-family-monospace);
+  font-weight: 600;
+}
+
+.hexwall__caption {
+  margin-top: var(--femto-spacing);
+  color: var(--femto-muted-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.875em;
+}
+
+/* ---------- responsive shell ---------- */
+
+@media (max-width: 78rem) {
+  .toc {
+    display: none;
+  }
+}
+
+@media (max-width: 60rem) {
+  .menu-toggle {
+    display: inline-grid;
+  }
+
+  .nav-links,
+  .search-trigger span {
+    display: none;
+  }
+
+  .docs-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    display: none;
+    position: static;
+    max-height: none;
+    padding-block: var(--femto-spacing);
+    border-bottom: var(--femto-border-width) solid var(--femto-muted-border-color);
+  }
+
+  .sidebar.is-open {
+    display: block;
+  }
+}
+
+@media print {
+  .site-header,
+  .sidebar,
+  .toc,
+  .copy-button {
+    display: none !important;
+  }
+
+  .docs-shell {
+    display: block;
+  }
+}

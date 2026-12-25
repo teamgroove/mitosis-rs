@@ -6,31 +6,31 @@ const items = await navItems();
 const groups = groupNav(items);
 ---
 <Base title="Documentation" description="Guides and reference for the mitosis-rs compiler: building, adapters, the HTTP API and the parity gate.">
-  <div class="section" style="max-width: 64rem;">
-    <span class="eyebrow">documentation</span>
-    <h1 style="font-size: var(--step-4); letter-spacing: -0.025em; margin: var(--space-3) 0 var(--space-4);">
-      Everything the compiler does, and how it is verified.
-    </h1>
-    <p style="color: var(--fg-muted); max-width: 55ch; font-size: var(--step-1);">
-      Six pages, no filler. Each claim in here has a command behind it that you can run against the
-      repository.
-    </p>
+  <section class="container">
+    <header>
+      <p><small>documentation</small></p>
+      <hgroup>
+        <h1>Everything the compiler does, and how it is verified.</h1>
+        <p>
+          Six pages, no filler. Each claim in here has a command behind it that you can run against
+          the repository.
+        </p>
+      </hgroup>
+    </header>
 
     {groups.map((group) => (
-      <section style="margin-top: var(--space-7);">
-        <div class="section__head">
-          <h2>{group.name}</h2>
-        </div>
-        <div class="cards">
+      <section>
+        <h2>{group.name}</h2>
+        <div class="grid" style="--femto-grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));">
           {group.items.map((item) => (
-            <a class="card" href={docUrl(item.slug)}>
-              <h3>{item.title}</h3>
+            <article>
+              <h3><a href={docUrl(item.slug)}>{item.title}</a></h3>
               <p>{item.description ?? ''}</p>
-              <span class="card__meta">/docs/{item.slug}</span>
-            </a>
+              <p><small><code>/docs/{item.slug}</code></small></p>
+            </article>
           ))}
         </div>
       </section>
     ))}
-  </div>
+  </section>
 </Base>
