@@ -20,6 +20,8 @@ is missing yet), fetches the wasmtime C API tarball into `vendor/wasmtime` when 
 and invokes `make`. Output:
 
 - `libmitosis.a` – `mitosis.o` + embedded component (`component.o`)
+- `libmitosis.so` – the same code as a shared library for hosts that can only `dlopen`
+  (PHP FFI, Ruby Fiddle, C# P/Invoke); its `DT_RUNPATH` points at `vendor/wasmtime/lib`
 - `test` – the acceptance tests
 - headers: `mitosis.h` (API), `vendor/wasmtime/include` (wasmtime C API)
 
