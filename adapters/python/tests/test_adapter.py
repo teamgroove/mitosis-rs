@@ -37,7 +37,7 @@ def test_t3_compile_svelte(counter_source):
 
 
 def test_t4_compile_unknown_target(counter_source):
-    with pytest.raises(MitosisError, match="unbekanntes Ziel: gibtsnicht"):
+    with pytest.raises(MitosisError, match="gibtsnicht"):
         compile(counter_source, "gibtsnicht")
 
 
@@ -66,5 +66,5 @@ def test_t7_compile_project(counter_source):
 
 
 def test_t8_compile_project_error(counter_source):
-    with pytest.raises(MitosisError, match="unbekanntes Ziel"):
+    with pytest.raises(MitosisError, match="gibtsnicht"):
         compile_project({"App.lite.tsx": counter_source}, "App.lite.tsx", "gibtsnicht")

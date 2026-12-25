@@ -58,7 +58,7 @@ test('t4 compile unknown target', () => {
     compiler.compile(source, 'counter.lite.tsx', 'gibtsnicht'),
   );
   assert.equal(value, undefined, 'expected an error, got a result');
-  assert.match(message, /unbekanntes Ziel: gibtsnicht/);
+  assert.match(message, /gibtsnicht/);
 });
 
 test('t5 compile invalid source', () => {
@@ -92,5 +92,5 @@ test('t8 compile project unknown target', () => {
     compiler.compileProject([['App.lite.tsx', source]], 'App.lite.tsx', 'gibtsnicht'),
   );
   assert.equal(value, undefined, 'expected an error, got a result');
-  assert.match(message, /unbekanntes Ziel/);
+  assert.match(message, /gibtsnicht/);
 });

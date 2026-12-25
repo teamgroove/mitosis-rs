@@ -39,11 +39,11 @@ transpile_js() {
         echo "   jco transpile failed" >&2; return 1; }
 }
 
-# count how many case ids appear in a set of source files
+# count how many case ids appear in a set of source files (`t1_…`, `"t1"`, `'t1 …'`)
 coverage() {
     local files=("$@") n=0 id
     for id in "${CASES[@]}"; do
-        grep -qoh "\b$id\b" "${files[@]}" 2>/dev/null && n=$((n + 1))
+        grep -qoE "${id}[_ \"']" "${files[@]}" 2>/dev/null && n=$((n + 1))
     done
     echo "$n"
 }
@@ -65,9 +65,14 @@ record python "$(coverage adapters/python/tests/*.py)" "$rc"
 
 echo
 echo "== javascript"
-transpile_js || true
-( cd adapters/js && node --test test/ )
-rc=$?
+# A missing transpilate would turn into ERR_MODULE_NOT_FOUND and look like a test failure.
+if transpile_js; then
+    ( cd adapters/js && node --test test/ )
+    rc=$?
+else
+    echo "   transpile failed — js suite not executed" >&2
+    rc=99
+fi
 record javascript "$(coverage adapters/js/test/*.mjs)" "$rc"
 
 echo

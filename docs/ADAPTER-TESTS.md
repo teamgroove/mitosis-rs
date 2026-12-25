@@ -25,11 +25,16 @@ suite names all eight case ids.
 | t1 | `targets` | exactly 21 entries; contains `react`, `svelte`, `webcomponent` |
 | t2 | `compile react` | output contains `function Counter` and `useState` |
 | t3 | `compile svelte` | output contains `<script>` and `{#if count > 0}` |
-| t4 | `compile unknown target` | error, message contains `unbekanntes Ziel: gibtsnicht` |
+| t4 | `compile unknown target` | error, non-empty, mentioning the offending target name `gibtsnicht` |
 | t5 | `compile invalid source` | error for `export default function (` — message must be non-empty |
 | t6 | `emit ir` | parses as JSON; `@type` = `@builder.io/mitosis/component`; `name` = `Counter` |
 | t7 | `compile project` | two files `App.lite.tsx`/`Header.lite.tsx` → keys `App.jsx`/`Header.jsx`; bodies contain `function Counter` / `function Header` |
-| t8 | `compile project unknown target` | error, message contains `unbekanntes Ziel` |
+| t8 | `compile project unknown target` | error, non-empty, mentioning `gibtsnicht` |
+
+**The message wording is not the contract — the identifier is.** The core emits English
+(`unknown target: gibtsnicht (known: …)`); asserting a fixed phrase ties a test to the message
+language and breaks on every copy edit. Assert that the failure names the offending target, and
+assert the message is non-empty.
 
 `t7` and `t8` need the host binding to expose `compile-project`. A binding that does not is
 **not covered** — the case counts as missing, not as skipped.

@@ -331,8 +331,8 @@ static int test_t4_compile_unknown_target(mitosis_ctx *ctx, const char *src,
     return 0;
   }
   const char *msg = mitosis_last_error(ctx);
-  if (strstr(msg, "unbekanntes Ziel: gibtsnicht") == NULL) {
-    snprintf(reason, rlen, "error lacks `unbekanntes Ziel: gibtsnicht`: %s", msg);
+  if (strstr(msg, "gibtsnicht") == NULL) {
+    snprintf(reason, rlen, "error does not name the offending target: %s", msg);
     return 0;
   }
   return 1;
@@ -459,8 +459,8 @@ static int test_t8_compile_project_unknown_target(mitosis_ctx *ctx,
     return 0;
   }
   const char *msg = mitosis_last_error(ctx);
-  if (strstr(msg, "unbekanntes Ziel") == NULL) {
-    snprintf(reason, rlen, "error lacks `unbekanntes Ziel`: %s", msg);
+  if (strstr(msg, "gibtsnicht") == NULL) {
+    snprintf(reason, rlen, "error does not name the offending target: %s", msg);
     return 0;
   }
   return 1;
