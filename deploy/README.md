@@ -32,26 +32,25 @@ package cannot be made private again.
 the repository variable `WASMER_EDGE_DEPLOY=true` exists. Set it once under
 *Settings → Variables → Actions* to switch the automation on.
 
-## Known blocker (as of 2026-12-25)
+## Why oxc is pinned at 0.158 (2026-12-25)
 
-The WASIX build does not run on the current toolchain:
+The WASIX build needs a toolchain that bundles rustc 1.97:
 
 ```
-oxc_ast@0.164.0 requires rustc 1.98.0
-cargo-wasix 0.1.34 bundles rustc 1.97.1-dev   (latest release, crates.io 2026-09-03)
+cargo-wasix 0.1.34 (latest, crates.io 2026-09-03)  → rustc 1.97.1-dev
+oxc 0.159+                                        → rust-version 1.98.0
+oxc 0.158                                         → rust-version 1.97.0   ← used
 ```
 
-`cargo wasix build` therefore fails before a single line of our code is compiled, and
-`scripts/deploy-edge.sh` exits with code 3 and that message instead of pretending to deploy.
-Downgrading oxc is not a shortcut: 0.162 and 0.163 declare `rust-version = 1.98` as well.
+`crates/core` and `crates/build` therefore depend on `0.158.0` (caret range `<0.159`, so
+`cargo update` cannot leave the line on its own), and `vendor/oxc_sourcemap` is the 9.0.0 source
+with `crate-type = ["rlib"]` — the upstream cdylib target cannot link for `wasm32-wasmer-wasi`
+(`scrt1.o: undefined symbol: __wasi_init_tp`).
 
-Unblock options, in order of preference:
+Bumping oxc past 0.158 breaks `crates/edge` and nothing else, so `cargo test` and the gate stay
+green while the deploy silently stops working. `scripts/deploy-edge.sh` fails with exit 3 and the
+toolchain message in exactly that case. Unblock by upgrading `cargo-wasix` to a release whose rustc
+is >= 1.98, then raising the oxc pins.
 
-1. Wait for a `cargo-wasix` release whose bundled rustc is >= 1.98 — nothing else changes.
-2. Drop to an oxc version that still accepts 1.97 (needs a search across several minor releases
-   and a codegen re-verification against the 90 gate cases).
-3. Replace the WASIX app with a `wasm32-wasip2` component using `wasi:http/incoming-handler`
-   (no sockets needed, no cargo-wasix) — a rewrite of `crates/edge`, not a config change.
-
-Until one of these lands, the app on Edge stays at the version that was deployed by hand
-(`/health` reports `0.0.1` while the repository is at `0.0.2`).
+The app on Edge still runs the build that was deployed by hand (`/health` reports `0.0.1` while the
+repository is at `0.0.2`) — deploying it is now a single command.

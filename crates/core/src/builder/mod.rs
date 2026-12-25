@@ -376,7 +376,7 @@ impl<'s> Ctx<'s> {
             };
             let prop_name = match &p.key {
                 PropertyKey::StaticIdentifier(id) => id.name.to_string(),
-                PropertyKey::StaticStringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+                PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
                 _ => continue,
             };
             let mut entry = Map::new();
@@ -546,6 +546,38 @@ impl<'s> Ctx<'s> {
         for prop in &obj.properties {
             match prop {
                 ObjectPropertyKind::ObjectProperty(p) => {
+                    // oxc 0.158 has no ObjectPropertyKind::MethodProperty: methods, getters and
+                    // setters are ObjectProperty with `method` / `kind` set.
+                    if p.method || p.kind != PropertyKind::Init {
+                        let key = self.print_property_key(&p.key)?;
+                        if p.kind == PropertyKind::Init
+                            && let Expression::FunctionExpression(f) = &p.value
+                            && f.generator
+                        {
+                            return Err(self.fail(
+                                format!("state.{key}"),
+                                format!("generator methods in {hook} object are not supported"),
+                            ));
+                        }
+                        let raw = self.src(p.span)?.trim().to_string();
+                        let code = raw.replace("this.", "state.");
+                        self.state.insert(key.clone(), code.clone());
+                        let r#type = match p.kind {
+                            PropertyKind::Get => "getter",
+                            PropertyKind::Set => "setter",
+                            _ => "method",
+                        };
+                        self.state_json.insert(
+                            key,
+                            StateProperty {
+                                code,
+                                property_type: r#type.to_string(),
+                                r#type: r#type.to_string(),
+                                extra: Map::new(),
+                            },
+                        );
+                        continue;
+                    }
                     if matches!(p.key, PropertyKey::PrivateIdentifier(_)) {
                         let key = self.print_property_key(&p.key)?;
                         return Err(self.fail(
@@ -562,34 +594,6 @@ impl<'s> Ctx<'s> {
                             code,
                             property_type: "normal".to_string(),
                             r#type: "property".to_string(),
-                            extra: Map::new(),
-                        },
-                    );
-                }
-                ObjectPropertyKind::MethodProperty(m) => {
-                    let key = self.print_property_key(&m.key)?;
-                    if m.kind == ObjectMethodKind::Method && m.value.generator {
-                        return Err(self.fail(
-                            format!("state.{key}"),
-                            format!(
-                                "generator methods in {hook} object are not supported"
-                            ),
-                        ));
-                    }
-                    let raw = self.src(m.span)?.trim().to_string();
-                    let code = raw.replace("this.", "state.");
-                    self.state.insert(key.clone(), code.clone());
-                    let r#type = match m.kind {
-                        ObjectMethodKind::Get => "getter",
-                        ObjectMethodKind::Set => "setter",
-                        ObjectMethodKind::Method => "method",
-                    };
-                    self.state_json.insert(
-                        key,
-                        StateProperty {
-                            code,
-                            property_type: r#type.to_string(),
-                            r#type: r#type.to_string(),
                             extra: Map::new(),
                         },
                     );
@@ -1324,6 +1328,13 @@ impl<'s> Ctx<'s> {
         for (i, prop) in obj.properties.iter().enumerate() {
             match prop {
                 ObjectPropertyKind::ObjectProperty(p) => {
+                    // Methods, getters and setters arrive as ObjectProperty in oxc 0.158.
+                    if p.method || p.kind != PropertyKind::Init {
+                        return Err(self.fail(
+                            "object",
+                            "methods in object expression are not supported",
+                        ));
+                    }
                     out.push_str("  ");
                     out.push_str(&self.print_property_key(&p.key)?);
                     out.push_str(": ");
@@ -1332,12 +1343,6 @@ impl<'s> Ctx<'s> {
                 ObjectPropertyKind::SpreadProperty(s) => {
                     out.push_str("  ...");
                     out.push_str(&self.print_expr(&s.argument)?);
-                }
-                ObjectPropertyKind::MethodProperty(_) => {
-                    return Err(self.fail(
-                        "object",
-                        "methods in object expression are not supported",
-                    ));
                 }
             }
             if i + 1 < len {
@@ -1352,9 +1357,9 @@ impl<'s> Ctx<'s> {
     fn print_property_key(&self, key: &PropertyKey) -> Result<String, String> {
         match key {
             PropertyKey::StaticIdentifier(id) => Ok(id.name.to_string()),
-            PropertyKey::StaticStringLiteral(s) => Ok(self.src(s.span)?.to_string()),
-            PropertyKey::StaticNumericLiteral(n) => Ok(self.src(n.span)?.to_string()),
-            PropertyKey::StaticBigIntLiteral(b) => Ok(self.src(b.span)?.to_string()),
+            PropertyKey::StringLiteral(s) => Ok(self.src(s.span)?.to_string()),
+            PropertyKey::NumericLiteral(n) => Ok(self.src(n.span)?.to_string()),
+            PropertyKey::BigIntLiteral(b) => Ok(self.src(b.span)?.to_string()),
             PropertyKey::PrivateIdentifier(id) => Ok(format!("#{}", id.name)),
             other => {
                 if let Some(expr) = other.as_expression() {
@@ -1503,10 +1508,12 @@ fn is_function_expr(expr: &Expression) -> bool {
     )
 }
 
+// oxc 0.158 models ArrayPattern::elements as Option<BindingPattern>, 0.164 introduced a
+// separate ArrayPatternElement enum; identity is the correct mapping here.
 fn binding_pattern_of_element<'a>(
-    el: &'a ArrayPatternElement<'a>,
+    el: &'a Option<BindingPattern<'a>>,
 ) -> Option<&'a BindingPattern<'a>> {
-    el.as_binding_pattern()
+    el.as_ref()
 }
 
 fn binding_name(pattern: &BindingPattern) -> Option<String> {

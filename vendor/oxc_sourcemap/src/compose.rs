@@ -19,11 +19,6 @@ impl SourceMap<'_> {
     /// positions and source metadata come from `input`. An input name takes
     /// precedence over a name from `self` at the same mapping.
     ///
-    /// The original scopes (`scopes`) of `input` are kept, since they describe
-    /// the original sources. Generated ranges (`ranges`) are dropped: those of
-    /// `input` describe the intermediate code, and those of `self` refer to the
-    /// intermediate code's scopes.
-    ///
     /// # Panics
     ///
     /// Panics when `self` contains more than one source.
@@ -36,7 +31,7 @@ impl SourceMap<'_> {
         );
 
         let (tokens, fallback_names) = {
-            let mut lookup = input.lookup_cursor();
+            let lookup_table = input.generate_lookup_table();
             let mut name_ids = FxHashMap::default();
             for (name_id, name) in input.names.iter().enumerate() {
                 name_ids.entry(name.as_ref()).or_insert(name_id as u32);
@@ -57,10 +52,14 @@ impl SourceMap<'_> {
                 .iter()
                 .map(|token| {
                     let original = token.get_source_id().and_then(|_| {
-                        lookup.lookup_token_approx(token.get_src_line(), token.get_src_col())
+                        input.lookup_token_approx(
+                            &lookup_table,
+                            token.get_src_line(),
+                            token.get_src_col(),
+                        )
                     });
                     let Some(original) = original.filter(|t| t.get_source_id().is_some()) else {
-                        return Token::unmapped(token.get_dst_line(), token.get_dst_col());
+                        return unmapped_token(token);
                     };
 
                     Token::new(
@@ -85,7 +84,10 @@ impl SourceMap<'_> {
         result.tokens = tokens;
         result.token_chunks = None;
         result.debug_id = generated.debug_id.map(|debug_id| Cow::Owned(debug_id.into_owned()));
-        result.ranges = None;
         SourceMap::from_parts(result)
     }
+}
+
+fn unmapped_token(token: &Token) -> Token {
+    Token::new(token.get_dst_line(), token.get_dst_col(), 0, 0, None, None)
 }
