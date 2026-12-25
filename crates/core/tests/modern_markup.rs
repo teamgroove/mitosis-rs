@@ -73,9 +73,17 @@ fn compat_templates_keep_placeholder_comments() {
 }
 
 #[test]
-fn modern_drops_generated_element_class_but_keeps_author_class() {
+fn modern_scopes_css_to_component_class_and_keeps_author_class() {
     for target in ["webcomponent", "html"] {
         let out = generate_for(COUNTER, target, Options::MODERN);
+        assert!(
+            out.contains("class=\"counter-1\""),
+            "{target} modern missing scoped class:\n{out}"
+        );
+        assert!(
+            out.contains("<style>") && out.contains(".counter-1 {"),
+            "{target} modern missing style block/rule:\n{out}"
+        );
         assert!(
             !out.contains("class=\"div\""),
             "{target} modern emitted element-name class:\n{out}"
@@ -84,18 +92,22 @@ fn modern_drops_generated_element_class_but_keeps_author_class() {
             !out.contains(".div {"),
             "{target} modern emitted dead element-name rule:\n{out}"
         );
+        assert!(
+            !out.contains("style=\""),
+            "{target} modern injected inline style from CSS:\n{out}"
+        );
 
         let authored = r#"export default function Card() {
-  return <div class="card" css={{ color: 'red' }}>hello</div>;
+  return <div class="card real" css={{ color: 'red' }}>hello</div>;
 }"#;
         let out = generate_for(authored, target, Options::MODERN);
         assert!(
-            out.contains("class=\"card\""),
-            "{target} modern removed the author class:\n{out}"
+            out.contains("class=\"card real card-1\""),
+            "{target} modern did not append scoped class to author class:\n{out}"
         );
         assert!(
-            !out.contains("class=\"card div\""),
-            "{target} modern appended the element-name class:\n{out}"
+            !out.contains("style=\""),
+            "{target} modern injected inline style for authored class:\n{out}"
         );
     }
 }

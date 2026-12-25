@@ -490,25 +490,12 @@ fn collect_css_node(node: &mut Value, ctx: &mut CssCollector) {
     }
 }
 
-fn css_namespace(component: &Value) -> Option<String> {
-    let candidates = [
-        component.get("cssNamespace"),
-        component.get("meta").and_then(|m| m.get("cssNamespace")),
-        component.get("meta").and_then(|m| m.get("css-namespace")),
-    ];
-    for value in candidates.into_iter().flatten() {
-        if let Some(s) = value.as_str() {
-            let trimmed = s.trim();
-            if !trimmed.is_empty() {
-                return Some(trimmed.to_string());
-            }
-        }
-    }
-    None
-}
-
-fn collect_css_node_modern(node: &mut Value, ctx: &mut CssCollector, namespace: Option<&str>) {
-    let raw_name_owned = node_name(node).to_string();
+fn collect_css_node_modern(
+    node: &mut Value,
+    ctx: &mut CssCollector,
+    slug: &str,
+    counter: &mut usize,
+) {
     if let Some(obj) = node.as_object_mut() {
         let css_code = obj
             .get("bindings")
@@ -519,90 +506,24 @@ fn collect_css_node_modern(node: &mut Value, ctx: &mut CssCollector, namespace: 
             .map(str::to_string);
         if let Some(code) = css_code {
             let parsed = parse_css_object(&code);
-            let custom = obj
-                .get("properties")
-                .and_then(Value::as_object)
-                .and_then(|p| p.get("$name"))
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            let base = if let Some(custom) = custom.as_deref() {
-                dash_case(&normalize_name(custom))
-            } else if is_heading(&raw_name_owned) {
-                raw_name_owned.clone()
-            } else {
-                let norm = normalize_name(&raw_name_owned);
-                let d = dash_case(if norm.is_empty() { "div" } else { &norm });
-                if d.is_empty() { "div".to_string() } else { d }
-            };
-            let generated_class = if let Some(ns) = namespace {
-                Some(format!("{base}-{ns}"))
-            } else if custom.is_some() {
-                Some(base.clone())
-            } else {
-                None
-            };
-            if let Some(generated_class) = generated_class {
-                if !parsed.is_empty() {
-                    let hash = format!("{parsed:?}");
-                    let class_name = if ctx.hashes.get(&generated_class) == Some(&hash) {
-                        generated_class.clone()
-                    } else {
-                        if !ctx.hashes.contains_key(&generated_class) {
-                            ctx.hashes.insert(generated_class.clone(), hash.clone());
-                        }
-                        let idx = *ctx.counts.get(&generated_class).unwrap_or(&0) + 1;
-                        ctx.counts.insert(generated_class.clone(), idx);
-                        if idx == 1 {
-                            generated_class.clone()
-                        } else {
-                            format!("{generated_class}-{idx}")
-                        }
-                    };
-                    let existing = obj
-                        .get("properties")
-                        .and_then(Value::as_object)
-                        .and_then(|p| p.get("class"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let class_value = format!("{} {}", existing, class_name)
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-                        props.insert("class".to_string(), Value::String(class_value));
-                    }
-                    if let Some(existing_style) =
-                        ctx.styles.iter_mut().find(|(c, _)| *c == class_name)
-                    {
-                        existing_style.1 = parsed;
-                    } else {
-                        ctx.styles.push((class_name, parsed));
-                    }
-                }
-            } else if !parsed.is_empty() {
-                let decls = parsed
-                    .iter()
-                    .map(|(k, v)| format!("{}: {};", style_key_to_css(k), v))
-                    .collect::<Vec<_>>()
-                    .join(" ");
+            if !parsed.is_empty() {
+                *counter += 1;
+                let class_name = format!("{slug}-{counter}");
                 let existing = obj
                     .get("properties")
                     .and_then(Value::as_object)
-                    .and_then(|p| p.get("style"))
+                    .and_then(|p| p.get("class"))
                     .and_then(Value::as_str)
                     .unwrap_or("")
-                    .trim()
-                    .trim_end_matches(';')
                     .to_string();
-                let combined = if existing.is_empty() {
-                    decls
-                } else {
-                    format!("{existing}; {decls}")
-                };
+                let class_value = format!("{} {}", existing, class_name)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-                    props.insert("style".to_string(), Value::String(combined));
+                    props.insert("class".to_string(), Value::String(class_value));
                 }
+                ctx.styles.push((class_name, parsed));
             }
             if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                 b.remove("css");
@@ -610,7 +531,7 @@ fn collect_css_node_modern(node: &mut Value, ctx: &mut CssCollector, namespace: 
         }
         if let Some(children) = obj.get_mut("children").and_then(Value::as_array_mut) {
             for child in children.iter_mut() {
-                collect_css_node_modern(child, ctx, namespace);
+                collect_css_node_modern(child, ctx, slug, counter);
             }
         }
     }
@@ -1611,10 +1532,10 @@ fn generate_impl(component: &Value, modern: bool) -> String {
         hashes: HashMap::new(),
     };
     if modern {
-        let namespace = css_namespace(component);
+        let mut counter = 0usize;
         if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
             for child in children.iter_mut() {
-                collect_css_node_modern(child, &mut css_ctx, namespace.as_deref());
+                collect_css_node_modern(child, &mut css_ctx, &tag, &mut counter);
             }
         }
     } else if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
