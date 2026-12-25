@@ -25,10 +25,6 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if modern.as_ref().is_some_and(|m| m.uses_use_state) {
         out.push_str("import { useState } from \"react\";\n");
     }
-    if modern.as_ref().is_some_and(|m| m.needs_valtio_import) {
-        // The store is emitted as a proxy; the dependency is now declared.
-        out.push_str("import { useLocalProxy } from \"valtio/utils\";\n");
-    }
     let on_mount = hook_array(component, "onMount");
     let on_update = hook_array(component, "onUpdate");
     let on_unmount = hook_object(component, "onUnMount");
@@ -48,6 +44,46 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         out.push('\n');
     }
     out.push('\n');
+
+    if modern.as_ref().is_some_and(|m| m.needs_valtio_import) {
+        out.push_str(
+            r#"function useLocalStore(initial) {
+  const [, rerender] = React.useReducer((count) => count + 1, 0);
+  const store = React.useRef(null);
+  if (store.current === null) {
+    const cache = new WeakMap();
+    const proxies = new WeakSet();
+    const wrap = (target) => {
+      if (target === null || typeof target !== "object" || proxies.has(target)) {
+        return target;
+      }
+      const proto = Object.getPrototypeOf(target);
+      if (!Array.isArray(target) && proto !== Object.prototype && proto !== null) {
+        return target;
+      }
+      if (cache.has(target)) return cache.get(target);
+      const proxy = new Proxy(target, {
+        get(t, key, receiver) {
+          return wrap(Reflect.get(t, key, receiver));
+        },
+        set(t, key, value) {
+          t[key] = value;
+          rerender();
+          return true;
+        },
+      });
+      cache.set(target, proxy);
+      proxies.add(proxy);
+      return proxy;
+    };
+    store.current = wrap(initial);
+  }
+  return store.current;
+}
+
+"#,
+        );
+    }
 
     out.push_str(&format!("function {name}(props) {{\n"));
 
@@ -82,9 +118,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             && let Some(state) = component.get("state").and_then(Value::as_object)
             && !state.is_empty()
         {
-            // Getters/setters/methods: keep the proxy instead of converting them into functions.
+            // Getters/setters/methods: keep a local proxy store instead of converting them into functions.
             out.push_str(&format!(
-                "  const state = useLocalProxy({});\n\n",
+                "  const state = useLocalStore({});\n\n",
                 render_state_object(state)
             ));
         }
@@ -335,7 +371,7 @@ struct ModernState {
     uses_use_state: bool,
     /// The state contains getters/setters/methods — with `useState` per field this cannot
     /// be represented without changing semantics (a getter would become a function reference).
-    /// Then it stays on `useLocalProxy`, but **with a declared import**.
+    /// Then it uses the self-contained `useLocalStore` helper emitted in the file.
     needs_valtio_import: bool,
 }
 
