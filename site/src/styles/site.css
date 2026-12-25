@@ -116,8 +116,19 @@ html {
 }
 
 .article__inner {
+  /* Prose keeps a readable measure; code blocks and tables may use the whole column,
+     otherwise a 60-character line scrolls inside a 38rem box. */
+  max-width: none;
+}
+
+.prose > * {
   max-width: var(--site-measure);
-  margin-inline: auto;
+}
+
+.prose > pre,
+.prose > table,
+.prose > figure {
+  max-width: 100%;
 }
 
 .toc li.depth-3 {
