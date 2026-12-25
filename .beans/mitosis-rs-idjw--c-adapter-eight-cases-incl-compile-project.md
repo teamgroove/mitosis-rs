@@ -1,14 +1,14 @@
 ---
 # mitosis-rs-idjw
 title: 'c adapter: eight cases incl. compile-project'
-status: in-progress
+status: completed
 type: task
 priority: high
 tags:
     - adapters
     - adapter-c
 created_at: 2026-12-25T11:40:33Z
-updated_at: 2026-12-25T11:40:33Z
+updated_at: 2026-12-25T11:45:03Z
 parent: mitosis-rs-c8ct
 ---
 

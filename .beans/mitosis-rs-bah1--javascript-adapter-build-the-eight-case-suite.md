@@ -1,14 +1,14 @@
 ---
 # mitosis-rs-bah1
 title: 'javascript adapter: build the eight-case suite'
-status: in-progress
+status: completed
 type: task
 priority: high
 tags:
     - adapters
     - adapter-js
 created_at: 2026-12-25T11:40:33Z
-updated_at: 2026-12-25T11:40:33Z
+updated_at: 2026-12-25T11:45:03Z
 parent: mitosis-rs-c8ct
 ---
 

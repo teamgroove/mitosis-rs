@@ -1,14 +1,14 @@
 ---
 # mitosis-rs-64id
 title: 'python adapter: align the eight-case matrix'
-status: in-progress
+status: completed
 type: task
 priority: high
 tags:
     - adapters
     - adapter-py
 created_at: 2026-12-25T11:40:33Z
-updated_at: 2026-12-25T11:40:33Z
+updated_at: 2026-12-25T11:45:03Z
 parent: mitosis-rs-c8ct
 ---
 
