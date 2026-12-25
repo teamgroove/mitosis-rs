@@ -1,0 +1,51 @@
+# Adapter test matrix
+
+Every language integration in `adapters/` proves the same eight behaviours against the
+WebAssembly component (`wit/compiler.wit`). One matrix, one set of assertions per case —
+the languages differ in syntax, not in coverage.
+
+A language counts as covered when `scripts/adapters-test.sh` reports it green **and** the
+suite names all eight case ids.
+
+## Contract
+
+1. **Case ids are literal.** Each test carries `t1` … `t8` in its name (`test_t3_compile_svelte`,
+   `test('t3 compile svelte')`, `run_case("t3", …)`), so the runner can check coverage
+   mechanically instead of trusting a success message.
+2. **Input is the shared fixture** `testdata/components/counter.lite.tsx`, read from the repo.
+   No adapter invents its own component.
+3. **A case passes only on a real assertion** — an error message that merely mentions the case
+   is not a pass. Every assertion below is observable in the adapter's public API.
+4. **Exit code** of the suite is 0 only when all eight cases pass.
+
+## The eight cases
+
+| id | case | assertion on `counter.lite.tsx` |
+|----|------|-------------------------------|
+| t1 | `targets` | exactly 21 entries; contains `react`, `svelte`, `webcomponent` |
+| t2 | `compile react` | output contains `function Counter` and `useState` |
+| t3 | `compile svelte` | output contains `<script>` and `{#if count > 0}` |
+| t4 | `compile unknown target` | error, message contains `unbekanntes Ziel: gibtsnicht` |
+| t5 | `compile invalid source` | error for `export default function (` — message must be non-empty |
+| t6 | `emit ir` | parses as JSON; `@type` = `@builder.io/mitosis/component`; `name` = `Counter` |
+| t7 | `compile project` | two files `App.lite.tsx`/`Header.lite.tsx` → keys `App.jsx`/`Header.jsx`; bodies contain `function Counter` / `function Header` |
+| t8 | `compile project unknown target` | error, message contains `unbekanntes Ziel` |
+
+`t7` and `t8` need the host binding to expose `compile-project`. A binding that does not is
+**not covered** — the case counts as missing, not as skipped.
+
+## Entry points
+
+| language | command | source |
+|----------|---------|--------|
+| python | `cd adapters/python && uv run --with wasmtime --with pytest --python 3.13 pytest -q tests` | `tests/test_adapter.py` |
+| javascript | `cd adapters/js && node --test test/` | `test/adapter.test.mjs` |
+| c | `cd adapters/c && ./build.sh && ./test` | `test.c` |
+
+All three at once: `scripts/adapters-test.sh` (builds the component, transpiles it for Node,
+then runs each suite and prints one line per language).
+
+## Adding a language
+
+Write the suite against this table, run `scripts/adapters-test.sh`, and add the entry point to
+the table above. A new adapter without `t1`–`t8` is a claim, not an integration.
