@@ -52,5 +52,7 @@ except MitosisError as e:
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q
+cd adapters/python && uv run --with wasmtime --with pytest --python 3.13 pytest -q tests
 ```
+
+Test names carry the case ids `t1`–`t8` from `docs/ADAPTER-TESTS.md` so coverage is machine-checkable.

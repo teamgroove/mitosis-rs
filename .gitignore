@@ -22,4 +22,5 @@ agent.log
 
 # python bytecode from local test runs
 __pycache__/
+uv.lock
 *.pyc
