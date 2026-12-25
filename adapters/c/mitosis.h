@@ -46,6 +46,21 @@ int mitosis_targets(mitosis_ctx *ctx, char *out, size_t out_len);
 int mitosis_emit_ir(mitosis_ctx *ctx, const char *source, char *out,
                     size_t out_len);
 
+/*
+ * Kompiliert ein Projekt aus `count` Dateien fuer `target`.
+ * `paths[i]` ist der logische Dateiname (z. B. "App.lite.tsx"), `sources[i]`
+ * der zugehoerige Quelltext; `entry` muss in `paths` enthalten sein.
+ * Schreibt die Ausgabedateien als JSON-Objekt nach `out`:
+ *   {"<ausgabepfad>": "<quelltext>", ...}
+ * also eine Abbildung von Ausgabedateiname (z. B. "App.jsx") auf den
+ * erzeugten Code; alle Zeichenketten sind JSON-escaped und nul-terminiert.
+ * Rueckgabe: 0 = ok, sonst Fehlercode; Details via mitosis_last_error().
+ */
+int mitosis_compile_project(mitosis_ctx *ctx, const char **paths,
+                            const char **sources, size_t count,
+                            const char *entry, const char *target, char *out,
+                            size_t out_len);
+
 /* Letzter Fehlertext des Kontexts (immer nul-terminiert, nie NULL). */
 const char *mitosis_last_error(mitosis_ctx *ctx);
 

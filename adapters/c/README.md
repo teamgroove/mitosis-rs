@@ -69,6 +69,10 @@ void         mitosis_free_ctx(mitosis_ctx *);
 int          mitosis_compile(mitosis_ctx *, const char *source,
                              const char *target, const char *path,
                              char *out, size_t out_len);
+int          mitosis_compile_project(mitosis_ctx *, const char **paths,
+                                     const char **sources, size_t count,
+                                     const char *entry, const char *target,
+                                     char *out, size_t out_len);
 int          mitosis_targets(mitosis_ctx *, char *out, size_t out_len);
 int          mitosis_emit_ir(mitosis_ctx *, const char *source,
                              char *out, size_t out_len);
@@ -77,27 +81,45 @@ const char  *mitosis_last_error(mitosis_ctx *);
 
 - `mitosis_compile` passes `compile(source, path, target)` to the component in WIT
   order; the C signature is `(source, target, path)` as above.
+- `mitosis_compile_project` passes `compile-project(files, entry, target)` where
+  `files` is built from the parallel `paths`/`sources` arrays (`count` entries). The
+  result is serialized to `out` as a JSON object mapping output filename to generated
+  code: `{"App.jsx":"…","Header.jsx":"…"}`, with JSON-escaped string values and a
+  terminating NUL.
 - Returns `0` (`MITOSIS_OK`) or an error code (`1` buffer too small, `2` component
   returned `Err(string)`, `3` wasmtime error/trap, `4` invalid argument). The error
-  text is available from `mitosis_last_error` (never `NULL`).
+  text is available from `mitosis_last_error` (never `NULL`). A buffer that is too
+  small always returns `MITOSIS_ERR_BUFFER_TOO_SMALL` instead of truncating.
 - `mitosis_targets` writes the 21 targets comma-separated, NUL-terminated.
 - The context wraps engine, store (with WASI-p2 configuration), linker, component
   instance and the exported functions from the interface export
   `mitosis:compiler/compile`. It is not thread-safe; instantiate per thread/context.
+- `build.sh` builds the component from `"${CARGO_TARGET_DIR:-$ROOT/target}"`, so
+  shared cargo caches work as well as a plain `./build.sh` with the repo-local target.
 - Call example and acceptance tests: `test.c`.
 
-## Acceptance and a known difference from the brief
+## Acceptance
 
-`./test` checks:
+`./test` runs the eight cases from `docs/ADAPTER-TESTS.md` against
+`testdata/components/counter.lite.tsx`, prints `t<n> ok` or `t<n> FAIL <reason>` per
+case, prints `adapter c: n/8` at the end, and exits 0 only at 8/8:
 
-1. `targets()` → 21 targets, comma-separated.
-2. `compile(counter.lite.tsx, "svelte")` → starts with `<script>` (typical for svelte).
-3. `compile(..., "doesnotexist")` → error text `unknown target: doesnotexist …`,
-   no crash.
-4. `compile(counter.lite.tsx, "react")` → contains `export default` and
-   `function Counter` as well as `useState`.
+1. `t1` – `targets()` returns exactly 21 entries, including `react`, `svelte`,
+   `webcomponent`.
+2. `t2` – `compile(..., "react")` contains `function Counter` and `useState`.
+3. `t3` – `compile(..., "svelte")` contains `<script>` and `{#if count > 0}`.
+4. `t4` – `compile(..., "gibtsnicht")` errors with a message containing
+   `unbekanntes Ziel: gibtsnicht`.
+5. `t5` – compiling `export default function (` errors with a non-empty message.
+6. `t6` – `emit_ir()` returns valid JSON with `@type` =
+   `@builder.io/mitosis/component` and `name` = `Counter`.
+7. `t7` – `compile_project` on `App.lite.tsx` + `Header.lite.tsx` yields keys
+   `App.jsx` / `Header.jsx` whose bodies contain `function Counter` /
+   `function Header`.
+8. `t8` – `compile_project` with target `gibtsnicht` errors with a message containing
+   `unbekanntes Ziel`.
 
-Note: the React generator in `crates/core/src/codegen/react.rs` emits
-`function Counter(props) { … }\n\nexport default Counter;`, **not** the merged form
-`export default function`. The test therefore checks the semantics actually emitted
-(`export default` + `function`); nothing in `crates/` was changed.
+Known difference: the generator currently emits English target validation errors
+(`unknown target: …`) while cases `t4`/`t8` assert the German text required by the
+matrix (`unbekanntes Ziel …`). The C adapter reports those two cases as failing
+rather than weakening the assertion; `crates/` is intentionally unchanged.
