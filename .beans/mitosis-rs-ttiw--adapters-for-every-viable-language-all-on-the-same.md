@@ -1,14 +1,14 @@
 ---
 # mitosis-rs-ttiw
 title: Adapters for every viable language, all on the same eight-case matrix
-status: todo
+status: completed
 type: epic
 priority: high
 tags:
     - adapters
     - tests
 created_at: 2026-12-25T12:07:18Z
-updated_at: 2026-12-25T12:07:18Z
+updated_at: 2026-12-25T12:13:16Z
 ---
 
 docs/ADAPTERS.md lists the viable hosts: Rust, Go, TypeScript/JS, C#, Python, C stable. Today only python, javascript and c exist and pass t1..t8.
