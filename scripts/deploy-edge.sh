@@ -36,7 +36,7 @@ command -v cargo-wasix >/dev/null 2>&1 || fail 3 "cargo-wasix is not installed"
 
 # --- build ---------------------------------------------------------------------------
 say "building $EDGE_WASM"
-build_out="$(cargo wasix build --release -p mitosis-rs-edge 2>&1)"
+build_out="$(cargo wasix build -v --release -p mitosis-rs-edge 2>&1)"
 build_status=$?
 printf '%s\n' "$build_out" | tail -5
 
