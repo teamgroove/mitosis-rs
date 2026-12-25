@@ -13,14 +13,13 @@
 edition = "2024"
 rust-version = "1.95.0"
 name = "oxc_sourcemap"
-version = "11.0.0"
+version = "9.0.0"
 authors = ["Boshen <boshenc@gmail.com>"]
 build = "build.rs"
 include = [
     "build.rs",
     "/src",
     "/benches",
-    "/tests/fixtures/perf/*.map",
     "/LICENSE",
 ]
 autolib = false
@@ -35,6 +34,7 @@ keywords = [
     "sourcemap",
     "sourcemaps",
 ]
+categories = []
 license = "BSD-3-Clause"
 repository = "https://github.com/oxc-project/oxc-sourcemap"
 
@@ -54,36 +54,6 @@ napi = [
 name = "oxc_sourcemap"
 crate-type = ["rlib"]
 path = "src/lib.rs"
-
-[[bench]]
-name = "builder"
-path = "benches/builder.rs"
-harness = false
-
-[[bench]]
-name = "concat"
-path = "benches/concat.rs"
-harness = false
-
-[[bench]]
-name = "lookup_table"
-path = "benches/lookup_table.rs"
-harness = false
-
-[[bench]]
-name = "lookup_token"
-path = "benches/lookup_token.rs"
-harness = false
-
-[[bench]]
-name = "parse"
-path = "benches/parse.rs"
-harness = false
-
-[[bench]]
-name = "serialize"
-path = "benches/serialize.rs"
-harness = false
 
 [dependencies.base64-simd]
 version = "0.8"
@@ -150,7 +120,7 @@ priority = -1
 [lints.rust]
 absolute_paths_not_starting_with_crate = "warn"
 non_ascii_idents = "warn"
-unit_bindings = "warn"
+unit-bindings = "warn"
 
 [lints.rust.unexpected_cfgs]
 level = "warn"

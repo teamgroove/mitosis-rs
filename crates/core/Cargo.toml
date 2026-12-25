@@ -3,12 +3,16 @@ name = "mitosis-rs-core"
 version = "0.0.2"
 edition = "2024"
 
+# oxc 0.158 is the newest line that still builds with rustc 1.97, which is what the
+# WASIX toolchain (cargo-wasix 0.1.34) bundles. 0.159+ declares rust-version 1.98 and
+# makes `crates/edge` unbuildable — do not bump these without a newer cargo-wasix.
+# The caret range (^0.158.0 = <0.159) keeps `cargo update` inside the line on its own.
 [dependencies]
-oxc_allocator = "0.164.0"
-oxc_ast = "0.164.0"
-oxc_codegen = "0.164.0"
-oxc_parser = "0.164.0"
-oxc_span = "0.164.0"
-oxc_transformer = "0.164.0"
+oxc_allocator = "0.158.0"
+oxc_ast = "0.158.0"
+oxc_codegen = "0.158.0"
+oxc_parser = "0.158.0"
+oxc_span = "0.158.0"
+oxc_transformer = "0.158.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }

@@ -7,8 +7,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 TARGET="wasm32-wasip1"
-CLI_ARTIFACT="target/${TARGET}/release/mitosis-rs.wasm"
-BUILD_ARTIFACT="target/${TARGET}/release/mitosis-rs-build.wasm"
+# Honor a shared CARGO_TARGET_DIR (lane hygiene); a hardcoded ./target reports "artifact
+# not found" while cargo just built the file somewhere else.
+TDIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+CLI_ARTIFACT="$TDIR/${TARGET}/release/mitosis-rs.wasm"
+BUILD_ARTIFACT="$TDIR/${TARGET}/release/mitosis-rs-build.wasm"
 # Getrennte Budgets: der Compiler soll klein bleiben, das Build-Binary traegt
 # zusaetzlich den Transpiler (oxc) und ist deshalb deutlich groesser.
 SIZE_BUDGET_MB="${SIZE_BUDGET_MB:-3}"

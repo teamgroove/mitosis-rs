@@ -1,10 +1,6 @@
 use std::borrow::Cow;
 
-use crate::{
-    ScopeDecodeMode, SourceMap, Token,
-    scopes::{Offsets, decode_scope_info, encode_scope_info},
-    token::TokenChunk,
-};
+use crate::{SourceMap, Token, token::TokenChunk};
 
 /// The `ConcatSourceMapBuilder` is a helper to concat sourcemaps.
 ///
@@ -23,79 +19,16 @@ use crate::{
 ///   [`SourceMap<'a>`] — zero copy either way.
 /// * [`into_owned_sourcemap`](Self::into_owned_sourcemap) detaches to `'static`: entries moved in
 ///   via `add_sourcemap_owned` are kept as-is, only borrowed ones are copied.
-///
-/// Scope information (`scopes` and `ranges`) of the input maps is dropped unless enabled with
-/// [`with_scopes`](Self::with_scopes).
 #[derive(Debug, Default)]
 pub struct ConcatSourceMapBuilder<'a> {
     pub(crate) names: Vec<Cow<'a, str>>,
-    pub(crate) sources: Vec<Option<Cow<'a, str>>>,
+    pub(crate) sources: Vec<Cow<'a, str>>,
     pub(crate) source_contents: Vec<Option<Cow<'a, str>>>,
     pub(crate) tokens: Vec<Token>,
-    /// Token ranges and their initial VLQ state for encoding each concatenated map.
+    /// The `token_chunks` is used for encode tokens to vlq mappings at parallel.
     pub(crate) token_chunks: Vec<TokenChunk>,
-    pub(crate) token_chunk_prev_source: (u32, u32, u32),
+    pub(crate) token_chunk_prev_source_id: u32,
     pub(crate) token_chunk_prev_name_id: u32,
-    /// Whether the result includes the input maps' scope information.
-    pub(crate) scopes_enabled: bool,
-    /// Scope information of the input maps that have any, joined by `into_sourcemap` when
-    /// enabled. Kept encoded so that nothing is decoded when disabled.
-    pub(crate) scope_inputs: Vec<ScopeInput<'a>>,
-}
-
-/// One input map's encoded scope information, with the offsets it was added at.
-#[derive(Debug)]
-pub(crate) struct ScopeInput<'a> {
-    scopes: Option<Vec<Option<Cow<'a, str>>>>,
-    ranges: Option<Vec<Cow<'a, str>>>,
-    names_len: usize,
-    sources_len: usize,
-    offsets: Offsets,
-}
-
-impl<'a> ScopeInput<'a> {
-    pub(crate) fn new(
-        scopes: Option<Vec<Option<Cow<'a, str>>>>,
-        ranges: Option<Vec<Cow<'a, str>>>,
-        names_len: usize,
-        sources_len: usize,
-        offsets: Offsets,
-    ) -> Self {
-        Self { scopes, ranges, names_len, sources_len, offsets }
-    }
-
-    /// The input's `scopes` entries and `ranges` segments, shifted by its offsets so they refer to
-    /// the combined generated code, `sources` and `names`.
-    ///
-    /// Every input is decoded, shifted and re-encoded into a single `ranges` segment, the first one
-    /// included, so all inputs get the same validation and the result does not depend on their
-    /// order. Scope information that does not decode strictly, or cannot be encoded again, could
-    /// not be shifted reliably: an input whose ranges fail keeps only its original scopes, and an
-    /// input whose scopes fail yields `None`. Items that decoding does not keep, such as vendor
-    /// extensions, are dropped.
-    #[expect(clippy::type_complexity)]
-    fn shift(self) -> Option<(Vec<Option<Cow<'a, str>>>, Vec<Cow<'a, str>>)> {
-        let Self { scopes, ranges, names_len, sources_len, offsets } = self;
-        let shift = |ranges: Option<&[Cow<'_, str>]>| {
-            let info = decode_scope_info(
-                scopes.as_deref(),
-                ranges,
-                names_len,
-                sources_len,
-                ScopeDecodeMode::Strict,
-            )
-            .ok()??;
-            encode_scope_info(&info, None, offsets).ok()
-        };
-        // Ranges refer to the scopes, but not the other way around, so the scopes can be kept
-        // without the ranges.
-        let encoded = shift(ranges.as_deref())
-            .or_else(|| if ranges.is_some() { shift(None) } else { None })?;
-        Some((
-            encoded.scopes.into_iter().map(|scope| scope.map(Cow::Owned)).collect(),
-            encoded.ranges.map(Cow::Owned).into_iter().collect(),
-        ))
-    }
 }
 
 impl<'a> ConcatSourceMapBuilder<'a> {
@@ -117,42 +50,9 @@ impl<'a> ConcatSourceMapBuilder<'a> {
             source_contents: Vec::with_capacity(sources_len),
             tokens: Vec::with_capacity(tokens_len),
             token_chunks: Vec::with_capacity(token_chunks_len),
-            token_chunk_prev_source: (0, 0, 0),
+            token_chunk_prev_source_id: 0,
             token_chunk_prev_name_id: 0,
-            scopes_enabled: false,
-            scope_inputs: Vec::new(),
         }
-    }
-
-    /// Whether to include the input maps' scope information (`scopes` and `ranges`, from the
-    /// [ECMA-426 Scopes proposal](https://github.com/tc39/ecma426/blob/main/proposals/scopes.md))
-    /// in the result. Off by default.
-    ///
-    /// When enabled, each input map's scope information is decoded, shifted to the combined map
-    /// and re-encoded. A map with malformed ranges keeps only its original scopes, and a map with
-    /// malformed scopes contributes none. When disabled, the result has no `scopes` or `ranges`
-    /// and nothing is decoded.
-    ///
-    /// It applies to all input maps, including those added before the call. For that, the builder
-    /// keeps each input map's encoded scope information until
-    /// [`into_sourcemap`](Self::into_sourcemap), also when disabled. Borrowed strings are not
-    /// copied, but the scope strings of maps moved in with
-    /// [`add_sourcemap_owned`](Self::add_sourcemap_owned) stay in memory until then.
-    ///
-    /// # Example
-    /// ```
-    /// # use oxc_sourcemap::{ConcatSourceMapBuilder, SourceMap};
-    /// # let sourcemap1 = SourceMap::default();
-    /// # let sourcemap2 = SourceMap::default();
-    /// let combined_sourcemap =
-    ///     ConcatSourceMapBuilder::from_sourcemaps(&[(&sourcemap1, 0), (&sourcemap2, 100)])
-    ///         .with_scopes(true)
-    ///         .into_sourcemap();
-    /// ```
-    #[must_use]
-    pub fn with_scopes(mut self, enabled: bool) -> Self {
-        self.scopes_enabled = enabled;
-        self
     }
 
     /// Sum the `names` / `sources` / `tokens` lengths across `maps`, to pre-size the builder.
@@ -242,24 +142,12 @@ impl<'a> ConcatSourceMapBuilder<'a> {
 
         // Borrow strings directly from the input map — no allocations. The output `SourceMap`'s
         // lifetime is tied to `'a`, so the borrow checker enforces that input maps outlive it.
-        self.sources.extend(sourcemap.get_sources().map(|source| source.map(Cow::Borrowed)));
+        self.sources.extend(sourcemap.get_sources().map(Cow::Borrowed));
         self.source_contents
             .extend(sourcemap.get_source_contents().map(|content| content.map(Cow::Borrowed)));
         self.pad_source_contents();
         self.names.extend(sourcemap.get_names().map(Cow::Borrowed));
 
-        self.add_scope_info(
-            sourcemap.scopes.as_ref().map(|scopes| {
-                scopes.iter().map(|scope| scope.as_deref().map(Cow::Borrowed)).collect()
-            }),
-            sourcemap
-                .ranges
-                .as_ref()
-                .map(|ranges| ranges.iter().map(|segment| Cow::Borrowed(&**segment)).collect()),
-            sourcemap.names.len(),
-            sourcemap.sources.len(),
-            Offsets { line: line_offset, source: source_offset, name: name_offset },
-        );
         self.add_tokens(&sourcemap.tokens, line_offset, source_offset, name_offset);
     }
 
@@ -276,7 +164,6 @@ impl<'a> ConcatSourceMapBuilder<'a> {
         let name_offset = self.names.len() as u32;
 
         let parts = sourcemap.into_parts();
-        let (names_len, sources_len) = (parts.names.len(), parts.sources.len());
 
         // Move the owned entries in — no string bytes are copied.
         self.sources.extend(parts.sources);
@@ -284,34 +171,7 @@ impl<'a> ConcatSourceMapBuilder<'a> {
         self.pad_source_contents();
         self.names.extend(parts.names);
 
-        self.add_scope_info(
-            parts.scopes,
-            parts.ranges,
-            names_len,
-            sources_len,
-            Offsets { line: line_offset, source: source_offset, name: name_offset },
-        );
         self.add_tokens(&parts.tokens, line_offset, source_offset, name_offset);
-    }
-
-    /// Record one input map's `scopes` and `ranges` with the offsets it is added at.
-    fn add_scope_info(
-        &mut self,
-        scopes: Option<Vec<Option<Cow<'a, str>>>>,
-        ranges: Option<Vec<Cow<'a, str>>>,
-        names_len: usize,
-        sources_len: usize,
-        offsets: Offsets,
-    ) {
-        if scopes.is_some() || ranges.is_some() {
-            self.scope_inputs.push(ScopeInput::new(
-                scopes,
-                ranges,
-                names_len,
-                sources_len,
-                offsets,
-            ));
-        }
     }
 
     /// Append `tokens` to `self.tokens`, translated by `line_offset` / `source_offset` /
@@ -326,9 +186,8 @@ impl<'a> ConcatSourceMapBuilder<'a> {
         name_offset: u32,
     ) {
         let start = self.tokens.len();
-        // The chunk header records the VLQ baseline as it stood *before* this chunk.
-        let (chunk_prev_source_id, chunk_prev_src_line, chunk_prev_src_col) =
-            self.token_chunk_prev_source;
+        // The chunk header records the prev-id baseline as it stood *before* this chunk.
+        let chunk_prev_source_id = self.token_chunk_prev_source_id;
         let chunk_prev_name_id = self.token_chunk_prev_name_id;
 
         if start == 0 && line_offset == 0 && source_offset == 0 && name_offset == 0 {
@@ -353,25 +212,19 @@ impl<'a> ConcatSourceMapBuilder<'a> {
             );
         }
 
-        // Unmapped segments only encode the generated column, so the source id, original
-        // coordinates and name carry over from the last mapped token. A name is only written for
-        // a mapped token, so the name of an unmapped token is not part of the baseline. Scan the
-        // appended tokens back to the last mapped token, then, if it has no name, on to the last
-        // mapped token with one. Keep the previous chunk's baseline for an id that is absent.
-        // A fully unmapped chunk is visited once.
-        let mut appended = self.tokens[start..].iter().rev();
-        let mut prev_name_id = None;
-        let prev_source = appended.by_ref().find_map(|token| {
-            let source_id = token.get_source_id()?;
-            prev_name_id = token.get_name_id();
-            Some((source_id, token.get_src_line(), token.get_src_col()))
-        });
-        if let Some(prev_source) = prev_source {
-            self.token_chunk_prev_source = prev_source;
+        // The next chunk's VLQ baseline is the last source/name id committed. Scan back from the
+        // end of what we just appended — the final token almost always carries both, so this is
+        // typically O(1); if this map contributed neither, the previous baseline carries over.
+        let (mut prev_source_id, mut prev_name_id) = (None, None);
+        for token in self.tokens[start..].iter().rev() {
+            prev_source_id = prev_source_id.or_else(|| token.get_source_id());
+            prev_name_id = prev_name_id.or_else(|| token.get_name_id());
+            if prev_source_id.is_some() && prev_name_id.is_some() {
+                break;
+            }
         }
-        self.token_chunk_prev_name_id = prev_name_id
-            .or_else(|| appended.find_map(|token| token.get_source_id().and(token.get_name_id())))
-            .unwrap_or(chunk_prev_name_id);
+        self.token_chunk_prev_source_id = prev_source_id.unwrap_or(chunk_prev_source_id);
+        self.token_chunk_prev_name_id = prev_name_id.unwrap_or(chunk_prev_name_id);
 
         // Record the chunk once boundary dedup has settled the actual end index.
         let end = self.tokens.len() as u32;
@@ -382,8 +235,8 @@ impl<'a> ConcatSourceMapBuilder<'a> {
                 end,
                 prev.get_dst_line(),
                 prev.get_dst_col(),
-                chunk_prev_src_line,
-                chunk_prev_src_col,
+                prev.get_src_line(),
+                prev.get_src_col(),
                 chunk_prev_name_id,
                 chunk_prev_source_id,
             )
@@ -396,12 +249,7 @@ impl<'a> ConcatSourceMapBuilder<'a> {
     /// Finish, moving the accumulated names/sources/contents straight into a [`SourceMap<'a>`]
     /// (zero copy — the `Cow` vectors are moved, not rebuilt).
     pub fn into_sourcemap(self) -> SourceMap<'a> {
-        let (scopes, ranges) = if self.scopes_enabled {
-            join_scope_inputs(self.scope_inputs, self.sources.len())
-        } else {
-            (None, None)
-        };
-        let mut sourcemap = SourceMap::new(
+        SourceMap::new(
             None,
             self.names,
             None,
@@ -409,10 +257,7 @@ impl<'a> ConcatSourceMapBuilder<'a> {
             self.source_contents,
             self.tokens.into_boxed_slice(),
             Some(self.token_chunks),
-        );
-        sourcemap.scopes = scopes;
-        sourcemap.ranges = ranges;
-        sourcemap
+        )
     }
 
     /// Same as [`Self::into_sourcemap`], but detaches to a `'static` [`crate::OwnedSourceMap`].
@@ -424,27 +269,276 @@ impl<'a> ConcatSourceMapBuilder<'a> {
     }
 }
 
-/// Join the scope information of the input maps, with `null` entries for the sources of maps
-/// without any, so `scopes` stays index-aligned with the `sources_len` combined sources.
-#[expect(clippy::type_complexity)]
-pub(crate) fn join_scope_inputs(
-    inputs: Vec<ScopeInput<'_>>,
-    sources_len: usize,
-) -> (Option<Vec<Option<Cow<'_, str>>>>, Option<Vec<Cow<'_, str>>>) {
-    let mut scopes: Option<Vec<_>> = None;
-    let mut ranges = Vec::new();
-    for input in inputs {
-        let source_offset = input.offsets.source as usize;
-        let Some((input_scopes, input_ranges)) = input.shift() else { continue };
-        let scopes = scopes.get_or_insert_with(Vec::new);
-        scopes.resize(source_offset, None);
-        scopes.extend(input_scopes);
-        ranges.extend(input_ranges);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build_test_inputs() -> [SourceMap<'static>; 3] {
+        [
+            (vec!["foo", "foo2"], "foo.js", Token::new(1, 1, 1, 1, Some(0), Some(0))),
+            (vec!["bar"], "bar.js", Token::new(1, 1, 1, 1, Some(0), Some(0))),
+            (vec!["abc"], "abc.js", Token::new(1, 2, 2, 2, Some(0), Some(0))),
+        ]
+        .map(|(names, source, token)| SourceMap {
+            names: names.into_iter().map(Cow::Borrowed).collect(),
+            sources: vec![source.into()],
+            tokens: Box::new([token]),
+            ..SourceMap::default()
+        })
     }
-    if let Some(scopes) = &mut scopes {
-        scopes.resize(sources_len, None);
+
+    fn assert_test_result(concat_sm: SourceMap<'_>) {
+        let expected = SourceMap::new(
+            None,
+            vec![
+                Cow::Borrowed("foo"),
+                Cow::Borrowed("foo2"),
+                Cow::Borrowed("bar"),
+                Cow::Borrowed("abc"),
+            ],
+            None,
+            vec![Cow::Borrowed("foo.js"), Cow::Borrowed("bar.js"), Cow::Borrowed("abc.js")],
+            vec![],
+            vec![
+                Token::new(1, 1, 1, 1, Some(0), Some(0)),
+                Token::new(3, 1, 1, 1, Some(1), Some(2)),
+                Token::new(3, 2, 2, 2, Some(2), Some(3)),
+            ]
+            .into_boxed_slice(),
+            None,
+        );
+
+        assert_eq!(concat_sm.tokens, expected.tokens);
+        assert_eq!(concat_sm.sources, expected.sources);
+        assert_eq!(concat_sm.names, expected.names);
+        assert_eq!(
+            concat_sm.token_chunks,
+            Some(vec![
+                TokenChunk::new(0, 1, 0, 0, 0, 0, 0, 0,),
+                TokenChunk::new(1, 2, 1, 1, 1, 1, 0, 0,),
+                TokenChunk::new(2, 3, 3, 1, 1, 1, 2, 1,)
+            ])
+        );
+
+        assert_eq!(expected.to_json().mappings, concat_sm.to_json().mappings);
     }
-    // Leave out fields without content, such as `scopes` when only `ranges` were given.
-    let scopes = scopes.filter(|scopes| scopes.iter().any(Option::is_some));
-    (scopes, (!ranges.is_empty()).then_some(ranges))
+
+    #[test]
+    fn add_sourcemap_in_loop() {
+        let [sm1, sm2, sm3] = build_test_inputs();
+        let inputs = [(&sm1, 0u32), (&sm2, 2), (&sm3, 2)];
+        let mut builder = ConcatSourceMapBuilder::default();
+        for (sourcemap, line_offset) in inputs {
+            builder.add_sourcemap(sourcemap, line_offset);
+        }
+        assert_test_result(builder.into_sourcemap());
+    }
+
+    #[test]
+    fn from_sourcemaps() {
+        let [sm1, sm2, sm3] = build_test_inputs();
+        let builder = ConcatSourceMapBuilder::from_sourcemaps(&[(&sm1, 0), (&sm2, 2), (&sm3, 2)]);
+        assert_test_result(builder.into_sourcemap());
+    }
+
+    #[test]
+    fn add_sourcemap_owned() {
+        // Moving owned maps in must produce the same result as borrowing them.
+        let [sm1, sm2, sm3] = build_test_inputs();
+        let mut builder = ConcatSourceMapBuilder::default();
+        builder.add_sourcemap_owned(sm1, 0);
+        builder.add_sourcemap_owned(sm2, 2);
+        builder.add_sourcemap_owned(sm3, 2);
+        assert_test_result(builder.into_sourcemap());
+    }
+
+    #[test]
+    fn from_owned_sourcemaps() {
+        let [sm1, sm2, sm3] = build_test_inputs();
+        let builder =
+            ConcatSourceMapBuilder::from_owned_sourcemaps(vec![(sm1, 0), (sm2, 2), (sm3, 2)]);
+        assert_test_result(builder.into_sourcemap());
+    }
+
+    #[test]
+    fn owned_moves_strings_into_owned_sourcemap() {
+        // Two owned maps with owned content; the move-in path must preserve every string and
+        // renumber `other`'s ids/lines, ending up as a `'static` map with no data lost.
+        let a = SourceMap::new(
+            None,
+            vec![Cow::Owned("name_a".to_string())],
+            None,
+            vec![Cow::Owned("a.js".to_string())],
+            vec![Some(Cow::Owned("a content".to_string()))],
+            vec![Token::new(0, 0, 0, 0, Some(0), Some(0))].into_boxed_slice(),
+            None,
+        );
+        let b = SourceMap::new(
+            None,
+            vec![Cow::Owned("name_b".to_string())],
+            None,
+            vec![Cow::Owned("b.js".to_string())],
+            vec![Some(Cow::Owned("b content".to_string()))],
+            vec![Token::new(0, 0, 0, 0, Some(0), Some(0))].into_boxed_slice(),
+            None,
+        );
+
+        let owned = ConcatSourceMapBuilder::from_owned_sourcemaps(vec![(a, 0), (b, 5)])
+            .into_owned_sourcemap();
+
+        assert_eq!(owned.get_sources().collect::<Vec<_>>(), vec!["a.js", "b.js"]);
+        assert_eq!(owned.get_names().collect::<Vec<_>>(), vec!["name_a", "name_b"]);
+        assert_eq!(owned.get_source_content(0), Some("a content"));
+        assert_eq!(owned.get_source_content(1), Some("b content"));
+        // `b`'s token is shifted by the line offset and renumbered onto the combined ids.
+        assert_eq!(owned.get_token(1), Some(Token::new(5, 0, 0, 0, Some(1), Some(1))));
+    }
+
+    #[test]
+    fn owned_translates_after_tokenless_map() {
+        // A first map that contributes a source but no tokens leaves `self.tokens` empty while the
+        // source offset advances; the next map must still renumber its ids (not take the memcpy path).
+        let tokenless = SourceMap::new(
+            None,
+            vec![],
+            None,
+            vec![Cow::Owned("a.js".to_string())],
+            vec![Some(Cow::Owned("a content".to_string()))],
+            vec![].into_boxed_slice(),
+            None,
+        );
+        let with_token = SourceMap::new(
+            None,
+            vec![],
+            None,
+            vec![Cow::Owned("b.js".to_string())],
+            vec![Some(Cow::Owned("b content".to_string()))],
+            // Source id 0 within its own map; after concat it must point at "b.js" (combined index 1).
+            vec![Token::new(0, 0, 0, 0, Some(0), None)].into_boxed_slice(),
+            None,
+        );
+
+        let map =
+            ConcatSourceMapBuilder::from_owned_sourcemaps(vec![(tokenless, 0), (with_token, 0)])
+                .into_sourcemap();
+
+        assert_eq!(map.get_sources().collect::<Vec<_>>(), vec!["a.js", "b.js"]);
+        assert_eq!(map.get_token(0).unwrap().get_source_id(), Some(1));
+        assert_eq!(map.get_source_content(1), Some("b content"));
+    }
+
+    #[test]
+    fn owned_pads_missing_source_contents() {
+        // First map has a source but no `sourcesContent`; the second map's content must stay attached
+        // to its own source rather than shifting onto the first map's source id.
+        let no_content = SourceMap::new(
+            None,
+            vec![],
+            None,
+            vec![Cow::Owned("a.js".to_string())],
+            vec![],
+            vec![Token::new(0, 0, 0, 0, Some(0), None)].into_boxed_slice(),
+            None,
+        );
+        let with_content = SourceMap::new(
+            None,
+            vec![],
+            None,
+            vec![Cow::Owned("b.js".to_string())],
+            vec![Some(Cow::Owned("b content".to_string()))],
+            vec![Token::new(0, 0, 0, 0, Some(0), None)].into_boxed_slice(),
+            None,
+        );
+
+        let map =
+            ConcatSourceMapBuilder::from_owned_sourcemaps(vec![(no_content, 0), (with_content, 1)])
+                .into_sourcemap();
+
+        assert_eq!(map.get_sources().collect::<Vec<_>>(), vec!["a.js", "b.js"]);
+        assert_eq!(map.get_source_content(0), None);
+        assert_eq!(map.get_source_content(1), Some("b content"));
+    }
+
+    #[test]
+    fn keeps_distinct_boundary_tokens() {
+        // Boundary dedup only drops a token when it is *identical* to the
+        // previous map's last token (same dst/src position and source/name id
+        // after offsetting). Here the seam tokens differ, so nothing is
+        // dropped — the counterpart to `dedups_identical_boundary_token`.
+        let sm1 = SourceMap::new(
+            None,
+            vec![Cow::Borrowed("name1")],
+            None,
+            vec![Cow::Borrowed("file1.js")],
+            vec![],
+            vec![
+                Token::new(1, 1, 1, 1, Some(0), Some(0)),
+                Token::new(2, 5, 2, 5, Some(0), Some(0)),
+            ]
+            .into_boxed_slice(),
+            None,
+        );
+
+        // sm2 has different source_id/name_id after offset, so won't deduplicate
+        let sm2 = SourceMap::new(
+            None,
+            vec![Cow::Borrowed("name2")],
+            None,
+            vec![Cow::Borrowed("file2.js")],
+            vec![],
+            vec![
+                Token::new(2, 5, 2, 5, Some(0), Some(0)), // Different source/name after offset
+                Token::new(3, 10, 3, 10, Some(0), Some(0)),
+            ]
+            .into_boxed_slice(),
+            None,
+        );
+
+        let mut builder = ConcatSourceMapBuilder::default();
+        builder.add_sourcemap(&sm1, 0);
+        builder.add_sourcemap(&sm2, 0);
+
+        let concat_sm = builder.into_sourcemap();
+
+        // Should have 4 tokens (no deduplication because source_id/name_id differ)
+        assert_eq!(concat_sm.tokens.len(), 4);
+    }
+
+    #[test]
+    fn dedups_identical_boundary_token() {
+        // When the second map contributes no sources/names, its first token can
+        // translate to exactly the first map's last token. The boundary dedup
+        // must then drop the duplicate rather than emit it twice.
+        let map1 = SourceMap::new(
+            None,
+            vec![],
+            None,
+            vec![],
+            vec![],
+            vec![Token::new(0, 0, 0, 0, None, None), Token::new(2, 3, 0, 0, None, None)]
+                .into_boxed_slice(),
+            None,
+        );
+        let map2 = SourceMap::new(
+            None,
+            vec![],
+            None,
+            vec![],
+            vec![],
+            vec![Token::new(0, 3, 0, 0, None, None), Token::new(1, 9, 0, 0, None, None)]
+                .into_boxed_slice(),
+            None,
+        );
+
+        let mut builder = ConcatSourceMapBuilder::default();
+        builder.add_sourcemap(&map1, 0);
+        // `map2`'s first token shifted by `line_offset` 2 equals `map1`'s last token.
+        builder.add_sourcemap(&map2, 2);
+        let concat_sm = builder.into_sourcemap();
+
+        // 2 from map1 + 1 from map2 (its first token was deduplicated at the seam).
+        assert_eq!(concat_sm.tokens.len(), 3);
+        assert_eq!(concat_sm.tokens[1], Token::new(2, 3, 0, 0, None, None));
+        assert_eq!(concat_sm.tokens[2], Token::new(3, 9, 0, 0, None, None));
+    }
 }
