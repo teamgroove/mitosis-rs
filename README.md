@@ -10,8 +10,8 @@ compiler rewritten in Rust, as a binary and as a WebAssembly component.
 > lives at <https://github.com/BuilderIO/mitosis>.
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/docs/diagrams/construction.png" target="_blank" rel="noopener"><img src="docs/diagrams/construction.png" width="49%" alt="One core, three artifacts: BuilderIO/mitosis in JavaScript, the Rust core, and from it the CLI binary, the wasm component and the Edge service"></a>
-  <a href="https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/docs/diagrams/targets.png" target="_blank" rel="noopener"><img src="docs/diagrams/targets.png" width="49%" alt="One *.lite.tsx component compiled by mitosis-rs into 21 targets"></a>
+  <a href="https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/docs/content/diagrams/construction.png" target="_blank" rel="noopener"><img src="docs/content/diagrams/construction.png" width="49%" alt="One core, three artifacts: BuilderIO/mitosis in JavaScript, the Rust core, and from it the CLI binary, the wasm component and the Edge service"></a>
+  <a href="https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/docs/content/diagrams/targets.png" target="_blank" rel="noopener"><img src="docs/content/diagrams/targets.png" width="49%" alt="One *.lite.tsx component compiled by mitosis-rs into 21 targets"></a>
 </p>
 
 ## What Mitosis was, and what it is here
@@ -39,12 +39,12 @@ while you type — the same wasm component that drives the command line.
 **Two modes.**
 
 - *Standard* — the output we consider correct. Known bugs of the original are fixed; what was
-  changed is listed in [`docs/COMPAT.md`](docs/COMPAT.md).
+  changed is listed in [`docs/content/COMPAT.md`](docs/content/COMPAT.md).
 - *Compatibility* (`--compat`) — the output matches the original. That remains the yardstick:
-  90 of 90 cases (`docs/GATE.md`).
+  90 of 90 cases (`docs/content/GATE.md`).
 
 Not supported: `mitosis.config.js` (no JavaScript is executed in Rust — the configuration is
-JSON, see [`docs/BUILD.md`](docs/BUILD.md)) and `mitosis build` in wasm (esbuild is a native
+JSON, see [`docs/content/BUILD.md`](docs/content/BUILD.md)) and `mitosis build` in wasm (esbuild is a native
 binary; `mitosis-rs-build` exists for that).
 
 ## Usage
@@ -91,22 +91,22 @@ Adapters that drive it:
 | Java | Foreign Function & Memory API (JDK 21, preview) over the C library | [`adapters/java`](adapters/java) |
 
 Every adapter proves the same eight cases against the same fixture — see
-[`docs/ADAPTER-TESTS.md`](docs/ADAPTER-TESTS.md); `scripts/adapters-test.sh` runs them all.
+[`docs/content/ADAPTER-TESTS.md`](docs/content/ADAPTER-TESTS.md); `scripts/adapters-test.sh` runs them all.
 
 In Rust use the core crate directly (`mitosis-rs-core`) — no adapter needed.
 
 For languages without their own wasm host, the HTTP interface is intended (REST, OpenAPI,
-MCP) — specified in [`docs/API.md`](docs/API.md).
+MCP) — specified in [`docs/content/API.md`](docs/content/API.md).
 
 ## Documentation
 
 | File | Content |
 |---|---|
-| [`docs/BUILD.md`](docs/BUILD.md) | Project build with `mitosis.config.json` |
-| [`docs/COMPAT.md`](docs/COMPAT.md) | Standard vs. compatibility mode, the differences |
-| [`docs/GATE.md`](docs/GATE.md) | The 90 comparison cases against the original |
-| [`docs/ADAPTERS.md`](docs/ADAPTERS.md) | The component interface and the adapters |
-| [`docs/API.md`](docs/API.md) | REST, OpenAPI and MCP |
+| [`docs/content/BUILD.md`](docs/content/BUILD.md) | Project build with `mitosis.config.json` |
+| [`docs/content/COMPAT.md`](docs/content/COMPAT.md) | Standard vs. compatibility mode, the differences |
+| [`docs/content/GATE.md`](docs/content/GATE.md) | The 90 comparison cases against the original |
+| [`docs/content/ADAPTERS.md`](docs/content/ADAPTERS.md) | The component interface and the adapters |
+| [`docs/content/API.md`](docs/content/API.md) | REST, OpenAPI and MCP |
 
 ## License
 

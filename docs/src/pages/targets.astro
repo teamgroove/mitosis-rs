@@ -6,7 +6,7 @@ import HexWall from '../components/HexWall.astro';
 import { targets as targetLogos } from '../lib/logos';
 import { codeToHtml } from 'shiki';
 
-const TARGETS_DIR = path.resolve(process.cwd(), '../docs/targets');
+const TARGETS_DIR = path.resolve(process.cwd(), 'content/targets');
 
 // Shiki language ids per target; unknown ones fall back to `text` so a missing
 // grammar never breaks the page.

@@ -8,13 +8,13 @@ import svelte from '@astrojs/svelte';
 import vue from '@astrojs/vue';
 import solid from '@astrojs/solid-js';
 
-// The site is built for two homes:
-//   root        -> https://mitosis-docs.apps.aicore.run (SITE_URL unset)
-//   subpath     -> https://<owner>.github.io/<repo>/  (SITE_URL + SITE_BASE set by the
-//                  Pages workflow). Every internal link goes through withBase(), so the
-//                  same sources serve both without edits.
-const site = process.env.SITE_URL ?? 'https://mitosis-docs.apps.aicore.run';
-const base = process.env.SITE_BASE ?? '/';
+// The documentation is published as a GitHub Pages project site:
+//   https://<owner>.github.io/<repo>/   ->  base '/<repo>'
+// Every internal link goes through withBase(), so the same sources also serve from a
+// domain root - set SITE_URL and SITE_BASE to build for another home, e.g.
+//   SITE_URL=https://example.org SITE_BASE=/ npm run build
+const site = process.env.SITE_URL ?? 'https://teamgroove.github.io/mitosis-rs';
+const base = process.env.SITE_BASE ?? '/mitosis-rs';
 
 export default defineConfig({
   site,

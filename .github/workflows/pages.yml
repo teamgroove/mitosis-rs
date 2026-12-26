@@ -43,33 +43,33 @@ jobs:
       - name: Dependencies
         run: |
           npm ci --no-audit --no-fund --prefix adapters/js
-          npm ci --no-audit --no-fund --prefix site
+          npm ci --no-audit --no-fund --prefix docs
 
-      # The build runs site/scripts/sync-playground.mjs (cargo build --target wasm32-wasip2 +
-      # npx jco transpile) and site/scripts/generate-islands.mjs (cargo build the CLI, then
+      # The build runs docs/scripts/sync-playground.mjs (cargo build --target wasm32-wasip2 +
+      # npx jco transpile) and docs/scripts/generate-islands.mjs (cargo build the CLI, then
       # compile counter.lite.tsx into the four framework targets) through npm's prebuild hook.
       - name: Build the site
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io
           SITE_BASE: /${{ github.event.repository.name }}
-        run: npm run build --prefix site
+        run: npm run build --prefix docs
 
       # A playground that silently failed to build would ship as a static notice page; fail
       # the job instead, so a broken deploy is visible here and not on the live site.
       - name: Verify the playground and the islands were generated
         run: |
-          test -f site/dist/playground/compiler/mitosis_rs_component.js \
+          test -f docs/dist/playground/compiler/mitosis_rs_component.js \
             || { echo "::error::the playground compiler was not generated"; exit 1; }
-          test -f site/dist/examples/index.html
-          grep -q "Mitosis source" site/dist/examples/index.html \
+          test -f docs/dist/examples/index.html
+          grep -q "Mitosis source" docs/dist/examples/index.html \
             || { echo "::error::the examples page did not render the playground"; exit 1; }
-          count=$(ls -d site/dist/_astro/*.js 2>/dev/null | wc -l)
+          count=$(ls -d docs/dist/_astro/*.js 2>/dev/null | wc -l)
           test "$count" -ge 1 || { echo "::error::no client bundles were emitted"; exit 1; }
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site/dist
+          path: docs/dist
 
   deploy:
     needs: build

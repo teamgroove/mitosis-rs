@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the adapter test matrix (docs/ADAPTER-TESTS.md) for every language integration.
+# Runs the adapter test matrix (docs/content/ADAPTER-TESTS.md) for every language integration.
 #
 # Builds the WebAssembly component and the C base (libmitosis.a/.so) once, transpiles the
 # component with jco for Node, then runs each suite and checks that all nine case ids

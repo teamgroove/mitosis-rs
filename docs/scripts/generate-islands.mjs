@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Generates the four hydrated island implementations from one copied Mitosis source:
-//   site/src/islands/counter.lite.tsx
-//     -> site/src/generated/react/Counter.jsx
-//     -> site/src/generated/svelte/Counter.svelte
-//     -> site/src/generated/vue/Counter.vue
-//     -> site/src/generated/solid/Counter.jsx
+//   docs/src/islands/counter.lite.tsx
+//     -> docs/src/generated/react/Counter.jsx
+//     -> docs/src/generated/svelte/Counter.svelte
+//     -> docs/src/generated/vue/Counter.vue
+//     -> docs/src/generated/solid/Counter.jsx
 //
 // Builds the Rust CLI first (cargo build -q -p mitosis-rs-cli) and invokes
 // target/debug/mitosis-rs -t <target> <file> for every framework. If cargo or the
