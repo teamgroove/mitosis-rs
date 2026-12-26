@@ -7,9 +7,9 @@ fn bin() -> &'static str {
 }
 
 fn cli_bin() -> PathBuf {
-    // Das CLI-Binary liegt je nach Umgebung neben, über oder weit über dem
+    // Depending on the environment the CLI binary sits next to, above or far above the
     // Test-Binary (target/debug/deps, oder unter target/debug/build/.../out).
-    // Deshalb aufwärts suchen statt eine feste Ablage anzunehmen.
+    // so search upwards instead of assuming a fixed location.
     let name = format!("mitosis-rs{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().expect("current exe");
     for dir in exe.ancestors().skip(1) {

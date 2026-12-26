@@ -1,8 +1,7 @@
 # Python · FastAPI
 
-Ein HTTP-Dienst, der Mitosis-Komponenten kompiliert. Er spricht die
-WebAssembly-Komponente von `mitosis-rs` direkt an — über `wasmtime-py`, ohne Node und ohne
-JavaScript.
+An HTTP service that compiles Mitosis components. It talks to the WebAssembly component of
+`mitosis-rs` directly — through `wasmtime-py`, without Node and without JavaScript.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -10,17 +9,17 @@ pip install -r requirements.txt
 uvicorn app:app --reload
 ```
 
-Dann <http://127.0.0.1:8000> öffnen — die Seite hat ein Textfeld, eine Zielauswahl und gibt
-den erzeugten Code aus.
+Then open <http://127.0.0.1:8000> — the page has a text field and a target selector and
+prints the generated code.
 
-## Endpunkte
+## Endpoints
 
-| Methode | Pfad | Zweck |
+| Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/health` | Status und Anzahl der Ziele |
-| `GET` | `/targets` | alle 21 Ziele |
-| `POST` | `/compile` | `{source, target, path}` → `{target, code}` |
-| `POST` | `/ir` | `{source}` → die Mitosis-IR als JSON |
+| `GET` | `/health` | status and number of targets |
+| `GET` | `/targets` | all 21 targets |
+| `POST` | `/compile` | `{source, target, path}` -> `{target, code}` |
+| `POST` | `/ir` | `{source}` -> the Mitosis IR as JSON |
 
 ```bash
 curl -s localhost:8000/compile \
@@ -29,10 +28,11 @@ curl -s localhost:8000/compile \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])'
 ```
 
-Unbekannte Ziele und Syntaxfehler kommen als `422` mit der Originalmeldung der Komponente
-zurück — die Komponente prüft beides selbst, der Dienst reicht es nur durch.
+Unknown targets and syntax errors come back as `422` with the component's own message —
+the component checks both itself; the service only passes it through.
 
-## Warum `wasmtime-py` und nicht die CLI
+## Why `wasmtime-py` and not the CLI
 
-Das Beispiel zeigt den Weg über die **Komponente**: derselbe Kern, der als Binary und im
-Browser läuft, hier aus Python. Wer nur kompilieren will, nimmt das CLI (`mitosis-rs`).
+This example shows the route through the **component**: the same core that runs as a binary
+and in the browser, here driven from Python. Someone who only wants to compile uses the CLI
+(`mitosis-rs`).

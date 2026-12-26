@@ -6,7 +6,7 @@ on:
       - "v*"
     branches:
       - main
-  # Manueller Probelauf: baut alles, veröffentlicht aber nichts.
+  # Manual dry run: builds everything, publishes nothing.
   # `deploy_edge: true` rollt die API-App aus, ohne einen Tag zu schneiden.
   workflow_dispatch:
     inputs:
@@ -339,7 +339,7 @@ jobs:
   publish-registry:
     name: publish to the Wasmer registry
     needs: [test, extras]
-    # Nur bei einem Merge/Push auf main. Ein Tag-Push veröffentlicht das GitHub-Release,
+    # Only on a merge/push to main. A tag push publishes the GitHub release,
     # nicht noch einmal dieselbe Version in die Registry.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
@@ -379,8 +379,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${WASMER_TOKEN:-}" ]; then
-            echo "::warning::WASMER_TOKEN ist nicht gesetzt — Registry-Publish übersprungen."
-            echo "Lege das Repository-Secret WASMER_TOKEN an, dann läuft dieser Schritt."
+            echo "::warning::WASMER_TOKEN is not set — skipping the registry publish."
+            echo "Create the repository secret WASMER_TOKEN and this step will run."
             exit 0
           fi
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' wasmer.toml | head -1)"
@@ -391,7 +391,7 @@ jobs:
           set -e
           printf '%s\n' "$out"
           if [ "$status" -eq 0 ]; then
-            echo "veröffentlicht: teamgroove/mitosis-rs $version"
+            echo "published: teamgroove/mitosis-rs $version"
           elif printf '%s' "$out" | grep -qiE 'already exists|already published|conflict'; then
             echo "::notice::Version $version ist bereits in der Registry — nichts zu tun."
           else
@@ -402,11 +402,11 @@ jobs:
   deploy-edge:
     name: deploy the API app to Wasmer Edge
     needs: [test, extras]
-    # Ein Tag-Release rollt aus — aber nur, wenn die Repository-Variable
-    # WASMER_EDGE_DEPLOY=true gesetzt ist. Grund: der WASIX-Build scheitert derzeit an der
-    # Toolchain (cargo-wasix bringt rustc 1.97.1, oxc verlangt 1.98), und ein dauerhaft roter
-    # Job würde jedes Release rot färben, ohne dass daran etwas zu reparieren wäre.
-    # Details und Abbau: scripts/deploy-edge.sh, Abschnitt "the WASIX toolchain cannot build".
+    # A tag release rolls out — but only when the repository variable
+    # WASMER_EDGE_DEPLOY=true is set. Reason: the WASIX build currently fails on the
+    # toolchain (cargo-wasix ships rustc 1.97.1, oxc needs 1.98), and a permanently red job
+    # would turn every release red without anything to fix in it.
+    # Details and how to remove this: scripts/deploy-edge.sh, section "the WASIX toolchain cannot build".
     if: (startsWith(github.ref, 'refs/tags/v') && vars.WASMER_EDGE_DEPLOY == 'true') || inputs.deploy_edge == true
     # 24.04, not 22.04: the WASIX toolchain builds build scripts with the host gcc/ld, and on
     # 22.04 that fails with "collect2: fatal error: cannot find 'ld'" while the same build works
@@ -468,7 +468,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq clang lld
           if [ -z "${WASMER_TOKEN:-}" ]; then
-            echo "::error::WASMER_TOKEN ist nicht gesetzt — Edge-Deploy nicht möglich."
+            echo "::error::WASMER_TOKEN is not set — the edge deploy cannot run."
             exit 1
           fi
           scripts/deploy-edge.sh
@@ -476,7 +476,7 @@ jobs:
   release:
     name: publish GitHub release
     needs: [test, build, extras]
-    # Nur bei einem Tag-Push veröffentlichen; ein workflow_dispatch ist ein Probelauf.
+    # Publish only on a tag push; a workflow_dispatch is a dry run.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     permissions:

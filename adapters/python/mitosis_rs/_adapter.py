@@ -113,7 +113,7 @@ def _call(name: str, *args):
 
 
 def targets() -> list[str]:
-    """Liefert die Liste der unterstützten Zielsprachen."""
+    """Return the list of supported target languages."""
     with _LOCK:
         store, funcs = _ensure_loaded()
         func = funcs["targets"]
@@ -129,7 +129,7 @@ def compile(source: str, target: str, path: str = "component.lite.tsx") -> str:
     Args:
         source: Quelltext der ``*.lite.tsx``-Komponente.
         target: Zielsprache, z. B. ``"react"`` oder ``"svelte"``.
-        path: Dateiname/Pfad der Quelle (für Importe/Fehlermeldungen).
+        path: file name/path of the source (for imports and error messages).
     """
     return _call("compile", source, path, target)
 
@@ -147,5 +147,5 @@ def compile_project(
 
 
 def emit_ir(source: str) -> str:
-    """Gibt die Mitosis-IR der Komponente als JSON-String zurück."""
+    """Return the component's Mitosis IR as a JSON string."""
     return _call("emit-ir", source)

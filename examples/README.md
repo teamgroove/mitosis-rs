@@ -1,10 +1,10 @@
 # Examples
 
-Kleine, lauffähige Beispiele, nach Programmiersprache geordnet. Jedes benutzt denselben
-Kern: die WebAssembly-Komponente `mitosis_rs_component.wasm`.
+Small, runnable examples, ordered by programming language. Each one uses the same core:
+the WebAssembly component `mitosis_rs_component.wasm`.
 
-| Sprache | Beispiel | zeigt |
+| Language | Example | Shows |
 |---|---|---|
-| Python | [`python/fastapi`](python/fastapi) | HTTP-Dienst, der Komponenten kompiliert (FastAPI + `wasmtime-py`) |
+| Python | [`python/fastapi`](python/fastapi) | an HTTP service that compiles components (FastAPI + `wasmtime-py`) |
 
-Jedes Beispiel bringt eine eigene README mit: starten, aufrufen, was es beweist.
+Every example ships its own README: how to start it, how to call it, what it proves.

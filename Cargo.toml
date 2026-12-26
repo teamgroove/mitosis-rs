@@ -4,6 +4,6 @@ members = ["crates/core", "crates/cli", "crates/build", "crates/component", "cra
 
 # WASIX: oxc_sourcemap deklariert crate-type cdylib; cdylib-Linking verlangt beim
 # WASIX-Target shared memory/sctr1.o und scheitert. Vendor-Version 9.0.0 nur mit rlib
-# (9.0.0 ist die Version, die oxc 0.158 zieht; 11.0.0 war es für oxc 0.164).
+# (9.0.0 is the version oxc 0.158 pulls in; it was 11.0.0 for oxc 0.164).
 [patch.crates-io]
 oxc_sourcemap = { path = "vendor/oxc_sourcemap" }

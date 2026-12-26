@@ -1,8 +1,8 @@
 # Python · CLI
 
-Ein Kommandozeilen-Werkzeug, das alle `*.lite.tsx` unterhalb eines Verzeichnisses
-rekursiv in ein Ziel-Verzeichnis kompiliert. Es spricht die WebAssembly-Komponente von
-`mitosis-rs` direkt über den Python-Adapter an — ohne Node und ohne JavaScript.
+A command-line tool that compiles every `*.lite.tsx` below a directory, recursively, into
+an output directory. It talks to the WebAssembly component of `mitosis-rs` directly through
+the Python adapter — no Node, no JavaScript.
 
 ```bash
 uv venv .venv
@@ -11,17 +11,17 @@ uv pip install -r requirements.txt
 python compile_dir.py ../../../testdata/components -t svelte -o out
 ```
 
-Aufruf-Konvention: `compile_dir.py <input> -t <target> [-o <outdir>]`.
-`-t/--target` (oder `--to`) ist Pflicht. Mit `-o/--out-dir` werden die Dateien
-in das Ausgabeverzeichnis geschrieben; ohne `-o` wird der erzeugte Code auf
-`stdout` ausgegeben. `-h/--help` zeigt die Usage-Zeile.
+Calling convention: `compile_dir.py <input> -t <target> [-o <outdir>]`.
+`-t/--target` (or `--to`) is required. With `-o/--out-dir` the files are written into the
+output directory; without `-o` the generated code goes to `stdout`. `-h/--help` prints the
+usage line.
 
-Die Dateiendungen im Ausgabeverzeichnis folgen dem Ziel: `.jsx` für `react` und
-`solid`, `.svelte` für `svelte`, `.vue` für `vue`, `.html` für `html`, sonst `.js`.
+The file extensions in the output directory follow the target: `.jsx` for `react` and
+`solid`, `.svelte` for `svelte`, `.vue` for `vue`, `.html` for `html`, otherwise `.js`.
 
-## Ausgabe
+## Output
 
-Echte Ausgabe für `../../../testdata/components` (auf diesem Stand des Repos):
+Real output for `../../../testdata/components` (at this state of the repository):
 
 ```text
 button        svelte       148 bytes  -> out/button.svelte
@@ -32,15 +32,15 @@ slots         svelte        35 bytes  -> out/slots.svelte
 5 compiled, 0 failed, 5 total, 759 bytes
 ```
 
-Jede Zeile nennt Komponentennamen, Ziel, Größe in Bytes und den geschriebenen Pfad.
-Die letzte Zeile fasst Anzahl erfolgreicher, fehlgeschlagener und aller gefundenen
-Komponenten sowie die Gesamtgröße zusammen.
+Every line names the component, the target, the size in bytes and the path written.
+The last line sums up the number of successful, failed and total components found, plus
+the total size.
 
-## Fehler
+## Errors
 
-Schlägt eine Komponente fehl (Syntaxfehler oder unbekanntes Ziel), wird die Ursache mit
-dem Dateinamen auf `stderr` gemeldet; die übrigen Komponenten laufen weiter, und der
-Prozess endet mit Exit-Code `1`.
+When a component fails (syntax error or unknown target), the cause is reported with the
+file name on `stderr`; the remaining components keep running and the process exits with
+code `1`.
 
 ```text
 error: broken.lite.tsx: <eingabe>: parse: parse error: Expected `:` but found `<`

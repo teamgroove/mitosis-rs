@@ -16,9 +16,9 @@ step() {
 }
 
 step "0/3 build the binaries the tests invoke"
-# crates/build/tests/build.rs startet target/debug/mitosis-rs. Ohne diesen Schritt
-# fällt der Test in einem frischen Checkout durch, weil cargo test --workspace
-# das CLI-Binary einer anderen Crate nicht baut.
+# crates/build/tests/build.rs runs target/debug/mitosis-rs. Without this step the test
+# fails in a fresh checkout, because cargo test --workspace does not build the CLI
+# binary of another crate.
 if ! cargo build --workspace --locked --bins; then fail=1; fi
 
 step "1/3 cargo test"
