@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { withBase } from '../lib/url';
 ---
 <Base title="Not found">
   <section class="container">
@@ -14,8 +15,8 @@ import Base from '../layouts/Base.astro';
       </hgroup>
     </header>
     <p>
-      <a href="/docs" role="button">Documentation</a>
-      <a href="/targets" role="button" class="secondary outline">Targets</a>
+      <a href={withBase('/docs')} role="button">Documentation</a>
+      <a href={withBase('/targets')} role="button" class="secondary outline">Targets</a>
     </p>
   </section>
 </Base>

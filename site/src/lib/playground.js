@@ -5,7 +5,11 @@
 
 const CODE_TARGETS = ['react', 'svelte', 'vue', 'solid', 'preact', 'alpine', 'html', 'webcomponent', 'lit', 'stencil', 'angular'];
 const ALL_TARGETS = [...CODE_TARGETS, 'html'];
-const COMPILER_URL = '/playground/compiler/mitosis_rs_component.js';
+// The compiler lives under the deployment prefix: read it from the element the page
+// rendered (withBase), so a GitHub Pages build under /<repo>/ still finds it.
+const COMPILER_URL =
+  document.getElementById('pg-app')?.dataset.compilerUrl ||
+  '/playground/compiler/mitosis_rs_component.js';
 
 const postprocess = (_target, code) => code;
 

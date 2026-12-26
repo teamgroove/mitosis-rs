@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import { getCollection } from 'astro:content';
 import HexWall from '../components/HexWall.astro';
 import { languages, targets as targetLogos } from '../lib/logos';
+import { withBase } from '../lib/url';
 
 const docs = await getCollection('docs');
 const entryPoints = [
@@ -11,28 +12,28 @@ const entryPoints = [
     body: 'Mitosis on the command line, one target per run. Reads a file or stdin, writes the generated code to stdout.',
     label: 'command',
     meta: 'mitosis-rs -t react counter.lite.tsx',
-    href: '/docs/build',
+    href: withBase('/docs/build'),
   },
   {
     title: 'Wasm component',
     body: 'The same core as a wasi-p2 component with a four-function interface: compile, compile-project, emit-ir, targets.',
     label: 'interface',
     meta: 'wit/compiler.wit',
-    href: '/docs/adapters',
+    href: withBase('/docs/adapters'),
   },
   {
     title: 'HTTP API',
     body: 'A REST surface on Wasmer Edge for hosts that cannot load wasm — plus an MCP endpoint for chat models.',
     label: 'endpoint',
     meta: 'POST /v1/compile',
-    href: '/docs/api',
+    href: withBase('/docs/api'),
   },
   {
     title: 'Nine adapters',
     body: 'Python, JavaScript, C, PHP, Ruby, Lua, Go, C#, Java. Each one proves the same eight-case matrix against the same fixture.',
     label: 'coverage',
     meta: '8/8 cases per language',
-    href: '/docs/adapter-tests',
+    href: withBase('/docs/adapter-tests'),
   },
 ];
 const facts = [
@@ -56,8 +57,8 @@ const facts = [
           </p>
         </hgroup>
         <p>
-          <a href="/docs" role="button">Read the docs</a>
-          <a href="/targets" role="button" class="secondary outline">Browse the 21 targets</a>
+          <a href={withBase('/docs')} role="button">Read the docs</a>
+          <a href={withBase('/targets')} role="button" class="secondary outline">Browse the 21 targets</a>
         </p>
       </div>
       <figure class="hero-code">
@@ -77,7 +78,7 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
   <section class="container">
     <hgroup>
       <h2>One core, four ways in</h2>
-      <p>CLI, Wasm component, HTTP API and nine language adapters · <a href="/docs">Documentation →</a></p>
+      <p>CLI, Wasm component, HTTP API and nine language adapters · <a href={withBase('/docs')}>Documentation →</a></p>
     </hgroup>
     <div class="grid entry-grid">
       {entryPoints.map((card) => (
@@ -93,7 +94,7 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
   <section class="container">
     <hgroup>
       <h2>Nine languages, one interface</h2>
-      <p><a href="/docs/adapter-tests">The matrix →</a></p>
+      <p><a href={withBase('/docs/adapter-tests')}>The matrix →</a></p>
     </hgroup>
     <div class="grid">
       <HexWall items={languages} cols={5} label="python · javascript · c · c# · java · go · php · ruby · lua" />
@@ -110,7 +111,7 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
   <section class="container">
     <hgroup>
       <h2>21 targets, one component</h2>
-      <p><a href="/targets">Compare outputs →</a></p>
+      <p><a href={withBase('/targets')}>Compare outputs →</a></p>
     </hgroup>
     <HexWall items={targetLogos} cols={7} maxWidth="34rem" label="react · preact · svelte · vue · angular · solid · qwik · stencil · lit · alpine · marko · react native · rsc · html · custom element · web component · liquid · taro · mitosis · template · swiftui" />
   </section>
@@ -118,7 +119,7 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
   <section class="container">
     <hgroup>
       <h2>Measured, not promised</h2>
-      <p><a href="/docs/gate">How the gate works →</a></p>
+      <p><a href={withBase('/docs/gate')}>How the gate works →</a></p>
     </hgroup>
     <div class="grid" style="--femto-grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));">
       {facts.map(([value, label]) => (
@@ -133,12 +134,12 @@ cat counter.lite.tsx | mitosis-rs -t react</code></pre>
   <section class="container">
     <hgroup>
       <h2>Documentation</h2>
-      <p>{docs.length} pages · <a href="/docs">Browse all docs →</a></p>
+      <p>{docs.length} pages · <a href={withBase('/docs')}>Browse all docs →</a></p>
     </hgroup>
     <div class="grid" style="--femto-grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));">
       {docs.map((entry) => (
         <article>
-          <h3><a href={`/docs/${entry.id}`}>{entry.data.title ?? entry.id}</a></h3>
+          <h3><a href={withBase(`/docs/${entry.id}`)}>{entry.data.title ?? entry.id}</a></h3>
           <p>{entry.data.description ?? ''}</p>
           <p><small>{entry.data.group}</small></p>
         </article>

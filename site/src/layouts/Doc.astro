@@ -3,6 +3,7 @@ import Base from './Base.astro';
 import Sidebar from '../components/Sidebar.astro';
 import Toc from '../components/Toc.astro';
 import { navItems, groupNav, docUrl, titleOf } from '../lib/nav';
+import { withBase } from '../lib/url';
 
 interface Props {
   slug: string;
@@ -29,7 +30,7 @@ const pageTitle = title ?? titleOf(slug);
       <div class="article__inner">
         <nav aria-label="breadcrumb">
           <ul>
-            <li><a href="/docs">Docs</a></li>
+            <li><a href={withBase('/docs')}>Docs</a></li>
             <li>{pageTitle}</li>
           </ul>
         </nav>

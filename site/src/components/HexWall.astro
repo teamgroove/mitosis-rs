@@ -1,5 +1,6 @@
 ---
 import type { Logo } from '../lib/logos';
+import { withBase } from '../lib/url';
 
 interface Props {
   items: Logo[];
@@ -60,7 +61,7 @@ const placed = items.map((item, i) => {
   >
     {placed.map((item) => (
       <g class="hex" style={`--c:${item.color}`}>
-        <a href={item.href ?? '#'} aria-label={item.title}>
+        <a href={item.href ? withBase(item.href) : '#'} aria-label={item.title}>
           <title>{item.title}</title>
           <path class="hex__body" d={`M${hexPoints} Z`} transform={`translate(${item.cx.toFixed(2)},${item.cy.toFixed(2)})`} />
           {item.paths ? (

@@ -1,0 +1,82 @@
+name: pages
+
+# Publishes the documentation site to GitHub Pages.
+#
+# Deliberately manual: the site is still being worked on (content and design), so nothing is
+# published by a push. Run it from the Actions tab when the site is ready, and switch the
+# trigger to `push: branches: [main]` afterwards if it should follow every merge.
+#
+# The docs build generates its own artifacts - the jco-transpiled wasm compiler for the
+# playground and the four framework islands from one .lite.tsx source - so none of them live
+# in the repository. That is why this job installs a Rust toolchain with the wasm32-wasip2
+# target as well as two node package trees.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rust toolchain with the wasip2 target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-wasip2
+          rustup default stable
+
+      # Caches target/, so the wasm build and the CLI build are incremental on later runs.
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dependencies
+        run: |
+          npm ci --no-audit --no-fund --prefix adapters/js
+          npm ci --no-audit --no-fund --prefix site
+
+      # The build runs site/scripts/sync-playground.mjs (cargo build --target wasm32-wasip2 +
+      # npx jco transpile) and site/scripts/generate-islands.mjs (cargo build the CLI, then
+      # compile counter.lite.tsx into the four framework targets) through npm's prebuild hook.
+      - name: Build the site
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io
+          SITE_BASE: /${{ github.event.repository.name }}
+        run: npm run build --prefix site
+
+      # A playground that silently failed to build would ship as a static notice page; fail
+      # the job instead, so a broken deploy is visible here and not on the live site.
+      - name: Verify the playground and the islands were generated
+        run: |
+          test -f site/dist/playground/compiler/mitosis_rs_component.js \
+            || { echo "::error::the playground compiler was not generated"; exit 1; }
+          test -f site/dist/examples/index.html
+          grep -q "Mitosis source" site/dist/examples/index.html \
+            || { echo "::error::the examples page did not render the playground"; exit 1; }
+          count=$(ls -d site/dist/_astro/*.js 2>/dev/null | wc -l)
+          test "$count" -ge 1 || { echo "::error::no client bundles were emitted"; exit 1; }
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

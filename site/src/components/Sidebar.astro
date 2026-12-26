@@ -1,6 +1,7 @@
 ---
 import type { NavItem } from '../lib/nav';
 import { docUrl } from '../lib/nav';
+import { withBase } from '../lib/url';
 
 interface Props {
   groups: { name: string; items: NavItem[] }[];
@@ -28,7 +29,7 @@ const { groups, current } = Astro.props;
     <details open>
       <summary>Live</summary>
       <ul>
-        <li><a href="/targets">All 21 targets</a></li>
+        <li><a href={withBase('/targets')}>All 21 targets</a></li>
         <li><a href="https://api.mitosis.apps.aicore.run/health" rel="noopener">API status</a></li>
       </ul>
     </details>

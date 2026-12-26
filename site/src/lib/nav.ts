@@ -1,4 +1,5 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
+import { withBase } from './url';
 
 export type DocEntry = CollectionEntry<'docs'>;
 
@@ -50,5 +51,5 @@ export function groupNav(items: NavItem[]) {
 }
 
 export function docUrl(slug: string) {
-  return `/docs/${slug}`;
+  return withBase(`/docs/${slug}`);
 }

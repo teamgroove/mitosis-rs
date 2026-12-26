@@ -8,9 +8,17 @@ import svelte from '@astrojs/svelte';
 import vue from '@astrojs/vue';
 import solid from '@astrojs/solid-js';
 
+// The site is built for two homes:
+//   root        -> https://mitosis-docs.apps.aicore.run (SITE_URL unset)
+//   subpath     -> https://<owner>.github.io/<repo>/  (SITE_URL + SITE_BASE set by the
+//                  Pages workflow). Every internal link goes through withBase(), so the
+//                  same sources serve both without edits.
+const site = process.env.SITE_URL ?? 'https://mitosis-docs.apps.aicore.run';
+const base = process.env.SITE_BASE ?? '/';
+
 export default defineConfig({
-  // Provisional: change this one line when the docs get their domain.
-  site: 'https://mitosis-docs.apps.aicore.run',
+  site,
+  base,
   trailingSlash: 'ignore',
   integrations: [
     sitemap(),

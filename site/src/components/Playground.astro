@@ -1,10 +1,17 @@
 ---
 import counterSource from '../islands/counter.lite.tsx?raw';
+import { withBase } from '../lib/url';
 
 const targets = ['react', 'svelte', 'vue', 'solid', 'preact', 'alpine', 'html', 'webcomponent', 'lit', 'stencil', 'angular'];
 ---
 
-<div class="playground" id="pg-app" data-compiler="loading" data-compiles="0">
+<div
+  class="playground"
+  id="pg-app"
+  data-compiler="loading"
+  data-compiles="0"
+  data-compiler-url={withBase('/playground/compiler/mitosis_rs_component.js')}
+>
   <div class="playground__grid">
     <div class="editor">
       <div class="pane__head">
