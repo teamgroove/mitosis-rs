@@ -24,18 +24,34 @@ import re
 import subprocess
 import sys
 
-# German function words that are not English words. Case-insensitive, whole-word only.
-GERMAN_WORDS = """
-und oder nicht auch noch schon nur aber wenn dann als dass ist sind war wird werden
-wurde wurden hat haben hatte hatte kann koennen können muss muessen müssen soll
-sollen darf duerfen dürfen fuer für mit von zum zur auf aus bei nach vor ueber über
-unter zwischen durch gegen ohne um alle alles viele einige keine kein eine einen
-einem einer des dem den der die das dies diese dieser dieses jetzt hier dort bitte
-danke bereits wieder weiter hinzu hinzufuegen hinzufügen entfernt entfernen behebt
-behoben korrigiert korrigieren verbessert verbessern umgestellt umstellen
-aktualisiert aktualisieren verwendet verwenden anlegen angelegt loeschen löschen
-gelöscht statt mehr kein neue neuer neues neuen gross große große großen
+# Words that exist only in German. Case-insensitive, whole-word only.
+GERMAN_ONLY = """
+und oder nicht auch noch schon nur aber wenn dann dass sind wird werden wurde wurden
+haben hatte kann koennen können muss muessen müssen soll sollen darf duerfen dürfen
+fuer zum zur ueber über zwischen durch gegen ohne alle alles viele einige keine kein
+eine einen einem einer des dem denen diese dieser dieses jetzt hier dort bitte danke
+bereits wieder weiter hinzu hinzufuegen hinzufügen entfernt entfernen behebt behoben
+korrigiert korrigieren verbessert verbessern umgestellt umstellen aktualisiert
+aktualisieren verwendet verwenden anlegen angelegt loeschen löschen gelöscht statt neue
+neuer neues neuen grosse große großen vollstaendige vollständige herausforderung
+herausforderungen faelle fälle einrueckung einrückung laeuft läuft laufen bauen baut
+automatisch veroeffentlichen veröffentlichen damit dabei sowie sonst danach vorher
+sobald obwohl ueberall überall zuerst zuletzt ausserdem außerdem naemlich nämlich
+ist herkunft stand herkunftstext erzaehlt erzählt
 """.split()
+
+# Words that are German but also English ("dies", "war", "hat", "will", "die", "der", "das",
+# "den", "um", "in", "so"). They count half: alone they never trigger the check, in company
+# they do. "run the edge deploy ... the process dies here" is English and must stay quiet;
+# "das Gate laeuft wieder" is German and must not.
+AMBIGUOUS = """
+dies war hat will die der das den dem um so also man sie ihr wir ich du er es bin mit
+""".split()
+
+# German letters are a strong signal on their own; otherwise a German-only word plus an
+# ambiguous one, or two German-only words, decide it.
+UMlaut_SCORE = 2.0
+MIN_SCORE = 1.5
 
 WORD_RE = re.compile(r"[A-Za-zÀ-ÿ]+")
 SPECIAL = set("äöüßÄÖÜ")
@@ -62,7 +78,8 @@ def looks_german(text):
     if any(ch in SPECIAL for ch in text):
         return True
     words = {w.lower() for w in WORD_RE.findall(text)}
-    return any(w in words for w in GERMAN_WORDS)
+    score = len(words & set(GERMAN_ONLY)) + 0.5 * len(words & set(AMBIGUOUS))
+    return score >= MIN_SCORE
 
 
 def main():
