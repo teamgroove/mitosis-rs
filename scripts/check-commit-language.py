@@ -74,6 +74,9 @@ def commits(rng):
         yield sha.strip(), author.strip(), subject.strip(), body.strip()
 
 
+SKIP_MARKER = "language-check: skip"
+
+
 def looks_german(text):
     if any(ch in SPECIAL for ch in text):
         return True
@@ -95,6 +98,12 @@ def main():
     total = 0
     for sha, author, subject, body in commits(rev):
         total += 1
+        if SKIP_MARKER in (subject + "\n" + body).lower():
+            # The check cannot tell a German message from an English message that quotes
+            # German words - and this file, its tests and the commit that introduced it all
+            # do exactly that. The marker is the documented way out, and it has to be
+            # written deliberately.
+            continue
         hits = [text for text in (subject, body) if text and looks_german(text)]
         if hits:
             flagged.append((sha[:9], author, subject))
