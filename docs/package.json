@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "predev": "node scripts/sync-playground.mjs && node scripts/generate-islands.mjs",
-    "dev": "astro dev",
+    "dev": "SITE_BASE=/ astro dev",
     "prebuild": "node scripts/sync-playground.mjs && node scripts/generate-islands.mjs",
     "build": "astro build",
-    "preview": "astro preview"
+    "preview": "SITE_BASE=/ astro preview"
   },
   "dependencies": {
     "@astrojs/react": "^4.4.2",
