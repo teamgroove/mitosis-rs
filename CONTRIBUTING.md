@@ -36,8 +36,18 @@ scripts/check-commit-language.py --all           # the whole history
 
 The check exits non-zero when a message looks German (German-specific letters such as
 `ä ö ü ß`, or German function words as whole words). It is a heuristic: it cannot prove a
-message is good English, only catch the obvious cases. German words without umlauts are
-the blind spot — write in English and it does not matter.
+message is good English, only catch the obvious cases.
+
+**Its blind spot is the mirror of its purpose:** an English message that *quotes* German
+words gets flagged. A commit that documents this check does exactly that. In that case add
+a body line
+
+```
+Language-Check: skip
+```
+
+The marker is visible in the log, so using it is a decision somebody can review — that is
+the point of it.
 
 ## History
 
