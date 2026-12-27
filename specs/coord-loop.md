@@ -8,9 +8,9 @@ Repo `/home/agents/workspace/projects/mitosis-rs`, Branch **`main`**, Run **r5**
 
 ## Regeln der Parallelität
 
-1. **Bis zu 3 Lanes in Flug** (Worktree + Worker + Task). Ist eine Lane gemergt, rückt die nächste
+1. **Bis zu 4 Lanes in Flug** (Worktree + Worker + Task). Ist eine Lane gemergt, rückt die nächste
    Bean nach.
-2. **Parallelisieren, nicht serialisieren.** Halte drei Slots gefüllt: sobald eine Lane gemergt ist,
+2. **Parallelisieren, nicht serialisieren.** Halte vier Slots gefüllt: sobald eine Lane gemergt ist,
    startet in derselben Runde die nächste Bean. Keine künstlichen Datei-Sperren — alle Lanes arbeiten
    im selben Baum (`builder/mod.rs`, `ir.rs`, `codegen/*.rs`) und das ist in Ordnung.
 
@@ -46,7 +46,7 @@ Repo `/home/agents/workspace/projects/mitosis-rs`, Branch **`main`**, Run **r5**
 
 1. **Board lesen:** `beans list --json`; frei ist `status == "todo"`.
 2. **Wählen:** Kandidaten nach prüfbarer Abnahme (Zahl, Datei, Exit-Code) und disjunkter Dateimenge,
-   bis 3 Lanes in Flug sind.
+   bis 4 Lanes in Flug sind.
 3. **Pro Lane:** Worktree auf `feat/<thema>-<beanid>` von `main`, Workspace, `herdr agent start`,
    `interactive_ready == true` prüfen, `horch worker register`, `horch task create --spec-file`,
    `horch dispatch`. Reihenfolge ist Pflicht — ohne die Prüfung landet der Prompt in einer nackten
