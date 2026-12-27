@@ -215,4 +215,24 @@ mod tests {
         .unwrap();
         assert!(out.starts_with("\"use client\";\n"));
     }
+
+    #[test]
+    fn use_metadata_server_component_skips_directive() {
+        let component = crate::build(
+            r#"import { onMount, useMetadata } from '@builder.io/mitosis';
+useMetadata({ rsc: { componentType: 'server' } });
+export default function MetaCard(props) {
+  onMount(() => { console.log('mounted'); });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .unwrap();
+        let out = generate(
+            &component,
+            "meta-card.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        )
+        .unwrap();
+        assert!(!out.starts_with("\"use client\";"), "{out}");
+    }
 }

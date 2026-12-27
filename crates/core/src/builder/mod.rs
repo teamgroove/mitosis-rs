@@ -20,8 +20,18 @@ pub fn build(source: &str) -> Result<Value, String> {
     build_with_file(source, DEFAULT_FILE)
 }
 
+/// Compatibility parse: newer IR extensions such as `<For key>` stay hidden so
+/// the IR matches the original compiler byte-for-byte.
+pub fn build_compat(source: &str) -> Result<Value, String> {
+    build_with_file_mode(source, DEFAULT_FILE, true)
+}
+
 /// Like [`build`], but includes the filename in every error message.
 pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
+    build_with_file_mode(source, file, false)
+}
+
+fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value, String> {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, SourceType::tsx()).parse();
     if let Some(err) = ret.diagnostics.first() {
@@ -64,14 +74,20 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         imports: imports.clone(),
         context_get: BTreeMap::new(),
         context_set: BTreeMap::new(),
+        meta: Map::new(),
+        compat,
         use_target_calls,
         target_blocks,
     };
 
+    for stmt in &program.body {
+        ctx.collect_metadata(stmt)?;
+    }
     for stmt in &body.statements {
         ctx.collect_state(stmt)?;
         ctx.collect_default_props(stmt)?;
         ctx.collect_context(stmt)?;
+        ctx.collect_metadata(stmt)?;
     }
     let hooks = ctx.collect_hooks(&body.statements)?;
 
@@ -94,7 +110,9 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         name,
         imports,
         exports: Map::new(),
-        meta: Meta::default(),
+        meta: Meta {
+            extra: ctx.meta,
+        },
         refs: Map::new(),
         state: ctx.state_json,
         context: Context {
@@ -454,6 +472,8 @@ struct Ctx<'s> {
     imports: Vec<Value>,
     context_get: BTreeMap<String, Value>,
     context_set: BTreeMap<String, Value>,
+    meta: Map<String, Value>,
+    compat: bool,
     use_target_calls: Vec<UseTargetCall>,
     target_blocks: BTreeMap<String, Value>,
 }
@@ -624,6 +644,119 @@ impl<'s> Ctx<'s> {
             }
         }
         Value::Null
+    }
+
+    fn collect_metadata(&mut self, stmt: &Statement) -> Result<(), String> {
+        let Statement::ExpressionStatement(expr_stmt) = stmt else {
+            return Ok(());
+        };
+        let Expression::CallExpression(call) = unwrap_paren(&expr_stmt.expression) else {
+            return Ok(());
+        };
+        let Expression::Identifier(callee) = &call.callee else {
+            return Ok(());
+        };
+        if callee.name.as_str() != "useMetadata" {
+            return Ok(());
+        }
+        let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+            return Err(self.fail(
+                "meta",
+                "useMetadata without object argument is not supported",
+            ));
+        };
+        let Expression::ObjectExpression(obj) = unwrap_paren(arg) else {
+            return Err(self.fail(
+                "meta",
+                "useMetadata without object argument is not supported",
+            ));
+        };
+        let value = self.metadata_object_value(obj)?;
+        let Value::Object(source) = value else {
+            return Ok(());
+        };
+        if !matches!(self.meta.get("useMetadata"), Some(Value::Object(_))) {
+            self.meta
+                .insert("useMetadata".to_string(), Value::Object(Map::new()));
+        }
+        if let Some(Value::Object(target)) = self.meta.get_mut("useMetadata") {
+            for (key, value) in source {
+                target.insert(key, value);
+            }
+        }
+        Ok(())
+    }
+
+    fn metadata_object_value(&self, obj: &ObjectExpression) -> Result<Value, String> {
+        let mut value = Map::new();
+        for prop in &obj.properties {
+            match prop {
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    if p.method || p.kind != PropertyKind::Init {
+                        return Err(self.fail(
+                            "meta",
+                            "methods or accessors in useMetadata object are not supported",
+                        ));
+                    }
+                    let key = match &p.key {
+                        PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                        PropertyKey::StringLiteral(s) => {
+                            s.value.as_str().unwrap_or("").to_string()
+                        }
+                        PropertyKey::NumericLiteral(_) => self.print_property_key(&p.key)?,
+                        _ => {
+                            return Err(self.fail(
+                                "meta",
+                                "non-representable key in useMetadata object",
+                            ));
+                        }
+                    };
+                    value.insert(key, self.metadata_value(&p.value)?);
+                }
+                ObjectPropertyKind::SpreadProperty(_) => {
+                    return Err(self.fail(
+                        "meta",
+                        "spread properties in useMetadata object are not supported",
+                    ));
+                }
+            }
+        }
+        Ok(Value::Object(value))
+    }
+
+    fn metadata_value(&self, expr: &Expression) -> Result<Value, String> {
+        match unwrap_paren(expr) {
+            Expression::StringLiteral(s) => {
+                Ok(Value::String(s.value.as_str().unwrap_or("").to_string()))
+            }
+            Expression::NumericLiteral(n) => num_to_value(n.value)
+                .ok_or_else(|| self.fail("meta", "non-finite number in useMetadata value")),
+            Expression::BooleanLiteral(b) => Ok(Value::Bool(b.value)),
+            Expression::NullLiteral(_) => Ok(Value::Null),
+            Expression::UnaryExpression(u)
+                if u.operator == UnaryOperator::UnaryNegation
+                    && let Expression::NumericLiteral(n) = unwrap_paren(&u.argument) =>
+            {
+                num_to_value(-n.value)
+                    .ok_or_else(|| self.fail("meta", "non-finite number in useMetadata value"))
+            }
+            Expression::ArrayExpression(arr) => {
+                let mut values = Vec::new();
+                for element in &arr.elements {
+                    let Some(expr) = element.as_expression() else {
+                        values.push(Value::Null);
+                        continue;
+                    };
+                    values.push(self.metadata_value(expr)?);
+                }
+                Ok(Value::Array(values))
+            }
+            Expression::ObjectExpression(obj) => self.metadata_object_value(obj),
+            _ => Err(self.fail(
+                "meta",
+                "non-representable value in useMetadata object",
+            )),
+        }
     }
 
     fn collect_context(&mut self, stmt: &Statement) -> Result<(), String> {
@@ -995,7 +1128,11 @@ impl<'s> Ctx<'s> {
                 continue;
             };
             let callee = callee.name.as_str();
-            if callee != "onMount" && callee != "onUpdate" && callee != "onUnMount" {
+            if callee != "onInit"
+                && callee != "onMount"
+                && callee != "onUpdate"
+                && callee != "onUnMount"
+            {
                 continue;
             }
             let Some(callback) = call.arguments.first().and_then(|a| a.as_expression()) else {
@@ -1006,7 +1143,7 @@ impl<'s> Ctx<'s> {
             };
             let code = self.hook_callback_code(callback)?;
             match callee {
-                "onMount" => {
+                "onInit" | "onMount" => {
                     let mut on_ssr = false;
                     if let Some(arg) = call.arguments.get(1).and_then(|a| a.as_expression())
                         && let Expression::ObjectExpression(obj) = unwrap_paren(arg)
@@ -1167,6 +1304,7 @@ impl<'s> Ctx<'s> {
         let tag = jsx_name(&el.opening_element.name);
         let mut properties = Map::new();
         let mut bindings = BTreeMap::new();
+        let mut meta = Meta::default();
         let mut scope = Scope::default();
 
         for attr in &el.opening_element.attributes {
@@ -1177,8 +1315,41 @@ impl<'s> Ctx<'s> {
                 ));
             };
             let raw_name = jsx_attr_name(&attr.name);
-            // Mitosis' For key is not stored as a binding in the IR.
+            if tag == "Show" && raw_name == "else" {
+                if let Some(value) = &attr.value {
+                    self.collect_show_else_attr(value, &mut meta)?;
+                }
+                continue;
+            }
             if tag == "For" && raw_name == "key" {
+                if self.compat {
+                    continue;
+                }
+                let binding = match &attr.value {
+                    Some(JSXAttributeValue::ExpressionContainer(container)) => {
+                        let Some(expr) = container.expression.as_expression() else {
+                            continue;
+                        };
+                        let expr = unwrap_paren(expr);
+                        if is_function_expr(expr) {
+                            self.function_binding(expr, "attr.key")?
+                        } else {
+                            let code = self.print_expr(expr)?;
+                            self.expression_binding(code)
+                        }
+                    }
+                    Some(JSXAttributeValue::StringLiteral(s)) => {
+                        let value = s.value.as_str().ok_or_else(|| {
+                            self.fail(
+                                "attr.key",
+                                "string attribute does not contain a valid string",
+                            )
+                        })?;
+                        self.expression_binding(Value::String(value.to_string()).to_string())
+                    }
+                    _ => continue,
+                };
+                bindings.insert("key".to_string(), binding);
                 continue;
             }
             let name = if raw_name == "className" {
@@ -1241,10 +1412,60 @@ impl<'s> Ctx<'s> {
             properties,
             bindings,
             children,
-            meta: Meta::default(),
+            meta,
             scope,
             extra: Map::new(),
         })
+    }
+
+    fn collect_show_else_attr(
+        &self,
+        value: &JSXAttributeValue,
+        meta: &mut Meta,
+    ) -> Result<(), String> {
+        match value {
+            JSXAttributeValue::ExpressionContainer(container) => {
+                let Some(expr) = container.expression.as_expression() else {
+                    return Ok(());
+                };
+                let mut alt = Vec::new();
+                self.push_branch_node(unwrap_paren(expr), &mut alt)?;
+                self.set_else_meta(alt, meta)?;
+            }
+            JSXAttributeValue::Element(el) => {
+                let node = self.build_element(el)?;
+                self.set_else_meta(vec![node], meta)?;
+            }
+            JSXAttributeValue::Fragment(_) => {
+                return Err(self.fail(
+                    "attr.else",
+                    "fragment as JSX attribute value is not supported",
+                ));
+            }
+            JSXAttributeValue::StringLiteral(s) => {
+                let value = s.value.as_str().ok_or_else(|| {
+                    self.fail(
+                        "attr.else",
+                        "string attribute does not contain a valid string",
+                    )
+                })?;
+                self.set_else_meta(vec![text_property_node(value)], meta)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn set_else_meta(&self, alt: Vec<Node>, meta: &mut Meta) -> Result<(), String> {
+        if alt.len() == 1 {
+            let v = serde_json::to_value(&alt[0])
+                .map_err(|e| self.fail("Show", format!("else branch not serializable: {e}")))?;
+            meta.extra.insert("else".to_string(), v);
+        } else if !alt.is_empty() {
+            let v = serde_json::to_value(&alt)
+                .map_err(|e| self.fail("Show", format!("else branch not serializable: {e}")))?;
+            meta.extra.insert("else".to_string(), v);
+        }
+        Ok(())
     }
 
     fn build_for_children(
@@ -1356,17 +1577,7 @@ impl<'s> Ctx<'s> {
         if !matches!(unwrap_paren(&cond.alternate), Expression::NullLiteral(_)) {
             let mut alt = Vec::new();
             self.push_branch_node(&cond.alternate, &mut alt)?;
-            if alt.len() == 1 {
-                let v = serde_json::to_value(&alt[0]).map_err(|e| {
-                    self.fail("Show", format!("else branch not serializable: {e}"))
-                })?;
-                meta.extra.insert("else".to_string(), v);
-            } else if !alt.is_empty() {
-                let v = serde_json::to_value(&alt).map_err(|e| {
-                    self.fail("Show", format!("else branch not serializable: {e}"))
-                })?;
-                meta.extra.insert("else".to_string(), v);
-            }
+            self.set_else_meta(alt, &mut meta)?;
         }
         Ok(Node {
             r#type: "@builder.io/mitosis/node".to_string(),
@@ -1827,6 +2038,13 @@ impl<'s> Ctx<'s> {
     }
 }
 
+fn num_to_value(value: f64) -> Option<Value> {
+    if value.fract() == 0.0 && value >= i64::MIN as f64 && value <= i64::MAX as f64 {
+        return Some(Value::Number(serde_json::Number::from(value as i64)));
+    }
+    serde_json::Number::from_f64(value).map(Value::Number)
+}
+
 fn out_binding_placeholder(bindings: &mut BTreeMap<String, Binding>, name: String, _inner: &JSXElement) {
     bindings.insert(
         name,
@@ -1922,5 +2140,115 @@ fn jsx_attr_name(name: &JSXAttributeName) -> String {
     match name {
         JSXAttributeName::Identifier(id) => id.name.to_string(),
         JSXAttributeName::NamespacedName(n) => format!("{}:{}", n.namespace, n.name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn on_init_is_collected_like_on_mount() {
+        let ir = build(
+            r#"import { onInit } from '@builder.io/mitosis';
+export default function Demo(props) {
+  onInit(() => { console.log('init'); });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let hooks = &ir["hooks"];
+        assert_eq!(hooks["onMount"][0]["code"], "console.log('init')");
+        assert_eq!(hooks["onMount"][0]["onSSR"], false);
+    }
+
+    #[test]
+    fn use_metadata_populates_meta() {
+        let ir = build(
+            r#"import { onMount, useMetadata } from '@builder.io/mitosis';
+useMetadata({
+  qwik: { component: { isRoot: true } },
+  tagName: 'x-meta-card',
+  rsc: { componentType: 'server' },
+  tags: ['a', 1, true, null],
+});
+export default function MetaCard(props) {
+  useMetadata({ variant: 'compact' });
+  onMount(() => { console.log('mounted'); });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let meta = &ir["meta"]["useMetadata"];
+        assert_eq!(meta["qwik"]["component"]["isRoot"], true);
+        assert_eq!(meta["tagName"], "x-meta-card");
+        assert_eq!(meta["rsc"]["componentType"], "server");
+        assert_eq!(meta["variant"], "compact");
+        assert_eq!(
+            meta["tags"],
+            serde_json::json!(["a", 1, true, null])
+        );
+    }
+
+    #[test]
+    fn show_else_attribute_populates_meta_else() {
+        let ir = build(
+            r#"import { Show } from '@builder.io/mitosis';
+export default function ShowElse(props) {
+  return <Show when={props.ok} else={<span>No</span>}><div>Yes</div></Show>;
+}"#,
+        )
+        .expect("valid component");
+        let show = &ir["children"][0];
+        assert_eq!(show["name"], "Show");
+        assert!(show["bindings"].get("else").is_none());
+        assert_eq!(show["meta"]["else"]["name"], "span");
+        assert_eq!(show["meta"]["else"]["children"][0]["properties"]["_text"], "No");
+    }
+
+    #[test]
+    fn for_key_is_parsed_into_for_binding() {
+        let ir = build(
+            r#"import { For } from '@builder.io/mitosis';
+export default function KeyedList(props) {
+  return (
+    <ul>
+      <For each={props.items} key={(item) => item.id}>
+        {(item) => <li>{item.name}</li>}
+      </For>
+    </ul>
+  );
+}"#,
+        )
+        .expect("valid component");
+        let for_node = &ir["children"][0]["children"][0];
+        assert_eq!(for_node["name"], "For");
+        assert_eq!(for_node["bindings"]["key"]["code"], "item.id");
+        assert_eq!(for_node["bindings"]["key"]["bindingType"], "function");
+        assert_eq!(
+            for_node["bindings"]["key"]["arguments"],
+            serde_json::json!(["item"])
+        );
+    }
+
+    #[test]
+    fn for_key_is_dropped_in_compat_mode() {
+        let ir = build_compat(
+            r#"import { For } from '@builder.io/mitosis';
+export default function KeyedList(props) {
+  return (
+    <ul>
+      <For each={props.items} key={(item) => item.id}>
+        {(item) => <li>{item.name}</li>}
+      </For>
+    </ul>
+  );
+}"#,
+        )
+        .expect("valid component");
+        let for_node = &ir["children"][0]["children"][0];
+        assert_eq!(for_node["name"], "For");
+        assert!(for_node["bindings"].get("key").is_none());
+        assert!(for_node["properties"].get("key").is_none());
     }
 }

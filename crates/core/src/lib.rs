@@ -9,4 +9,4 @@ pub mod ir;
 pub mod parse;
 pub mod project;
 
-pub use builder::build;
+pub use builder::{build, build_compat};
