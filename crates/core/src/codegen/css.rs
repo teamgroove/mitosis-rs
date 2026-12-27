@@ -351,6 +351,53 @@ fn parse_hoist_style(code: &str, var_prefix: &str) -> HoistStyle {
     }
 }
 
+/// Raw CSS collected from `useStyle(...)` calls, dedented for stylesheet output.
+pub(crate) fn component_style(component: &Value) -> Option<String> {
+    let raw = component.get("style").and_then(Value::as_str)?;
+    let lines: Vec<&str> = raw.lines().collect();
+    let mut start = 0usize;
+    while start < lines.len() && lines[start].trim().is_empty() {
+        start += 1;
+    }
+    let mut end = lines.len();
+    while end > start && lines[end - 1].trim().is_empty() {
+        end -= 1;
+    }
+    if start >= end {
+        return None;
+    }
+    let min_indent = lines[start..end]
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.chars().take_while(|c| *c == ' ' || *c == '\t').count())
+        .min()
+        .unwrap_or(0);
+    let out = lines[start..end]
+        .iter()
+        .map(|line| {
+            if line.trim().is_empty() {
+                String::new()
+            } else {
+                line.chars().skip(min_indent).collect::<String>()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!out.trim().is_empty()).then_some(out)
+}
+
+/// Append raw `useStyle` CSS after stylesheet rules collected from `css` props.
+pub(crate) fn merge_component_style(css: String, component: &Value) -> String {
+    let Some(custom) = component_style(component) else {
+        return css;
+    };
+    if css.trim().is_empty() {
+        custom
+    } else {
+        format!("{css}\n{custom}")
+    }
+}
+
 /// Parse a css object for a target that emits a stylesheet itself. Static
 /// declarations become rules, while dynamic expression values are returned
 /// separately so the caller can move them to an inline style binding. Dynamic

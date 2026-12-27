@@ -772,7 +772,8 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             code.to_string()
         });
     }
-    let media_css = super::css::hoist_media_css(&mut media_component);
+    let mut media_css = super::css::hoist_media_css(&mut media_component);
+    media_css = super::css::merge_component_style(media_css, component);
     let component = &media_component;
     let keys = state_keys(component);
     let mut signals: Vec<String> = Vec::new();

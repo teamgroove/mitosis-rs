@@ -718,7 +718,10 @@ fn collect_css(
     out
 }
 
-fn render_css(rules: &[(String, super::css::CssObject)]) -> String {
+fn render_css(
+    rules: &[(String, super::css::CssObject)],
+    component_style: Option<&str>,
+) -> String {
     let mut out = String::from("export const STYLES = `\n");
     for (class, style) in rules {
         for line in super::css::css_rule_lines(
@@ -727,6 +730,15 @@ fn render_css(rules: &[(String, super::css::CssObject)]) -> String {
             &|prop| css_property_name(prop),
         ) {
             out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    if let Some(extra) = component_style {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(extra);
+        if !out.ends_with('\n') {
             out.push('\n');
         }
     }
@@ -833,6 +845,8 @@ pub fn generate(
         .unwrap_or("Component");
     let mut comp = component.clone();
     let css_rules = collect_css(&mut comp, name);
+    let component_style = super::css::component_style(component);
+    let has_css = !css_rules.is_empty() || component_style.is_some();
     let component = &comp;
     let state = state_entries(component);
     let getters: Vec<String> = state
@@ -879,7 +893,7 @@ pub fn generate(
     if ctx_set.is_some() {
         symbols.push("useContextProvider");
     }
-    if !css_rules.is_empty() {
+    if has_css {
         symbols.push("useStylesScoped$");
     }
     if !on_mount.is_empty() {
@@ -924,7 +938,7 @@ pub fn generate(
         "export const {name} = component$((props) => {{\n"
     ));
 
-    if !css_rules.is_empty() {
+    if has_css {
         out.push_str("  useStylesScoped$(STYLES);\n\n");
     }
     for (key, kind, code) in &state {
@@ -1015,7 +1029,7 @@ pub fn generate(
         || !on_update.is_empty()
         || !ctx_gets.is_empty()
         || ctx_set.is_some()
-        || !css_rules.is_empty()
+        || has_css
     {
         out.push('\n');
     }
@@ -1063,9 +1077,9 @@ pub fn generate(
     }
     out.push_str("});\n\n");
     out.push_str(&format!("export default {name};\n"));
-    if !css_rules.is_empty() {
+    if has_css {
         out.push('\n');
-        out.push_str(&render_css(&css_rules));
+        out.push_str(&render_css(&css_rules, component_style.as_deref()));
     }
     // Finding (2026-12-23): a JSX pragma does not help here. @qwikdev/astro sets the
     // JSX runtime itself (automatic) and rejects a pragma; without a pragma, a page with

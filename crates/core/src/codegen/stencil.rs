@@ -980,7 +980,8 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         tag = format!("x-{tag}");
     }
     out.push_str(&format!("  tag: \"{tag}\",\n"));
-    if !css_rules.is_empty() {
+    let component_style = super::css::component_style(component);
+    if !css_rules.is_empty() || component_style.is_some() {
         out.push_str("\n  styles: `\n");
         for (selector, style) in &css_rules {
             if style.blocks.is_empty() {
@@ -1000,6 +1001,11 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
                 ) {
                     out.push_str(&format!("          {line}\n"));
                 }
+            }
+        }
+        if let Some(style) = component_style {
+            for line in style.lines() {
+                out.push_str(&format!("          {line}\n"));
             }
         }
         out.push_str("        `,\n");
