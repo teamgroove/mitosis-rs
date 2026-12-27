@@ -499,6 +499,33 @@ export default function TargetOnly() {
     }
 
     #[test]
+    fn use_target_branch_with_regex_parenthesis_resolves_per_target() {
+        let source = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function RegexTarget() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({
+                react: /a\)b/.test('a)b') ? 'React regex' : 'React fallback',
+                vue: 'Vue branch',
+                default: 'Default branch',
+            });
+            return value;
+        },
+    });
+    return <div>{state.label}</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("React regex"), "{react}");
+        assert!(!react.contains("Vue branch"), "{react}");
+        assert!(!react.contains("Default branch"), "{react}");
+
+        let vue = render(source, "vue");
+        assert!(vue.contains("Vue branch"), "{vue}");
+        assert!(!vue.contains("React regex"), "{vue}");
+    }
+
+    #[test]
     fn create_context_module_emits_target_primitives() {
         let source = r#"import { createContext } from '@builder.io/mitosis';
 

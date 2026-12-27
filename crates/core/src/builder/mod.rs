@@ -87,6 +87,13 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         ctx.collect_metadata(stmt)?;
     }
     for stmt in &body.statements {
+        if is_standalone_use_target_statement(stmt) {
+            return Err(build_error(
+                file,
+                "useTarget",
+                "standalone top-level useTarget expression statement is not supported; assign the result or call it inside a hook",
+            ));
+        }
         ctx.collect_state(stmt)?;
         ctx.collect_default_props(stmt)?;
         ctx.collect_context(stmt)?;
@@ -473,6 +480,119 @@ fn skip_js_trivia(bytes: &[u8], mut i: usize, end: usize) -> usize {
     i
 }
 
+const REGEX_PREFIX_KEYWORDS: &[&str] = &[
+    "return",
+    "throw",
+    "case",
+    "delete",
+    "void",
+    "typeof",
+    "instanceof",
+    "in",
+    "of",
+    "new",
+    "yield",
+    "await",
+    "else",
+    "do",
+];
+
+/// Best-effort lexical check for whether `/` at `slash` starts a regex literal
+/// rather than a division operator. It looks backwards for the previous
+/// significant token and uses the usual JavaScript regex-vs-division heuristic.
+fn slash_starts_regex(bytes: &[u8], slash: usize, min: usize) -> bool {
+    let mut i = slash;
+    loop {
+        while i > min && (bytes[i - 1] as char).is_whitespace() {
+            i -= 1;
+        }
+        if i == min {
+            return true;
+        }
+        if i >= min + 2 && bytes[i - 1] == b'/' && bytes[i - 2] == b'*' {
+            let mut k = i - 2;
+            let mut found = None;
+            while k > min {
+                if bytes[k - 1] == b'/' && bytes[k] == b'*' {
+                    found = Some(k - 1);
+                    break;
+                }
+                k -= 1;
+            }
+            match found {
+                Some(start) => {
+                    i = start;
+                    continue;
+                }
+                None => return true,
+            }
+        }
+        if i >= min + 2 && bytes[i - 1] == b'/' && bytes[i - 2] == b'/' {
+            let mut k = i - 2;
+            while k > min && bytes[k - 1] != b'\n' {
+                k -= 1;
+            }
+            i = k;
+            continue;
+        }
+        break;
+    }
+    let prev = bytes[i - 1];
+    match prev {
+        b')' | b']' | b'}' | b'"' | b'\'' | b'`' => false,
+        c if (c as char).is_ascii_alphanumeric() || c == b'_' || c == b'$' => {
+            let mut start = i - 1;
+            while start > min {
+                let p = bytes[start - 1];
+                if (p as char).is_ascii_alphanumeric() || p == b'_' || p == b'$' {
+                    start -= 1;
+                } else {
+                    break;
+                }
+            }
+            let word = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
+            REGEX_PREFIX_KEYWORDS.contains(&word)
+        }
+        b'+' | b'-' => !(i >= min + 2 && bytes[i - 2] == prev),
+        _ => true,
+    }
+}
+
+/// Skip a regex literal starting at `start` (`/`). Returns the position after
+/// the closing `/` and flags, or `None` when this is not a complete regex.
+fn skip_js_regex(bytes: &[u8], start: usize, end: usize) -> Option<usize> {
+    let mut i = start + 1;
+    let mut in_class = false;
+    while i < end {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'[' if !in_class => {
+                in_class = true;
+                i += 1;
+            }
+            b']' if in_class => {
+                in_class = false;
+                i += 1;
+            }
+            b'/' if !in_class => {
+                i += 1;
+                while i < end {
+                    let b = bytes[i];
+                    if (b as char).is_ascii_alphabetic() || b == b'_' || b == b'$' {
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                return Some(i);
+            }
+            b'\n' | b'\r' => return None,
+            _ => i += 1,
+        }
+    }
+    None
+}
+
 fn find_matching_paren(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
     let mut depth = 0usize;
     let mut i = open;
@@ -510,11 +630,31 @@ fn find_matching_paren(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
                 }
                 i += 1;
             }
+            b'/' => {
+                if slash_starts_regex(bytes, i, open)
+                    && let Some(after) = skip_js_regex(bytes, i, end)
+                {
+                    i = after - 1;
+                }
+            }
             _ => {}
         }
         i += 1;
     }
     None
+}
+
+fn is_standalone_use_target_statement(stmt: &Statement) -> bool {
+    let Statement::ExpressionStatement(expr_stmt) = stmt else {
+        return false;
+    };
+    let Expression::CallExpression(call) = unwrap_paren(&expr_stmt.expression) else {
+        return false;
+    };
+    let Expression::Identifier(callee) = &call.callee else {
+        return false;
+    };
+    callee.name == "useTarget"
 }
 
 fn is_statement_call(source: &str, start: usize, end: usize) -> bool {
@@ -657,6 +797,16 @@ fn scan_use_targets(
             }
             continue;
         }
+        if b == b'/' {
+            if slash_starts_regex(bytes, i, region.start as usize)
+                && let Some(after) = skip_js_regex(bytes, i, end)
+            {
+                i = after;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
         if is_js_ident_start(b as char) {
             let start = i;
             i += 1;
@@ -691,6 +841,13 @@ fn scan_use_targets(
                     let open = j;
                     let close = find_matching_paren(bytes, open, end)
                         .ok_or_else(|| "useTarget call has no closing parenthesis".to_string())?;
+                    let (nested_calls, _) =
+                        scan_use_targets(source, Span::new(open as u32 + 1, close as u32))?;
+                    if !nested_calls.is_empty() {
+                        return Err(
+                            "nested useTarget calls are not supported".to_string()
+                        );
+                    }
                     let arg = &source[open + 1..close];
                     let statement = is_statement_call(source, start, close + 1);
                     let branches = parse_use_target_branches(arg, statement)?;
@@ -2489,6 +2646,38 @@ export default function KeyedList(props) {
             for_node["bindings"]["key"]["arguments"],
             serde_json::json!(["item"])
         );
+    }
+
+    #[test]
+    fn nested_use_target_call_is_rejected_clearly() {
+        let err = build(
+            r#"import { useTarget } from '@builder.io/mitosis';
+export default function NestedTarget() {
+  const label = useTarget({
+    react: useTarget({ react: 'inner', default: 'inner default' }),
+    default: 'outer',
+  });
+  return <div>{label}</div>;
+}"#,
+        )
+        .expect_err("nested useTarget must be rejected");
+        assert!(err.contains("nested useTarget calls are not supported"), "{err}");
+    }
+
+    #[test]
+    fn standalone_top_level_use_target_statement_is_rejected() {
+        let err = build(
+            r#"import { useTarget } from '@builder.io/mitosis';
+export default function StandaloneTarget() {
+  useTarget({
+    react: () => { console.log('react'); },
+    default: () => { console.log('default'); },
+  });
+  return <div>ok</div>;
+}"#,
+        )
+        .expect_err("standalone top-level useTarget must be rejected");
+        assert!(err.contains("standalone top-level useTarget"), "{err}");
     }
 
     #[test]
