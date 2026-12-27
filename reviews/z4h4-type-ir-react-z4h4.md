@@ -1,9 +1,9 @@
 # Review z4h4 type-ir-react-z4h4
 
 - lane: feat/type-ir-react-z4h4 → not merged
-- range: git diff main...feat/type-ir-react-z4h4      (files touched: 18)
+- range: git diff main...feat/type-ir-react-z4h4      (files touched: 19)
 - reviewer: fresh general subagent, read-only (wrote only this file)
-- date: 2026-12-27T06:10Z
+- date: 2026-12-27T06:20Z
 
 ## Gate, run by the reviewer itself
 
@@ -13,8 +13,8 @@ clean before and after; overall exit 0, `GREEN — mergeable.`).
 
 | step | command | result |
 |---|---|---|
-| 0/6 build binaries | `cargo build --workspace --locked --bins` (via check.sh) | ok (fresh compile 27.09s) |
-| 1/6 test | `cargo test --workspace` (via check.sh) | 249 tests, 249 pass, 0 fail |
+| 0/6 build binaries | `cargo build --workspace --locked --bins` (via check.sh) | ok (fresh compile 27.75s) |
+| 1/6 test | `cargo test --workspace` (via check.sh) | 253 tests, 253 pass, 0 fail |
 | 2/6 clippy | `./scripts/clippy.sh` via check.sh (`-D warnings`) | ok, 0 warnings |
 | 3/6 goldens | `python3 scripts/compare.py` via check.sh | 36/36 identical (IR + react/svelte/vue/html/solid × 6 fixtures), GREEN |
 | 4/6 bundled Python component | check.sh step 4 | NOTE: bundled component older than branch core (expected off main) |
@@ -22,101 +22,105 @@ clean before and after; overall exit 0, `GREEN — mergeable.`).
 
 Additional checks run by the reviewer:
 
-- `./scripts/check-types.sh`: exit 0; typescript Version 5.9.3; `wrong prop usage rejected: 4
-  type error(s)`; prints `prop-type declarations type-check (tsc --noEmit --strict)`.
-- BLOCKED path: running `./scripts/check-types.sh` with `PATH` containing no `npx` printed
-  `BLOCKED: npx is not available, so typescript@5 cannot be fetched` and exited **77**.
-  `.github/workflows/release.yml` catches 77 in the test job, emits `::warning::check-types.sh
-  is BLOCKED...`, and exits 0; non-77 failures propagate.
-- Compat byte-identity vs a binary freshly built from `git archive main` (main tip 52d890e):
-  `--compat` output for testdata/components across react/vue/svelte/html is identical for
-  **24/24** artifacts (`diff -r` empty), and `--compat --emit-ir` is identical for **10/10**
-  components (6 components + 4 testdata/typed fixtures). `mitosis-rs --compat -t react
-  --emit-types ...` exits **1** refusing the flag and writes no sidecar; `-t svelte
-  --emit-types` exits **2** naming svelte; `-t react --emit-types --out-dir` exits **0** and
-  writes `card.jsx` + `card.d.ts`.
-- Protected paths unchanged vs main: `testdata/components`, `testdata/golden`, `.beans`,
-  `scripts/check.sh`, `docs` all `git diff --exit-code` clean. No secrets or generated
-  artifacts added.
+- `./scripts/check-types.sh`: exit 0, typescript Version 5.9.3; output:
+  `layout A: emitted .tsx + valid usage accepted (exit 0)`;
+  `layout A: wrong prop usage rejected with 3 TS2322 error(s)`;
+  `layout B: .jsx + .d.ts + valid usage accepted (exit 0)`;
+  `layout B: wrong prop usage rejected with 4 TS2322 error(s)`.
+- Independent exact `npx -y -p typescript@5 tsc --noEmit --strict` checks in fresh temp dirs
+  (with `@types/react@18` installed outside the repo):
+  - **Layout A** (`testdata/project-types` build, `types: true` +
+    `options.react.typescript: true`, emitted `.tsx` + `.d.ts` side by side):
+    positive consumer exit **0**; wrong-prop consumer exit **2** with exactly **3 TS2322**
+    (`heading={42}`, `align="middle"`, `rows={[1]}`). `--listFiles` resolves `panel.tsx` and
+    `note.tsx` (not the shadowed `.d.ts`). `panel.tsx` carries `interface PanelProps` with
+    `align: "start" | "center"`, `collapsed?: boolean`, `heading: string`,
+    `onToggle: (...args: any[]) => any`, `rows: string[]` matching the IR/source types; `note.tsx`
+    has `function Note(props: any)` and `note.d.ts` header says props are `any` with
+    `export type NoteProps = any;`.
+  - **Layout B** (CLI `--emit-types -t react --out-dir`, `.jsx` + `.d.ts`): positive consumer
+    exit **0**; wrong-prop consumer exit **2** with exactly **4 TS2322** (`title={42}`,
+    `status="maybe"`, `tags={[1]}`, `variant="tertiary"`). `--listFiles` resolves
+    `card.d.ts`/`toggle.d.ts`/`badge.d.ts`/`plain.d.ts` and not the `.jsx`; declarations match
+    IR (`Card.meta: Record<string, unknown>`, function prop, literal union, `Toggle.items:
+    number[]`, optional `selected?: string`, metadata props optional on `Badge`, `PlainProps = any`
+    with header saying so).
+- BLOCKED path: with a PATH containing no `npx`, `./scripts/check-types.sh` prints
+  `BLOCKED: npx is not available, so typescript@5 cannot be fetched` and exits **77**; with an
+  empty npm cache and `npm_config_offline=true` it prints `BLOCKED: typescript@5 could not be
+  fetched (no network?)` and exits **77**. `.github/workflows/release.yml` catches 77, emits
+  `::warning::check-types.sh is BLOCKED...` and exits 0; non-77 failures propagate (checked the
+  shell logic: 77 -> 0, 1 -> 1).
+- Compat byte-identity vs a fresh binary built from `git archive main` (main tip `ae3c0a8`):
+  `--compat` output (stdout+stderr) for `testdata/components` across react/vue/svelte/html is
+  identical for **24/24** artifacts; `--compat --emit-ir` is identical for **10/10** inputs
+  (6 components + 4 typed fixtures). `--compat -t react --emit-types --out-dir ...` exits **1**
+  refusing the flag and writes no output/sidecar; `-t svelte --emit-types` exits **2** naming
+  svelte; `-t react --emit-types --out-dir` exits **0** writing `card.jsx` + `card.d.ts`.
+  `Options::COMPAT.with_types(true)` is byte-identical to `Options::COMPAT` in tests.
+- Global `types: true` with `targets: ["react","svelte"]`: build exits **1**, stderr names
+  `src/comp.lite.tsx (svelte): prop-type sidecars are not implemented for this target
+  (supported: react)`, and the react target still writes its `.d.ts`.
+- `T | null`: test asserts `label: string | null` becomes IR kind `any` and required (not
+  optional), while `other: number | undefined` becomes `number` + optional; workspace tests pass.
+- Scope/cleanliness: all 19 touched files are within the fix-spec allowed set; protected paths
+  (`testdata/golden`, `testdata/components`, `docs`, `.beans`, `scripts/check.sh`) have empty
+  `git diff --exit-code` vs main; no generated artifacts or secrets added; worktree `git status`
+  clean before/after.
 
 ## Acceptance (from the bean)
 
 - [x] Step 0 parser proof on three real components — fixtures/tests prove oxc 0.158 exposes
   props-parameter TS annotation (`card.lite.tsx`, `toggle.lite.tsx`,
   `crates/core/tests/type_emission.rs`), `useMetadata({ props })` (`badge.lite.tsx`), and
-  untyped fallback (`plain.lite.tsx`). Chronological "before emitter design" and the lane's
-  oxc `TSTypeLiteral` report are only lane-reported; not an artifact in the repo.
-- [x] Parser captures public prop surface only — `types_from_params` (first param,
-  `TSTypeLiteral` property signatures) and `types_from_metadata` (`useMetadata.props`); no
-  state/locals. Annotation wins conflicts; `T | undefined` becomes optional. Metadata props
-  are optional.
-- [x] IR replaces `Option<Value>` with documented `PropType` enum (`String|Number|Boolean|
-  Function|Node|Array(Box)|Object|Literal(Vec<String>)|Ref|Any`), serde-omits absent types;
-  existing IR goldens byte-identical (compare.py IR 6/6 ok; `compat` build records no types).
-  `Any` is the fallback for named/generic/unknown forms.
+  untyped fallback (`plain.lite.tsx`).
+- [x] Parser captures public prop surface only — `types_from_params` and
+  `types_from_metadata`; no state/locals; annotation wins conflicts; `T | undefined` optional;
+  metadata props optional; `T | null` falls back to `Any` rather than dropping `null`.
+- [x] IR replaces `Option<Value>` with typed `PropType` enum (`String|Number|Boolean|Function|
+  Node|Array(Box)|Object|Literal(Vec<String>)|Ref|Any`), serde-omits absent types; existing IR
+  goldens byte-identical (compare.py IR 6/6 ok; compat records no types).
 - [x] Shared emitter `crates/core/src/codegen/types.rs` holds all `PropType`→TS mapping
-  (`render_prop_type`, `emit_declaration`); `codegen/mod.rs` exposes `generate_types`,
-  `supports_type_sidecar`, `type_sidecar_path`.
-- [x] React sidecar writes `<name>.d.ts` next to the component: header provenance,
-  `export interface CardProps { ... }`, `export declare function Card(props: CardProps): any;`,
-  `export default Card;`, no React type imports; untyped yields header saying `any` plus
-  `export type PlainProps = any;`. (Caveat: alongside a `.tsx` it is shadowed — see P1.)
-- [x] `--compat` bytes unchanged; types are a separate artifact and compat never selects them
-  — 24/24 compat artifacts + 10/10 compat IR identical to main, CLI refuses `--emit-types`
-  with `--compat`, tests assert emitted component output is identical with/without types.
-- [ ] Three typed components produce `.d.ts` passing exact `npx -y -p typescript@5 tsc
-  --noEmit --strict` **against emitted `.tsx`**, negative wrong-type fails with TS2322 —
-  **FAILS against emitted `.tsx`**. In a temp project (card/toggle/badge/plain,
-  `types: true`, `options.react.typescript: true`) the build emitted `.tsx` + `.d.ts`. Running
-  the exact command with those `.tsx` files in the program: positive exited **2** with
-  implicit-any `TS7006` errors in the emitted `.tsx` (11 TS7006 with a minimal React/JSX
-  shim); wrong-prop usage exited **2** but had **0 TS2322** — only `TS7006` from the emitted
-  component. TypeScript resolves `./card` to `card.tsx` before `card.d.ts`, so the sidecar is
-  ignored whenever `.tsx` is present. When the same `.d.ts` files are checked **without** the
-  `.tsx` beside them, exact npx command gave positive exit **0**, negative exit **2** with
-  exactly **4 TS2322** (`title={42}`, `status="maybe"`, `tags={[1]}`, `variant="tertiary"`).
-  The lane's claimed 0/2+4 result matches the `.d.ts`-only / `.jsx` case, not emitted `.tsx`.
-- [x] CI test-job step + `scripts/check-types.sh` — step added to `.github/workflows/release.yml`
-  `test` job after Python check; script executable, checks emitted types vs components via
-  npx `typescript@5`, wrong usage fails, untyped header asserted, exit 77 BLOCKED with visible
-  warning in workflow. (It checks CLI-emitted `.jsx`, not build-emitted `.tsx` — P2.)
-- [x] Goldens byte-identical; `./scripts/check.sh` 6 steps green (step 4 NOTE expected).
+  (`render_prop_type`, `emit_declaration`, `props_interface`, `props_parameter_type`);
+  `codegen/mod.rs` exposes `generate_types`, `supports_type_sidecar`, `type_sidecar_path`.
+- [x] React sidecar writes `<name>.d.ts` with provenance header, `export interface <Name>Props`,
+  `export declare function <Name>(props: <Name>Props): any;`, `export default <Name>;`, no React
+  type imports; untyped yields `any` header + `export type <Name>Props = any;`. When output is
+  `.tsx`, the emitted component itself carries the same shared interface and typed props
+  parameter (`panel.tsx` / `note.tsx`), so the `.d.ts` shadowing bug is gone.
+- [x] `--compat` bytes unchanged; types are separate and compat ignores the types flag (core
+  test); 24/24 compat artifacts + 10/10 compat IR identical to main; CLI refuses
+  `--emit-types` with `--compat`; emitted component unaffected by sidecar in `.jsx` mode.
+- [x] Three typed components produce declarations passing exact `npx -y -p typescript@5 tsc
+  --noEmit --strict` against emitted `.tsx` (layout A positive exit 0, wrong-prop exit 2 with
+  3 TS2322) and against `.jsx` + `.d.ts` (layout B positive exit 0, wrong-prop exit 2 with
+  4 TS2322: title/status/tags/variant).
+- [x] CI test-job step + `scripts/check-types.sh` cover both layouts, build the fixture through
+  `crates/build` with `options.react.typescript: true` into a temp dir, install `@types/react`
+  there, require TS2322 specifically, assert untyped `any` header, and exit 77 BLOCKED (visible
+  warning in `release.yml`) when typescript or types cannot be fetched.
+- [x] Global `types: true` with an unsupported target reports the naming file/target error and
+  test added (same target check as per-target `options.<target>.types`); `T | null` maps to
+  `any` with test added.
+- [x] Goldens byte-identical; `./scripts/check.sh` all 6 steps green (step 4 NOTE expected).
 
 ## Findings
 
-- **P1 — `.d.ts` sidecar is unusable next to emitted `.tsx` and fails the stated tsc acceptance.**
-  `crates/build/src/build.rs` writes `<stem>.d.ts` beside `<stem>.tsx` when
-  `testdata/project-types/mitosis.config.json` has both `types: true` and
-  `options.react.typescript: true`. TypeScript module resolution prefers `.tsx` over `.d.ts`,
-  so consumers importing `./panel` get the untyped `function Panel(props)` source and none of
-  the declared prop types. Measured in temp dir: positive `npx -y -p typescript@5 tsc
-  --noEmit --strict` exits 2 with `TS7006` in emitted `.tsx`; wrong-prop usage has **0 TS2322**
-  because the `.tsx` shadows the sidecar. This contradicts the acceptance criterion and the
-  lane's "positive exit 0, negative exit 2 with 4 TS2322" claim for emitted `.tsx`. Either
-  don't emit the `.tsx` next to the `.d.ts` in that mode / route declarations via package types
-  or a separate types dir, or emit the component in a form that resolves the declaration first
-  (and make the emitted `.tsx` strict-clean if it is intended to be checked).
-- **P2 — `scripts/check-types.sh` (and CI) never exercises emitted `.tsx`.** It invokes the CLI
-  with `-t react`, which emits `.jsx`, then puts `allowJs: true` `.jsx` in the tsc program so
-  they are not type-checked; `"types": []` and no React shim avoid the emitted-component
-  strict errors. It therefore returned exit 0 while the acceptance against emitted `.tsx`
-  fails. Also its wrong-usage branch only counts any `error TS`, not specifically `TS2322`.
-  Extend the script/CI to cover the build's `options.<target>.typescript` `.tsx` output (with
-  the resolution/shadowing fixed).
-- **P3 — `T | null` loses `null` instead of falling back to `Any`.** In
-  `crates/core/src/builder/mod.rs`, `union_prop_type` skips `TSNullKeyword` like
-  `undefined`, while `allows_undefined` only marks `undefined`/`void` optional. A required
-  prop `label: string | null` becomes required `label: string`, rejecting `null` that the
-  source accepts. Either keep `null` in the emitted union (and add `null` to optional/
-  union handling) or map the union to `Any` as the honest fallback.
-- **P3 — top-level `types: true` silently skips unsupported targets.** `crates/build/src/build.rs`
-  only reports an error for per-target `options.<target>.types` (`sidecar_requested`); a global
-  `types: true` with `targets: ["svelte"]` writes nothing and reports nothing, contradicting
-  the "caller asking for types on another target gets an error" contract. Apply the same
-  target check to global `config.types`.
+- No open findings. Prior fail findings are resolved and independently verified:
+  - **P1 fixed** — typed `.tsx` carries its props interface from the shared emitter; exact
+    strict tsc layout A positive exit 0 / wrong-prop exit 2 with 3 TS2322; compat ignores types.
+  - **P2 fixed** — `scripts/check-types.sh` and CI now exercise emitted `.tsx` and `.jsx` +
+    `.d.ts`, assert TS2322 with the expected counts (3 and 4), and preserve exit 77 BLOCKED with
+    a visible workflow warning.
+  - **P3 fixed** — `T | null` maps to `Any` (not a narrower required type); global `types: true`
+    no longer silently skips unsupported targets; both have tests.
+- Docs were intentionally not touched per the fix spec (coordinator updates after merge).
+  Suggested wording to add: set `types: true` or `options.<target>.types` in the project config,
+  or use `--emit-types` with `-t react` and `--out-dir`; a typed `.tsx` carries its interfaces
+  itself, and an untyped component is `any` and says so in its header/sidecar.
 
-## VERDICT: fail
+## VERDICT: pass
 
-The IR/parser/emitter design is sound and the gate and compat byte-identity pass, but the
-required tsc acceptance against emitted `.tsx` fails (strict errors and `.tsx` shadowing the
-`.d.ts`, zero `TS2322` on wrong props), so the lane must be fixed and re-reviewed.
+All prior P1/P2/P3 findings are fixed and independently verified (both tsc layouts pass with the
+required TS2322 failures, compat and goldens are byte-identical, and the reviewer-run gate is
+green with 253 tests, 0 clippy warnings and 36/36 goldens).
