@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-lyqb
 title: 'distribution: Python adapter bundles stale wasm component'
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-27T02:22:45Z
-updated_at: 2026-12-27T02:22:45Z
+updated_at: 2026-12-27T02:30:27Z
 parent: mitosis-rs-jg4c
 ---
 
