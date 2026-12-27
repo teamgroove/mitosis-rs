@@ -244,6 +244,9 @@ export const badTitle = (
 export const badStatus = (
   <Card title="x" tags={[]} meta={{}} status="maybe" onSelect={() => {}} />
 );
+export const badTags = (
+  <Card title="x" tags={[1]} meta={{}} status="on" onSelect={() => {}} />
+);
 export const badVariant = (
   <Toggle enabled variant="tertiary" items={[]} selected="x" />
 );
