@@ -326,9 +326,15 @@ fn matches_any(path: &str, patterns: &[String]) -> bool {
 /// returned by `source_relative_imports` anyway.
 const STYLESHEET_EXTENSIONS: &[&str] = &["css", "scss", "sass", "less", "styl", "stylus"];
 
+/// Drops a bundler query or fragment (`./q.css?inline`, `./q.css#x`). Only the
+/// part before it names a file on disk; the emitted module keeps the full
+/// specifier, which is why copying resolves against this prefix.
+fn strip_specifier_query(spec: &str) -> &str {
+    spec.split(['?', '#']).next().unwrap_or(spec)
+}
+
 fn is_stylesheet_import(spec: &str) -> bool {
-    let path = spec.split(['?', '#']).next().unwrap_or(spec);
-    Path::new(path)
+    Path::new(strip_specifier_query(spec))
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
@@ -360,6 +366,37 @@ fn resolve_relative_import_path(importer: &str, spec: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// Registers queried stylesheet imports (`./q.css?inline`, `./q.css#x`) under
+/// the verbatim specifier path the dependency graph looks for.
+///
+/// `dependency_order` resolves relative specifiers as written, so such an
+/// import would abort as a missing import although the file behind it exists.
+/// Adding the verbatim path to the known file set makes resolution succeed; it
+/// is never a selected source, so no dependency edge is created. Only imports
+/// whose query/fragment-free path exists are registered — a genuinely missing
+/// stylesheet still fails, and non-stylesheet imports are untouched.
+fn register_queried_stylesheet_paths(
+    sources: &[(String, String)],
+    all_files: &mut HashSet<String>,
+    root: &Path,
+) {
+    for (rel, source) in sources {
+        for spec in mitosis_rs_core::project::source_relative_imports(source, rel) {
+            let stripped = strip_specifier_query(&spec);
+            if stripped == spec || !is_stylesheet_import(&spec) {
+                continue;
+            }
+            let Some(stripped_rel) = resolve_relative_import_path(rel, stripped) else {
+                continue;
+            };
+            if !root.join(&stripped_rel).is_file() {
+                continue;
+            }
+            all_files.insert(format!("{stripped_rel}{}", &spec[stripped.len()..]));
+        }
+    }
+}
+
 /// Copies imported stylesheets into every target's output tree, once per
 /// output path.
 struct StylesheetCopies<'a> {
@@ -371,13 +408,17 @@ struct StylesheetCopies<'a> {
 }
 
 impl StylesheetCopies<'_> {
-    /// Copies a component's relative stylesheet imports, preserving the relative
-    /// path the unchanged emitted import specifier points to.
+    /// Copies a relative stylesheet import, preserving the relative path the
+    /// unchanged emitted import specifier points to.
     ///
-    /// Deduplication is per `<target>/<output path>`, so two components importing
+    /// Queries and fragments (`./q.css?inline`) are stripped for the file lookup
+    /// only: the emitted specifier keeps them, the copy lands at the path the
+    /// bundler reads.
+    ///
+    /// Deduplication is per `<target>/<output path>`, so two importers importing
     /// the same stylesheet share one copy per output tree — including the same
     /// file reached through different specifiers (`./styles/base.css` vs
-    /// `../styles/base.css`).
+    /// `../styles/base.css`, or `./q.css` vs `./q.css?inline`).
     fn copy_for_component(
         &mut self,
         rel: &str,
@@ -389,7 +430,8 @@ impl StylesheetCopies<'_> {
             if !is_stylesheet_import(&spec) {
                 continue;
             }
-            let Some(output_rel) = resolve_relative_import_path(rel, &spec) else {
+            let spec_path = strip_specifier_query(&spec);
+            let Some(output_rel) = resolve_relative_import_path(rel, spec_path) else {
                 failures.push(format!(
                     "{rel}: stylesheet import {spec} points outside the project root"
                 ));
@@ -530,7 +572,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
 
     let mut all_files = Vec::new();
     walk_files(&root, &root, &out_root, &mut all_files);
-    let all_file_set: HashSet<String> = all_files.iter().cloned().collect();
+    let mut all_file_set: HashSet<String> = all_files.iter().cloned().collect();
 
     let mut components = Vec::new();
     let mut skipped_non_component = Vec::new();
@@ -574,9 +616,12 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
             .map_err(|e| format!("{rel}: cannot read: {e}"))?;
         sources.push((rel.clone(), source));
     }
+    // Query/fragment stylesheet imports are resolved for existence, not for the
+    // graph: register the existing file under the verbatim specifier so
+    // `dependency_order` does not report it as missing.
+    register_queried_stylesheet_paths(&sources, &mut all_file_set, &root);
     let order =
         mitosis_rs_core::project::dependency_order(&sources, &all_file_set, &selected)?;
-
     let mut failures = Vec::new();
     let mut stylesheets = StylesheetCopies {
         root: &root,
@@ -682,6 +727,10 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                     failures.push(format!("{}: {e}", output_path.display()));
                 }
             }
+
+            // The transpiled module keeps its relative stylesheet imports; copy
+            // them next to the emitted file, sharing component copies.
+            stylesheets.copy_for_component(rel, source, &targets, &mut failures);
         }
     }
 

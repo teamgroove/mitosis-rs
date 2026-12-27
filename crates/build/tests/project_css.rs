@@ -177,6 +177,163 @@ fn missing_stylesheet_import_is_reported() {
 }
 
 #[test]
+fn non_mitosis_stylesheets_are_copied() {
+    let dir = temp_dir("non-mitosis");
+    write(
+        &dir,
+        "mitosis.config.json",
+        r#"{"files":["src/**/*.lite.tsx","src/**/*.tsx"],"targets":["react"],"dest":"dist"}"#,
+    );
+    // A plain module and a component sharing one stylesheet, plus a stylesheet
+    // only the plain module imports.
+    write(
+        &dir,
+        "src/App.tsx",
+        "import './app.css';\nimport './shared.css';\n\nexport const label: string = 'app';\n",
+    );
+    write(
+        &dir,
+        "src/Card.lite.tsx",
+        "import './shared.css';\n\nexport default function Card() { return <div class=\"card\">card</div>; }\n",
+    );
+    write(&dir, "src/app.css", ".app { color: red; }\n");
+    write(&dir, "src/shared.css", ".shared { color: blue; }\n");
+
+    let out = temp_dir("non-mitosis-out");
+    build(&dir, &out, &[]);
+
+    let mut files = Vec::new();
+    collect_files(&out, &out, &mut files);
+    files.sort();
+    assert_eq!(
+        files,
+        vec![
+            "react/src/App.js",
+            "react/src/Card.jsx",
+            "react/src/app.css",
+            "react/src/shared.css",
+        ],
+        "{files:?}"
+    );
+
+    // The transpiled module keeps the import the copied file answers.
+    let app = fs::read_to_string(out.join("react/src/App.js")).expect("app");
+    assert!(app.contains("./app.css"), "{app}");
+    assert!(app.contains("./shared.css"), "{app}");
+    assert_eq!(
+        fs::read_to_string(out.join("react/src/app.css")).expect("app css"),
+        fs::read_to_string(dir.join("src/app.css")).expect("fixture app css")
+    );
+    // Imported by a component and by a plain module: still one copy.
+    assert_eq!(
+        files
+            .iter()
+            .filter(|file| file.ends_with("src/shared.css"))
+            .count(),
+        1,
+        "{files:?}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&out);
+}
+
+#[test]
+fn missing_stylesheet_import_in_non_mitosis_source_is_reported() {
+    let dir = temp_dir("non-mitosis-missing");
+    write(
+        &dir,
+        "mitosis.config.json",
+        r#"{"files":["src/**/*.lite.tsx","src/**/*.tsx"],"targets":["react"],"dest":"dist"}"#,
+    );
+    write(
+        &dir,
+        "src/App.tsx",
+        "import './missing.css';\n\nexport const label: string = 'app';\n",
+    );
+    write(
+        &dir,
+        "src/Card.lite.tsx",
+        "export default function Card() { return <div class=\"card\">card</div>; }\n",
+    );
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .output()
+        .expect("start build");
+    assert_ne!(output.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("src/App.tsx"), "stderr: {stderr}");
+    assert!(stderr.contains("./missing.css"), "stderr: {stderr}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn queried_stylesheet_imports_copy_the_stripped_file_once() {
+    let dir = temp_dir("queried");
+    write(
+        &dir,
+        "mitosis.config.json",
+        r#"{"files":"src/**/*.lite.tsx","targets":["react"],"dest":"dist"}"#,
+    );
+    // Query, fragment and the plain specifier all name the same file; the
+    // emitted specifiers stay exactly as written.
+    write(
+        &dir,
+        "src/App.lite.tsx",
+        "import './q.css?inline';\nimport './q.css#frag';\nimport './q.css';\n\nexport default function App() { return <div>app</div>; }\n",
+    );
+    write(&dir, "src/q.css", ".q { color: green; }\n");
+
+    let out = temp_dir("queried-out");
+    build(&dir, &out, &[]);
+
+    let mut files = Vec::new();
+    collect_files(&out, &out, &mut files);
+    files.sort();
+    assert_eq!(files, vec!["react/src/App.jsx", "react/src/q.css"], "{files:?}");
+
+    let app = fs::read_to_string(out.join("react/src/App.jsx")).expect("app");
+    assert!(app.contains("./q.css?inline"), "{app}");
+    assert!(app.contains("./q.css#frag"), "{app}");
+    assert!(app.contains("import \"./q.css\";"), "{app}");
+    assert_eq!(
+        fs::read_to_string(out.join("react/src/q.css")).expect("q css"),
+        fs::read_to_string(dir.join("src/q.css")).expect("fixture q css")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&out);
+}
+
+#[test]
+fn missing_queried_stylesheet_import_is_reported() {
+    let dir = temp_dir("queried-missing");
+    write(
+        &dir,
+        "mitosis.config.json",
+        r#"{"files":"src/**/*.lite.tsx","targets":["react"],"dest":"dist"}"#,
+    );
+    write(
+        &dir,
+        "src/App.lite.tsx",
+        "import './missing.css?inline';\n\nexport default function App() { return <div>app</div>; }\n",
+    );
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .output()
+        .expect("start build");
+    assert_ne!(output.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("src/App.lite.tsx"), "stderr: {stderr}");
+    assert!(stderr.contains("./missing.css?inline"), "stderr: {stderr}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn absolute_and_package_stylesheet_imports_are_left_alone() {
     let dir = temp_dir("external");
     write(
