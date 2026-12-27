@@ -3819,3 +3819,27 @@ fn generate_modern(component: &Value, _path: &str) -> String {
     result.push('\n');
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn use_metadata_tag_name_sets_custom_element() {
+        let component = crate::build(
+            r#"import { useMetadata } from '@builder.io/mitosis';
+useMetadata({ tagName: 'x-meta-card' });
+export default function MetaCard(props) {
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .unwrap();
+        let out = generate(
+            &component,
+            "meta-card.lite.tsx",
+            crate::codegen::Options::MODERN,
+        )
+        .unwrap();
+        assert!(out.contains("@customElement(\"x-meta-card\")"), "{out}");
+    }
+}

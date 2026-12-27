@@ -433,6 +433,37 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
     normal
 }
 
+fn with_loop_key(node: &Value, key_binding: Option<&Value>) -> Value {
+    let Some(key_binding) = key_binding else {
+        return node.clone();
+    };
+    let name = node.get("name").and_then(Value::as_str).unwrap_or("div");
+    let is_text = node
+        .get("properties")
+        .and_then(Value::as_object)
+        .is_some_and(|p| p.contains_key("_text"))
+        || node
+            .get("bindings")
+            .and_then(Value::as_object)
+            .is_some_and(|b| b.contains_key("_text"));
+    let has_own_key = node
+        .get("bindings")
+        .and_then(Value::as_object)
+        .is_some_and(|b| b.contains_key("key"))
+        || node
+            .get("properties")
+            .and_then(Value::as_object)
+            .is_some_and(|p| p.contains_key("key"));
+    if matches!(name, "Show" | "For" | "Fragment") || is_text || has_own_key {
+        return node.clone();
+    }
+    let mut cloned = node.clone();
+    if let Some(bindings) = cloned.get_mut("bindings").and_then(Value::as_object_mut) {
+        bindings.insert("key".to_string(), key_binding.clone());
+    }
+    cloned
+}
+
 fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     let prec = " ".repeat(indent);
     let each = transform_code(binding_code(node, "each").unwrap_or(""), ctx.keys, ctx.signals, ctx.plains);
@@ -450,7 +481,18 @@ fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     lines.push(format!("{prec}<For each={{{each}}}>"));
     lines.push(format!("{prec}  {{({for_name}, _index) => {{"));
     lines.push(format!("{prec}    const {index_name} = _index();"));
-    let children = node_children(node);
+    let key_binding = if ctx.modern {
+        node.get("bindings")
+            .and_then(Value::as_object)
+            .and_then(|b| b.get("key"))
+            .cloned()
+    } else {
+        None
+    };
+    let children: Vec<Value> = node_children(node)
+        .iter()
+        .map(|c| with_loop_key(c, key_binding.as_ref()))
+        .collect();
     if children.len() == 1 {
         let child_lines = render_node(&children[0], ctx, indent + 6);
         let stripped: Vec<String> = child_lines.iter().map(|l| l.trim().to_string()).collect();
@@ -468,7 +510,7 @@ fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         if needs_wrapper {
             lines.push(format!("{prec}    return ("));
             lines.push(format!("{prec}      <>"));
-            for c in children {
+            for c in &children {
                 lines.extend(render_node(c, ctx, indent + 8));
             }
             lines.push(format!("{prec}      </>"));

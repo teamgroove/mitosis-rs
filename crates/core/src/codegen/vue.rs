@@ -476,8 +476,13 @@ fn indent_str(indent: usize) -> String {
     "  ".repeat(indent)
 }
 
-fn process_for_keys(node: &mut Value) {
+fn process_for_keys(node: &mut Value, modern: bool) {
     if node.get("name").and_then(Value::as_str) == Some("For") {
+        if !modern
+            && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
+        {
+            bindings.remove("key");
+        }
         let mut key_binding: Option<Value> = None;
         if let Some(first) = node.get_mut("children").and_then(Value::as_array_mut).and_then(|a| a.first_mut())
             && let Some(bindings) = first.get_mut("bindings").and_then(Value::as_object_mut)
@@ -492,7 +497,7 @@ fn process_for_keys(node: &mut Value) {
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for child in children {
-            process_for_keys(child);
+            process_for_keys(child, modern);
         }
     }
 }
@@ -1488,7 +1493,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     let css = css_to_string(&styles);
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
-            process_for_keys(child);
+            process_for_keys(child, modern);
         }
     }
 
