@@ -43,21 +43,24 @@ believe the IR needs a change, stop and ask the coordinator), `docs/content/JSX-
 
 ## Rules
 
-1. **Existing goldens must stay byte-identical.** `python3 scripts/compare.py` compares
+1. **Read with lean-ctx, not with raw shell.** `ctx_read` for files (never `cat`/`sed -n`),
+   `ctx_grep`/`ctx_find` for searches (never `grep -rn`/`find` over the tree), `ctx_shell` for
+   build and test output so only the summary enters your context, `ctx_diff` for large diffs.
+   Raw `grep` only when ctx cannot answer the question, and then with a bounded pattern.
+   A lane without this sentence reads raw: measured 30–68 shell reads per lane against
+   0–6 ctx calls.
+2. **Existing goldens must stay byte-identical.** `python3 scripts/compare.py` compares
    against recorded goldens under `testdata/golden/`. Do not regenerate or edit any
    existing golden. **If a golden changes, stop and report why instead of regenerating
    it.**
-2. **Gate before you report:** `./scripts/check.sh` must be green (build, tests, clippy
+3. **Gate before you report:** `./scripts/check.sh` must be green (build, tests, clippy
    `-D warnings`, goldens, no machine-local paths). Paste the step results in your
    report.
-3. **Commit** in English with conventional prefix (`feat(core):`) and mention the bean
+4. **Commit** in English with conventional prefix (`feat(core):`) and mention the bean
    id `mitosis-rs-ulv4` in the message. Do not push.
-4. **Before you report**, run `git merge main` inside your branch so integration state
+5. **Before you report**, run `git merge main` inside your branch so integration state
    is visible. If that merge has conflicts, do not drop either side's work: stop and
    report the conflicted files so the coordinator resolves them.
-5. Token discipline: read the skill `lean-ctx-discipline` and use
-   `ctx_read`/`ctx_search`/`ctx_shell` (in opencode via `execute` and
-   `tools["lean-ctx"]`) instead of raw reads/greps/shell where available.
 
 ## Report
 
