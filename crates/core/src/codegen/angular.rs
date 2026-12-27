@@ -480,7 +480,7 @@ fn css_property_name(key: &str) -> String {
         })
 }
 
-fn collect_css_node(node: &mut Value, ctx: &Ctx) {
+fn collect_css_node(node: &mut Value, blocks: &RefCell<Vec<(String, String)>>) {
     let css_code = node
         .get("bindings")
         .and_then(Value::as_object)
@@ -498,7 +498,7 @@ fn collect_css_node(node: &mut Value, ctx: &Ctx) {
                 &|key| css_property_name(key),
             )
             .join("\n");
-            let mut blocks = ctx.css_blocks.borrow_mut();
+            let mut blocks = blocks.borrow_mut();
             if !blocks.iter().any(|(name, _)| name == &class) {
                 blocks.push((class.clone(), block));
             }
@@ -533,7 +533,7 @@ fn collect_css_node(node: &mut Value, ctx: &Ctx) {
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for child in children {
-            collect_css_node(child, ctx);
+            collect_css_node(child, blocks);
         }
     }
 }
@@ -1248,21 +1248,22 @@ pub fn generate(
     _path: &str,
     options: super::Options,
 ) -> Result<String, String> {
+    let mut comp = component.clone();
+    let css_blocks = RefCell::new(Vec::new());
+    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            collect_css_node(child, &css_blocks);
+        }
+    }
+    let component = &comp;
     let (inputs, outputs) = collect_props(component);
     let mut ctx = Ctx {
         outputs: &outputs,
         trackby_methods: Vec::new(),
         trackby_map: HashMap::new(),
-        css_blocks: RefCell::new(Vec::new()),
+        css_blocks,
         modern: options.modern,
     };
-    let mut comp = component.clone();
-    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
-        for child in children {
-            collect_css_node(child, &ctx);
-        }
-    }
-    let component = &comp;
     if let Some(children) = component.get("children").and_then(Value::as_array) {
         for child in children {
             collect_trackby(child, &mut ctx);

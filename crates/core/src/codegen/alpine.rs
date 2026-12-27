@@ -156,7 +156,6 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, super::css::CssO
                 styles.push((base, parsed));
             }
         }
-        return;
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {

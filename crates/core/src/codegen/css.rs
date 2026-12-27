@@ -1093,6 +1093,8 @@ mod tests {
         include_str!("../../../../testdata/challenges/media-query.lite.tsx");
     const MEDIA_DYNAMIC_FIXTURE: &str =
         include_str!("../../../../testdata/challenges/media-query-dynamic.lite.tsx");
+    const MEDIA_NESTED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/media-query-nested.lite.tsx");
 
     #[test]
     fn media_query_fixtures_cover_all_targets_including_swift() {
@@ -1151,6 +1153,50 @@ mod tests {
                     out.matches("class=").count() <= 1,
                     "{target} duplicated the class attribute:\n{out}"
                 );
+
+                // Both the root div and the child span carry a dynamic css
+                // value, so every target that expresses inline styles must
+                // preserve two dynamic style bindings (not only the root).
+                let markers: &[&str] = match *target {
+                    "react" | "preact" | "rsc" | "qwik" | "taro" | "reactNative"
+                    | "solid" => &["props.color"],
+                    "svelte" => &["style={`"],
+                    "vue" => &[":style=\""],
+                    "html" => &["Object.assign(el.style,"],
+                    "webcomponent" | "customElement" => &["Object.assign(el.style,"],
+                    "angular" => &["[ngStyle]=\""],
+                    "stencil" => &["style={{"],
+                    "lit" => &["style=\"color: ${"],
+                    "alpine" => &["x-bind:style=\""],
+                    "marko" => &["style=({ color: "],
+                    "template" => &["style=\"color: ${"],
+                    "mitosis" => &["css={{"],
+                    "liquid" | "swift" => &[],
+                    other => panic!("unexpected target {other}"),
+                };
+                // Compat solid leaves flat dynamic css on the original css
+                // prop instead of converting the child to an inline style.
+                let expected = if *target == "solid" && !options.modern {
+                    1
+                } else {
+                    2
+                };
+                for marker in markers {
+                    assert!(
+                        out.matches(marker).count() >= expected,
+                        "{target} lost a dynamic style binding ({marker}):\n{out}"
+                    );
+                }
+                if *target == "angular" {
+                    assert!(out.contains("@Input() cls;"), "{out}");
+                    assert!(out.contains("@Input() color;"), "{out}");
+                }
+                if *target == "liquid" {
+                    assert!(
+                        !out.contains("style="),
+                        "liquid cannot express dynamic style bindings:\n{out}"
+                    );
+                }
             }
         }
 
@@ -1226,5 +1272,35 @@ mod tests {
         assert!(swift.contains("let color: Any"), "{swift}");
         assert!(!swift.contains("@media"), "{swift}");
         assert!(!swift.contains("props.color"), "{swift}");
+    }
+
+    #[test]
+    fn child_css_survives_recursive_collection_in_alpine_and_liquid() {
+        let nested = crate::build(MEDIA_NESTED_FIXTURE).expect("media-query-nested fixture");
+
+        let alpine = super::super::generate(
+            "alpine",
+            &nested,
+            "media-query-nested.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("alpine");
+        assert!(
+            alpine.contains("x-bind:style=\"{ color: color }\""),
+            "{alpine}"
+        );
+        assert!(alpine.contains("@media (max-width: 500px)"), "{alpine}");
+
+        let liquid = super::super::generate(
+            "liquid",
+            &nested,
+            "media-query-nested.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("liquid");
+        assert!(liquid.contains(".span {"), "{liquid}");
+        assert!(liquid.contains("font-weight: bold;"), "{liquid}");
+        assert!(liquid.contains("@media (max-width: 500px)"), "{liquid}");
+        assert!(!liquid.contains("color: props.color"), "{liquid}");
     }
 }
