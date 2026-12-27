@@ -990,19 +990,8 @@ pub fn generate_context(context: &Value) -> Result<String, String> {
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or("Context");
-    let reactive = context.get("type").and_then(Value::as_str) == Some("reactive");
-    let import = if reactive {
-        "import { writable } from \"svelte/store\";\n\n"
-    } else {
-        ""
-    };
-    let value = if reactive {
-        format!("writable({object})")
-    } else {
-        object
-    };
     Ok(format!(
-        "{import}const key = Symbol();\n\nexport default {{\n  {name}: {value},\n  key,\n}};\n"
+        "const key = Symbol();\n\nexport default {{\n  {name}: {object},\n  key,\n}};\n"
     ))
 }
 
@@ -1017,7 +1006,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             collect_css_node(child, &mut styles, &mut counts, &mut hashes);
         }
     }
-    let css = css_to_string(&styles);
+    let css = super::css::merge_component_style(css_to_string(&styles), &comp);
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             process_for_keys(child, modern);
