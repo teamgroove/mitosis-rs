@@ -1225,7 +1225,7 @@ fn generate_compat(component: &Value) -> String {
     let props = collect_props(&comp);
     let mut styles = Vec::new();
     collect_css_compat(&mut comp, &mut styles);
-    let css = render_css_compat(&styles);
+    let css = super::css::merge_component_style(render_css_compat(&styles), &comp);
 
     let html_ok = !html_format_fails(&comp);
     let ts_ok = !(html_ok && has_quote_split_error(&comp));
@@ -3367,7 +3367,7 @@ fn collect_modern_attrs(
     attrs
 }
 
-fn render_modern_css(styles: &[CssDecl], indent: usize) -> Vec<String> {
+fn render_modern_css(styles: &[CssDecl], component_css: Option<&str>, indent: usize) -> Vec<String> {
     let sp = " ".repeat(indent);
     let inner = " ".repeat(indent + 2);
     let mut lines = vec![format!("{sp}static styles = css`")];
@@ -3378,6 +3378,15 @@ fn render_modern_css(styles: &[CssDecl], indent: usize) -> Vec<String> {
             &|key| css_property_name(key),
         ) {
             lines.push(format!("{inner}{line}"));
+        }
+    }
+    if let Some(raw) = component_css {
+        for line in raw.lines() {
+            if line.trim().is_empty() {
+                lines.push(String::new());
+            } else {
+                lines.push(format!("{inner}{line}"));
+            }
         }
     }
     lines.push(format!("{sp}`;"));
@@ -3617,6 +3626,7 @@ fn generate_modern(component: &Value, _path: &str) -> String {
     let (exact_children, needs_children) = scan_children_usage(&comp);
     let mut styles = Vec::new();
     collect_css_compat(&mut comp, &mut styles);
+    let component_css = super::css::component_style(&comp);
 
     let props = collect_modern_props(&comp, exact_children, needs_children);
     let (state_fields, state_members) = collect_modern_state(&comp);
@@ -3686,7 +3696,7 @@ fn generate_modern(component: &Value, _path: &str) -> String {
 
     let mut imports = Vec::new();
     let mut lit_names = vec!["LitElement", "html"];
-    if !styles.is_empty() {
+    if !styles.is_empty() || component_css.is_some() {
         lit_names.push("css");
     }
     if needs_spread {
@@ -3758,8 +3768,8 @@ fn generate_modern(component: &Value, _path: &str) -> String {
     ));
 
     let mut sections: Vec<Vec<String>> = Vec::new();
-    if !styles.is_empty() {
-        sections.push(render_modern_css(&styles, 2));
+    if !styles.is_empty() || component_css.is_some() {
+        sections.push(render_modern_css(&styles, component_css.as_deref(), 2));
     }
     if !info.props.is_empty() {
         let mut section = Vec::new();
@@ -3877,6 +3887,36 @@ fn generate_modern(component: &Value, _path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn use_style_emits_raw_css_in_modern_and_compat() {
+        const USE_STYLE: &str =
+            include_str!("../../../../testdata/challenges/use-style-combined.lite.tsx");
+        let component = crate::build(USE_STYLE).expect("styled fixture");
+        for options in [
+            super::super::Options::MODERN,
+            super::super::Options::COMPAT,
+        ] {
+            let out = generate(&component, "use-style-combined.lite.tsx", options).unwrap();
+            assert!(out.contains("border: 1px solid black;"), "{out}");
+            assert!(out.contains("padding: 4px;"), "{out}");
+        }
+        let modern = generate(
+            &component,
+            "use-style-combined.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .unwrap();
+        assert!(modern.contains("static styles = css`"), "{modern}");
+        assert!(modern.contains("import { LitElement, html, css }"), "{modern}");
+        let compat = generate(
+            &component,
+            "use-style-combined.lite.tsx",
+            super::super::Options::COMPAT,
+        )
+        .unwrap();
+        assert!(compat.contains("<style>"), "{compat}");
+    }
 
     #[test]
     fn use_metadata_tag_name_sets_custom_element() {

@@ -738,6 +738,7 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
     for child in children {
         walk_uses(child, &mut core_uses, &mut custom_uses);
     }
+    let component_style = super::css::component_style(component);
     let mut core_names = Vec::new();
     if has_state {
         core_names.push("useStore".to_string());
@@ -749,6 +750,9 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
     }
     if forward_ref {
         core_names.push("forwardRef".to_string());
+    }
+    if component_style.is_some() {
+        core_names.push("useStyle".to_string());
     }
     core_names.extend(core_uses);
 
@@ -788,6 +792,12 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
     }
 
     let mut sections: Vec<String> = Vec::new();
+    if let Some(css) = &component_style {
+        sections.push(format!(
+            "  useStyle(`{}`);",
+            super::css::escape_template_literal(css)
+        ));
+    }
     for r in &refs {
         let argument = r.argument.trim();
         let argument = if argument.is_empty() { "null" } else { argument };
@@ -836,4 +846,29 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
         out.push_str("\n}\n");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn use_style_emits_call_and_import() {
+        const USE_STYLE: &str =
+            include_str!("../../../../testdata/challenges/use-style-combined.lite.tsx");
+        let component = crate::build(USE_STYLE).expect("styled fixture");
+        let out = generate(
+            &component,
+            "use-style-combined.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .unwrap();
+        assert!(out.contains("useStyle"), "{out}");
+        assert!(out.contains("useStyle(`"), "{out}");
+        assert!(out.contains("border: 1px solid black;"), "{out}");
+        assert!(out.contains("padding: \"4px\""), "{out}");
+        if let Err(err) = crate::build(&out) {
+            panic!("generated mitosis output does not parse: {err}\n{out}");
+        }
+    }
 }

@@ -282,7 +282,8 @@ fn generate_impl(component: &Value) -> String {
                 .join("\n")
         })
         .unwrap_or_default();
-    if !styles.is_empty() {
+    let component_css = super::css::component_style(&comp);
+    if !styles.is_empty() || component_css.is_some() {
         let rules = styles
             .iter()
             .filter(|(_, style)| !style.is_empty())
@@ -292,7 +293,8 @@ fn generate_impl(component: &Value) -> String {
             })
             .collect::<Vec<_>>()
             .join(" ");
-        body.push_str(&format!("<style>{rules}</style>"));
+        let content = super::css::merge_component_style(rules, &comp);
+        body.push_str(&format!("<style>{content}</style>"));
     }
     let body = collapse_ws_keep_edges(&body);
     let state = render_state(&comp);
@@ -1037,6 +1039,22 @@ export default function RefBox(props) {
 export default forwardRef(function ForwardInput(props, ref) {
     return <input ref={ref} value={props.value} />;
 });"#;
+
+    #[test]
+    fn use_style_emits_raw_css_in_style_tag() {
+        const USE_STYLE: &str =
+            include_str!("../../../../testdata/challenges/use-style-combined.lite.tsx");
+        let component = crate::build(USE_STYLE).expect("styled fixture");
+        let out = generate(
+            &component,
+            "use-style-combined.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .unwrap();
+        assert!(out.contains("<style>"), "{out}");
+        assert!(out.contains("border: 1px solid black;"), "{out}");
+        assert!(out.contains("padding: 4px;"), "{out}");
+    }
 
     #[test]
     fn use_ref_and_forward_ref_emit_safe_no_op() {

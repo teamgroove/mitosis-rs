@@ -33,7 +33,8 @@ pub fn generate(
 
     let imports = render_imports(component, options);
     let class_block = render_class(component, &state, has_props);
-    let style_block = render_style_block(&styles);
+    let component_css = super::css::component_style(component);
+    let style_block = render_style_block(&styles, component_css.as_deref());
     let template = render_template(&json, &ctx);
 
     let mut out = String::new();
@@ -298,8 +299,11 @@ fn dash_case(s: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-fn render_style_block(styles: &[(String, super::css::CssObject)]) -> String {
-    if styles.is_empty() {
+fn render_style_block(
+    styles: &[(String, super::css::CssObject)],
+    component_css: Option<&str>,
+) -> String {
+    if styles.is_empty() && component_css.is_none() {
         return String::new();
     }
     let mut lines = vec!["style {".to_string()];
@@ -313,6 +317,15 @@ fn render_style_block(styles: &[(String, super::css::CssObject)]) -> String {
             &|key| dash_case(key),
         ) {
             lines.push(format!("  {line}"));
+        }
+    }
+    if let Some(raw) = component_css {
+        for line in raw.lines() {
+            if line.trim().is_empty() {
+                lines.push(String::new());
+            } else {
+                lines.push(format!("  {line}"));
+            }
         }
     }
     lines.push("}".to_string());
@@ -1141,6 +1154,22 @@ export default function RefBox(props) {
 export default forwardRef(function ForwardInput(props, ref) {
     return <input ref={ref} value={props.value} />;
 });"#;
+
+    #[test]
+    fn use_style_emits_raw_css_in_style_block() {
+        const USE_STYLE: &str =
+            include_str!("../../../../testdata/challenges/use-style-combined.lite.tsx");
+        let component = crate::build(USE_STYLE).expect("styled fixture");
+        let out = generate(
+            &component,
+            "use-style-combined.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .unwrap();
+        assert!(out.contains("style {"), "{out}");
+        assert!(out.contains("border: 1px solid black;"), "{out}");
+        assert!(out.contains("padding: 4px;"), "{out}");
+    }
 
     #[test]
     fn use_ref_and_forward_ref_emit_safe_no_op() {
