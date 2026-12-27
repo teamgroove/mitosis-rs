@@ -119,9 +119,12 @@ package name). Nothing is published yet.
 `adapters/python/` contains the Python adapter package (`mitosis-rs` v0.0.3 in
 `pyproject.toml`) and can be installed from a checkout with
 `pip install -e adapters/python` (or the `uv pip` equivalent in
-`adapters/python/README.md`). There is no `mitosis-rs` release on PyPI and no
-release-workflow publication step; publishing needs a PyPI account/Trusted
-Publisher (external blocker).
+`adapters/python/README.md`). The adapter bundles
+`adapters/python/mitosis_rs/mitosis_rs_component.wasm`;
+`scripts/check-python-component.sh` verifies it against a fresh build of the
+current core, and `--refresh` rebuilds and replaces it. There is no
+`mitosis-rs` release on PyPI and no release-workflow publication step;
+publishing needs a PyPI account/Trusted Publisher (external blocker).
 
 ### apt/rpm/AUR — later
 
