@@ -60,9 +60,33 @@ fingerprint() {
 case "${1:-}" in
     "") ;;
     --refresh) ;;
+    --source-only) ;;
     -h|--help) usage; exit 0 ;;
     *) echo "error: unknown argument: $1" >&2; usage >&2; exit 2 ;;
 esac
+
+# --source-only proves the artifact still belongs to the current source without compiling the
+# release WebAssembly. Compiling it costs minutes per run (oxc, release, wasm32-wasip2); four
+# lanes each running the full chain pushed an 8-core box to load 11. The byte build stays in CI,
+# where it happens once per tag instead of once per gate.
+if [ "${1:-}" = "--source-only" ]; then
+    if [ ! -s "$BUNDLED" ]; then
+        echo "STALE: bundled component is missing: $BUNDLED" >&2
+        exit 1
+    fi
+    [ -s "$SIDECAR" ] || { echo "STALE: no source fingerprint next to $BUNDLED" >&2; exit 1; }
+    current_fp="$(fingerprint)"
+    recorded_fp="$(tr -d '[:space:]' <"$SIDECAR")"
+    if [ "$current_fp" != "$recorded_fp" ]; then
+        echo "STALE: the bundled component was built from a different source or toolchain" >&2
+        echo "  source then: $recorded_fp" >&2
+        echo "  source now:  $current_fp" >&2
+        echo "  refresh with: scripts/check-python-component.sh --refresh" >&2
+        exit 1
+    fi
+    echo "OK: bundled component matches the current source (fingerprint ${recorded_fp:0:12}, no build)"
+    exit 0
+fi
 
 if ! command -v rustup >/dev/null 2>&1 || \
    ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then
