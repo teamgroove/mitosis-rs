@@ -22,7 +22,8 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         .as_ref()
         .map(|m| m.component.clone())
         .unwrap_or_else(|| component.clone());
-    let media_css = super::css::hoist_media_css(&mut media_component);
+    let mut media_css = super::css::hoist_media_css(&mut media_component);
+    media_css = super::css::merge_component_style(media_css, component);
     let component = &media_component;
     let name = component
         .get("name")

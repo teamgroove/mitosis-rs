@@ -533,7 +533,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `useStore` | supported | `collect_state` (`builder/mod.rs:574-672`) and `collect_object_state` (`674-743`) build properties, methods, getters/setters; `props-getters` challenge. Binding name `state` is still required in practice (not enforced); `state.x++` in a modern React inline handler emits invalid output — write `state.x = state.x + 1` |
 | `useState` | supported | array destructuring and setter rewriting in `collect_state`; `counter`, `form` fixtures; gate t2/t9 |
 | `useRef` | supported | builder collects `useRef<T>(argument)` into IR `refs` (`builder/mod.rs:1723-1740`, test ~2964); `refs_of`/`is_forward_ref` (`codegen/mod.rs:225-252`) feed target idioms: React/RN/Preact/RSC/Taro/Mitosis `useRef`, Vue `ref` + template ref, Svelte `let` + `bind:this`, Solid `createSignal` + `ref={setter}`, Lit `@query` (modern and compat), Alpine `x-ref`; `use-ref` challenge. Unsupported targets (html, angular, qwik, stencil, marko, swift, webcomponent, template, liquid) still leave refs dangling — tracked in `mitosis-rs-1zzk` |
-| `useStyle` | missing | **accepted but dropped**: no builder handling and no emitted stylesheet (only Qwik's internal `useStylesScoped$`); calls vanish |
+| `useStyle` | supported | builder `collect_style` (`builder/mod.rs:1633-1675`) parses file-level and body `useStyle(\`...\`)` calls into IR `style` (missing argument, interpolated templates and non-literals are rejected); `component_style` / `merge_component_style` (`codegen/css.rs:355-400`) feed the stylesheet per target: React/Solid/Preact/RSC/Taro style tag, Vue `<style scoped>`, Svelte/HTML style block, Qwik `useStylesScoped`, Angular styles array, Stencil styles, webcomponent/customElement shadow DOM style; `use-style` challenge. Not wired: Lit, Alpine, Liquid, Marko, template and mitosis passthrough; React Native and Swift have no CSS stylesheet model; escaping and multiple-call edge cases are P3 follow-ups |
 | `onInit` | supported | `collect_hooks` (`builder/mod.rs:745-830`) treats `onInit(...)` like `onMount(...)` (same IR slot), so every target that emits `onMount` emits it; `hook-oninit` challenge |
 | `onMount` | supported | `collect_hooks` stores `{code, onSSR}`; `hook-onmount` challenge; React emits `useEffect(..., [])` |
 | `onUnMount` | supported | `hooks.onUnMount` in `collect_hooks`; `hook-onunmount` challenge; React emits cleanup |
@@ -551,7 +551,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser, rule renderer and hoister (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `parse_level_with_dynamic`, `codegen/css.rs:168-760`); nested dynamic declarations are preserved via class-scoped `--<class>-dyn-N` inline custom properties referenced by the media/conditional block; media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro, with a `?? ""` guard on merged dynamic class bindings; non-React/Solid targets route dynamic declarations to inline style bindings/CSS strings (no duplicate `class` attrs), Angular declares `@Input` for dynamic-style-only props, and Alpine/Liquid recurse into child CSS nodes. React Native strips nested media blocks while keeping flat styles, Liquid omits dynamic style bindings, and Swift emits no CSS. Fixtures `media-query`, `media-query-dynamic`, `media-query-nested` cover all targets modern+compat |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:988-993`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **14 supported**, **5 partial**, **1 missing** (20 features).
+Counts: **15 supported**, **5 partial**, **0 missing** (20 features).
 
 ### Other checked points
 
@@ -575,11 +575,11 @@ covered corpus.
 
 Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Show>`,
 `<For>`, props, attributes and `props.children`; they do **not** exercise
-`useStyle` or top-level `useDefaultProps`. `testdata/project-context/` adds a
+top-level `useDefaultProps`. `testdata/project-context/` adds a
 project fixture with a `theme.context.lite.ts` module and a consuming component.
 `testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata,
 `useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`,
-`media-query-nested`), refs (`use-ref`, `forward-ref`) and
+`media-query-nested`), refs (`use-ref`, `forward-ref`), `useStyle` (`use-style`) and
 control-flow fallbacks, including `hook-oninit`,
 `meta-usemetadata`, `show-else` and `for-key`; original-matching challenges are compared
 live against the original by `scripts/challenges.py` (`hook-oninit` uses the shared

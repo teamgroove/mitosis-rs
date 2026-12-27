@@ -943,4 +943,35 @@ export default createContext({
             assert!(err.contains("not supported"), "{target}: {err}");
         }
     }
+
+    #[test]
+    fn use_style_emits_stylesheet_in_css_targets() {
+        let source = r#"import { useStyle } from '@builder.io/mitosis';
+
+export default function StyledBox() {
+    useStyle(`
+        button {
+            font-size: 12px;
+        }
+    `);
+    return <button type="button">Button</button>;
+}"#;
+        let component = build(source).expect("valid component");
+        for target in ["react", "solid", "vue", "svelte", "html", "qwik", "angular", "stencil", "webcomponent"] {
+            for options in [Options::MODERN, Options::COMPAT] {
+                let out = generate(target, &component, "use-style.lite.tsx", options)
+                    .unwrap_or_else(|err| panic!("{target} failed: {err}"));
+                assert!(out.contains("font-size: 12px;"), "{target}:\n{out}");
+            }
+        }
+        let react = generate("react", &component, "use-style.lite.tsx", Options::MODERN)
+            .expect("react");
+        assert!(react.contains("<style>{`button {"), "{react}");
+        let vue = generate("vue", &component, "use-style.lite.tsx", Options::MODERN)
+            .expect("vue");
+        assert!(vue.contains("<style scoped>"), "{vue}");
+        let svelte = generate("svelte", &component, "use-style.lite.tsx", Options::MODERN)
+            .expect("svelte");
+        assert!(svelte.contains("<style>"), "{svelte}");
+    }
 }
