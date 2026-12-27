@@ -62,6 +62,9 @@ shape and emitter. Do not assume annotations are reachable — prove it.
      sidecar changes),
    - new tests/fixtures under `crates/core/tests/`, `crates/build/tests/`,
      `testdata/typed/**`, `testdata/project-types/**`.
+   - `.github/workflows/release.yml` and a focused script under `scripts/` (e.g.
+     `scripts/check-types.sh`): add a CI test-job step that emits typed fixtures and
+     checks emitted .d.ts against emitted components with TypeScript.
    Do **not** touch `docs/content/JSX-LITE.md` or other docs (coordinator updates after
    merge; report suggested wording), `.beans/**`, `scripts/check.sh`,
    `testdata/golden/**`, `testdata/components/**`, existing challenge fixtures,
@@ -84,9 +87,13 @@ shape and emitter. Do not assume annotations are reachable — prove it.
    props yield `any` and the file header comment says so instead of inventing a type.
    Do not inline types into compat output; `--compat` bytes must not change.
 5. **Acceptance verification.** Three real components with typed props produce a `.d.ts`
-   that passes `tsc --noEmit` against the emitted `.tsx` (local TypeScript is at
-   `docs/node_modules/.bin/tsc` or `examples/javascript/node/node_modules/.bin/tsc`; use
-   `--noEmit` and a temp dir/config if needed). Add Rust tests asserting IR prop types,
+   that passes the exact command `npx -y -p typescript@5 tsc --noEmit --strict` against the
+   emitted `.tsx` (alongside its `.d.ts`; a negative test with a wrong type must fail with
+   e.g. TS2322). TypeScript is not globally installed; npx caches outside the repo, keeping
+   the worktree clean. If TypeScript cannot be reached (no network), report BLOCKED with
+   that reason rather than dropping the acceptance. Add a test-job step in
+   `.github/workflows/release.yml` that runs the emitted-type check on the typed fixtures
+   in CI (script under `scripts/`). Add Rust tests asserting IR prop types,
    d.ts content, untyped `any` header, and compat byte-identity; run the tsc check in
    your report with exact command/exit code. Goldens byte-identical; if a golden changes,
    stop and report instead of regenerating it.
