@@ -10,7 +10,12 @@ use std::collections::HashMap;
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let modern = options.modern.then(|| prepare_modern(component));
     let is_modern = options.modern;
-    let component = modern.as_ref().map(|m| &m.component).unwrap_or(component);
+    let mut media_component = modern
+        .as_ref()
+        .map(|m| m.component.clone())
+        .unwrap_or_else(|| component.clone());
+    let media_css = super::css::hoist_media_css(&mut media_component);
+    let component = &media_component;
     let name = component
         .get("name")
         .and_then(Value::as_str)
@@ -187,6 +192,10 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             }
         }
         out.push_str("    >\n");
+        if !media_css.is_empty() {
+            out.push_str(&render_style_tag(&media_css, 6));
+            out.push('\n');
+        }
         if children.len() == 1 {
             out.push_str(&render_node_ex(&children[0], 6, true, is_modern));
         } else {
@@ -199,6 +208,23 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             );
         }
         out.push_str(&format!("\n    </{pname}.Provider>\n  );\n"));
+    } else if !media_css.is_empty() {
+        out.push_str("  return (\n    <>\n");
+        out.push_str(&render_style_tag(&media_css, 6));
+        out.push('\n');
+        if children.len() == 1 {
+            out.push_str(&render_node_ex(&children[0], 6, true, is_modern));
+            out.push('\n');
+        } else if !children.is_empty() {
+            for (idx, child) in children.iter().enumerate() {
+                if idx > 0 {
+                    out.push('\n');
+                }
+                out.push_str(&render_node_ex(child, 6, true, is_modern));
+            }
+            out.push('\n');
+        }
+        out.push_str("    </>\n  );\n");
     } else {
     let root_text = children.len() == 1 && child_text_inline(&children[0]).is_some();
     let root_special = children.len() == 1
@@ -938,6 +964,11 @@ fn emit_effect(out: &mut String, lines: &[String], deps: &str) {
         out.push_str(&format!("    {line}\n"));
     }
     out.push_str(&format!("  }}, {deps});\n\n"));
+}
+
+fn render_style_tag(css: &str, indent: usize) -> String {
+    let escaped = super::css::escape_template_literal(css);
+    format!("{}<style>{{`{escaped}`}}</style>", " ".repeat(indent))
 }
 
 fn render_node_single_root(children: &[Value], modern: bool) -> String {

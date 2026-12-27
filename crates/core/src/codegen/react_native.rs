@@ -10,6 +10,7 @@ use std::collections::HashMap;
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> Result<String, String> {
     let mut transformed = component.clone();
     transform_native_tree(&mut transformed);
+    strip_media_css_blocks(&mut transformed);
 
     let modern = options.modern.then(|| prepare_modern(&transformed));
     let is_modern = options.modern;
@@ -444,6 +445,53 @@ fn transform_native_node(map: &mut serde_json::Map<String, Value>) {
     if let Some(bindings) = map.get_mut("bindings").and_then(Value::as_object_mut) {
         bindings.remove("class");
         bindings.remove("className");
+    }
+}
+
+fn strip_media_css_blocks(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let replacement = map
+                .get("bindings")
+                .and_then(Value::as_object)
+                .and_then(|b| b.get("css"))
+                .and_then(|b| b.get("code"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .and_then(|code| {
+                    let parsed = super::css::parse_css_object(&code);
+                    if parsed.has_blocks() {
+                        Some(super::css::strip_css_blocks(&code))
+                    } else {
+                        None
+                    }
+                });
+            if let Some(maybe_code) = replacement
+                && let Some(bindings) = map.get_mut("bindings").and_then(Value::as_object_mut)
+            {
+                match maybe_code {
+                    Some(code) => {
+                        if let Some(binding) =
+                            bindings.get_mut("css").and_then(Value::as_object_mut)
+                        {
+                            binding.insert("code".to_string(), Value::String(code));
+                        }
+                    }
+                    None => {
+                        bindings.remove("css");
+                    }
+                }
+            }
+            for child in map.values_mut() {
+                strip_media_css_blocks(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                strip_media_css_blocks(item);
+            }
+        }
+        _ => {}
     }
 }
 

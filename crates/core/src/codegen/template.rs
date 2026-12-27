@@ -201,69 +201,6 @@ fn simple_path(code: &str) -> bool {
     !expect_ident
 }
 
-fn css_decls(code: &str) -> String {
-    let converted = convert_quotes(code);
-    let trimmed = converted.trim();
-    let inner = trimmed
-        .strip_prefix('{')
-        .and_then(|s| s.strip_suffix('}'))
-        .unwrap_or(trimmed);
-    // Split top-level entries on commas or newlines.
-    let mut entries = Vec::new();
-    let mut cur = String::new();
-    let mut depth = 0i32;
-    let mut quote: Option<char> = None;
-    for c in inner.chars() {
-        if let Some(q) = quote {
-            cur.push(c);
-            if c == q {
-                quote = None;
-            }
-            continue;
-        }
-        match c {
-            '\'' | '"' | '`' => {
-                quote = Some(c);
-                cur.push(c);
-            }
-            '(' | '[' | '{' => {
-                depth += 1;
-                cur.push(c);
-            }
-            ')' | ']' | '}' => {
-                depth -= 1;
-                cur.push(c);
-            }
-            ',' if depth == 0 => {
-                if !cur.trim().is_empty() {
-                    entries.push(cur.trim().to_string());
-                }
-                cur.clear();
-            }
-            '\n' if depth == 0 => {
-                if !cur.trim().is_empty() {
-                    entries.push(cur.trim().to_string());
-                }
-                cur.clear();
-            }
-            _ => cur.push(c),
-        }
-    }
-    if !cur.trim().is_empty() {
-        entries.push(cur.trim().to_string());
-    }
-    let mut out = Vec::new();
-    for entry in entries {
-        let Some((k, v)) = entry.split_once(':') else {
-            continue;
-        };
-        let key = kebab_case(k.trim());
-        let val = v.trim().trim_matches('"');
-        out.push(format!("{key}: {val};"));
-    }
-    out.join(" ")
-}
-
 fn kebab_case(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
@@ -289,14 +226,14 @@ fn sanitize_class(name: &str) -> String {
     }
 }
 
-fn collect_css(node: &mut Value, styles: &mut Vec<(String, String)>) {
+fn collect_css(node: &mut Value, styles: &mut Vec<(String, super::css::CssObject)>) {
     let name = node_name(node).to_string();
     let css_code = binding_code(node, "css").map(str::to_string);
     if let Some(code) = css_code {
         let class = sanitize_class(&name);
-        let decls = css_decls(&code);
-        if !decls.is_empty() {
-            styles.push((class.clone(), decls));
+        let parsed = super::css::parse_css_object(&code);
+        if !parsed.is_empty() {
+            styles.push((class.clone(), parsed));
         }
         if let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut) {
             bindings.remove("css");
@@ -342,7 +279,11 @@ fn generate_impl(component: &Value) -> String {
     if !styles.is_empty() {
         let rules = styles
             .iter()
-            .map(|(class, decls)| format!(".{class} {{ {decls} }}"))
+            .filter(|(_, style)| !style.is_empty())
+            .map(|(class, style)| {
+                super::css::css_rule_lines(&format!(".{class}"), style, &|key| kebab_case(key))
+                    .join(" ")
+            })
             .collect::<Vec<_>>()
             .join(" ");
         body.push_str(&format!("<style>{rules}</style>"));

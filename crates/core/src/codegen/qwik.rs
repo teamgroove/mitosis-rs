@@ -683,28 +683,6 @@ fn format_import(symbols: &[String]) -> Vec<String> {
     lines
 }
 
-fn parse_css_decls(code: &str) -> Vec<(String, String)> {
-    let start = code.find('{').map(|i| i + 1).unwrap_or(0);
-    let end = code.rfind('}').unwrap_or(code.len());
-    let body = if end > start { &code[start..end] } else { code };
-    let mut decls = Vec::new();
-    for part in body.split(',') {
-        let piece = part.trim();
-        if piece.is_empty() {
-            continue;
-        }
-        if let Some((key, value)) = piece.split_once(':') {
-            let key = key.trim().trim_matches(|c| c == '\'' || c == '"');
-            let value = value
-                .trim()
-                .trim_matches(|c| c == '\'' || c == '"')
-                .trim();
-            decls.push((key.to_string(), value.to_string()));
-        }
-    }
-    decls
-}
-
 fn collect_css(component: &Value, component_name: &str) -> Vec<(String, String)> {
     fn walk(
         node: &Value,
@@ -733,13 +711,15 @@ fn collect_css(component: &Value, component_name: &str) -> Vec<(String, String)>
 fn render_css(rules: &[(String, String)]) -> String {
     let mut out = String::from("export const STYLES = `\n");
     for (class, code) in rules {
-        out.push_str(&format!(".{class} {{\n"));
-        for (prop, value) in parse_css_decls(code) {
-            // The Mitosis source writes style keys in React case (borderRadius).
-            // That is invalid in a CSS text — there border-radius applies.
-            out.push_str(&format!("  {}: {value};\n", css_property_name(&prop)));
+        let style = super::css::parse_css_object(code);
+        for line in super::css::css_rule_lines(
+            &format!(".{class}"),
+            &style,
+            &|prop| css_property_name(prop),
+        ) {
+            out.push_str(&line);
+            out.push('\n');
         }
-        out.push_str("}\n");
     }
     out.push_str("`;\n");
     out

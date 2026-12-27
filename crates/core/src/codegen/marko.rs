@@ -12,7 +12,7 @@ pub fn generate(
     let hash = hash_sum(component);
 
     let mut json = component.clone();
-    let mut styles: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let mut styles: Vec<(String, super::css::CssObject)> = Vec::new();
     if let Some(children) = json.get_mut("children").and_then(Value::as_array_mut) {
         for child in children {
             collect_css(child, &hash, &mut styles);
@@ -233,7 +233,7 @@ fn component_has_props(component: &Value) -> bool {
 fn collect_css(
     node: &mut Value,
     hash: &str,
-    styles: &mut Vec<(String, Vec<(String, String)>)>,
+    styles: &mut Vec<(String, super::css::CssObject)>,
 ) {
     let Some(obj) = node.as_object_mut() else {
         return;
@@ -254,7 +254,7 @@ fn collect_css(
             .unwrap_or("div")
             .to_string();
         let class_name = format!("{node_name}-{hash}");
-        let decls = parse_css_object(&code);
+        let decls = super::css::parse_css_object(&code);
         styles.push((class_name.clone(), decls));
         let properties = obj
             .entry("properties".to_string())
@@ -303,83 +303,22 @@ fn dash_case(s: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-fn parse_css_object(code: &str) -> Vec<(String, String)> {
-    let mut s = code.trim();
-    if s.starts_with('{') && s.ends_with('}') {
-        s = &s[1..s.len() - 1];
-    }
-    let mut parts = Vec::new();
-    let mut depth = 0i32;
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let mut escape = false;
-    for c in s.chars() {
-        if let Some(q) = quote {
-            current.push(c);
-            if escape {
-                escape = false;
-            } else if c == '\\' {
-                escape = true;
-            } else if c == q {
-                quote = None;
-            }
-            continue;
-        }
-        match c {
-            '\'' | '"' => {
-                quote = Some(c);
-                current.push(c);
-            }
-            '{' | '[' | '(' => {
-                depth += 1;
-                current.push(c);
-            }
-            '}' | ']' | ')' => {
-                depth -= 1;
-                current.push(c);
-            }
-            ',' if depth == 0 => {
-                parts.push(current.trim().to_string());
-                current.clear();
-            }
-            _ => current.push(c),
-        }
-    }
-    if !current.trim().is_empty() {
-        parts.push(current.trim().to_string());
-    }
-    let mut result = Vec::new();
-    for part in parts {
-        if let Some((k, v)) = part.split_once(':') {
-            let key = k.trim().trim_matches(|c| c == '\'' || c == '"');
-            let raw = v.trim();
-            if raw.starts_with('{') || raw.starts_with('[') {
-                continue;
-            }
-            let is_string = (raw.starts_with('\'') && raw.ends_with('\''))
-                || (raw.starts_with('"') && raw.ends_with('"'));
-            let value = if is_string && raw.len() >= 2 {
-                raw[1..raw.len() - 1].to_string()
-            } else {
-                raw.to_string()
-            };
-            result.push((dash_case(key), value));
-        }
-    }
-    result
-}
-
-fn render_style_block(styles: &[(String, Vec<(String, String)>)]) -> String {
+fn render_style_block(styles: &[(String, super::css::CssObject)]) -> String {
     if styles.is_empty() {
         return String::new();
     }
     let mut lines = vec!["style {".to_string()];
-    for (class_name, decls) in styles {
-        lines.push(format!("  .{class_name} {{"));
-        for (key, value) in decls {
-            lines.push(format!("    {key}: {value};"));
+    for (class_name, style) in styles {
+        if style.is_empty() {
+            continue;
         }
-        lines.push("  }".to_string());
+        for line in super::css::css_rule_lines(
+            &format!(".{class_name}"),
+            style,
+            &|key| dash_case(key),
+        ) {
+            lines.push(format!("  {line}"));
+        }
     }
     lines.push("}".to_string());
     lines.join("\n")

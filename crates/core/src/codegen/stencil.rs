@@ -798,67 +798,6 @@ fn css_property_name(prop: &str) -> String {
     out
 }
 
-fn parse_css_object(code: &str) -> Vec<(String, String)> {
-    let trimmed = code.trim();
-    let inner = if trimmed.starts_with('{') && trimmed.ends_with('}') {
-        &trimmed[1..trimmed.len() - 1]
-    } else {
-        trimmed
-    };
-    let mut entries: Vec<(String, String)> = Vec::new();
-    let mut parts: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut depth = 0i32;
-    let mut quote: Option<char> = None;
-    for c in inner.chars() {
-        if let Some(q) = quote {
-            current.push(c);
-            if c == q {
-                quote = None;
-            }
-            continue;
-        }
-        match c {
-            '\'' | '"' => {
-                quote = Some(c);
-                current.push(c);
-            }
-            '(' | '[' | '{' => {
-                depth += 1;
-                current.push(c);
-            }
-            ')' | ']' | '}' => {
-                depth -= 1;
-                current.push(c);
-            }
-            ',' if depth == 0 => {
-                parts.push(std::mem::take(&mut current));
-            }
-            _ => current.push(c),
-        }
-    }
-    if !current.trim().is_empty() {
-        parts.push(current);
-    }
-    for part in parts {
-        let part = part.trim().trim_end_matches(';').trim_end_matches(',');
-        if part.is_empty() {
-            continue;
-        }
-        let Some(colon) = part.find(':') else { continue };
-        let key = part[..colon].trim().trim_matches('"').trim_matches('\'').to_string();
-        let mut value = part[colon + 1..].trim().to_string();
-        value = value.trim_matches('\'').trim_matches('"').to_string();
-        // Remove quotes around quoted segments like '8px' inside longer values.
-        value = normalize_quotes(&value);
-        value = value.trim_matches('"').to_string();
-        if !key.is_empty() {
-            entries.push((key, value));
-        }
-    }
-    entries
-}
-
 fn hook_lines(code: &str, event_props: &[String], contexts: &[String], base: usize) -> Vec<String> {
     let transformed = transform_code(code, event_props, contexts);
     let mut prepared = String::new();
@@ -1018,18 +957,29 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
     if let Some((css_node, code)) = root_node.and_then(find_css_node).and_then(|node| {
         binding_code(node, "css").map(|code| (node, code))
     }) {
-        let entries = parse_css_object(code);
-        if !entries.is_empty() {
+        let style = super::css::parse_css_object(code);
+        if !style.is_empty() {
             let selector = node_name(css_node);
             out.push_str("\n  styles: `\n");
-            out.push_str(&format!("          .{selector} {{\n"));
-            for (key, value) in entries {
-                // The Mitosis source writes style keys in React case
-                // (borderRadius). That is invalid in a CSS text — there
-                // border-radius applies. (The same bug was in the Qwik generator.)
-                out.push_str(&format!("          {}: {value};\n", css_property_name(&key)));
+            if style.blocks.is_empty() {
+                out.push_str(&format!("          .{selector} {{\n"));
+                for (key, value) in &style.decls {
+                    // The Mitosis source writes style keys in React case
+                    // (borderRadius). That is invalid in a CSS text — there
+                    // border-radius applies. (The same bug was in the Qwik generator.)
+                    out.push_str(&format!("          {}: {value};\n", css_property_name(key)));
+                }
+                out.push_str("        }\n`,\n");
+            } else {
+                for line in super::css::css_rule_lines(
+                    &format!(".{selector}"),
+                    &style,
+                    &|key| css_property_name(key),
+                ) {
+                    out.push_str(&format!("          {line}\n"));
+                }
+                out.push_str("        `,\n");
             }
-            out.push_str("        }\n`,\n");
         }
     }
     out.push_str("})\n");

@@ -482,74 +482,6 @@ fn collect_props(component: &Value) -> Vec<String> {
     out
 }
 
-fn parse_css_object(code: &str) -> Vec<(String, String)> {
-    let mut s = code.trim();
-    if let Some(rest) = s.strip_prefix('{') {
-        s = rest;
-        if let Some(rest) = s.strip_suffix('}') {
-            s = rest;
-        }
-    }
-    let chars: Vec<char> = s.chars().collect();
-    let mut parts: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut depth = 0i32;
-    let mut quote: Option<char> = None;
-    let mut escape = false;
-    for c in chars {
-        if let Some(q) = quote {
-            current.push(c);
-            if escape {
-                escape = false;
-            } else if c == '\\' {
-                escape = true;
-            } else if c == q {
-                quote = None;
-            }
-            continue;
-        }
-        match c {
-            '\'' | '"' => {
-                quote = Some(c);
-                current.push(c);
-            }
-            '{' | '[' | '(' => {
-                depth += 1;
-                current.push(c);
-            }
-            '}' | ']' | ')' => {
-                depth -= 1;
-                current.push(c);
-            }
-            ',' if depth == 0 => {
-                parts.push(current.trim().to_string());
-                current.clear();
-            }
-            _ => current.push(c),
-        }
-    }
-    if !current.trim().is_empty() {
-        parts.push(current.trim().to_string());
-    }
-    let mut out = Vec::new();
-    for part in parts {
-        let Some(colon) = part.find(':') else { continue };
-        let raw_key = part[..colon].trim();
-        let key = raw_key
-            .trim_matches(|c| c == '\'' || c == '"')
-            .to_string();
-        let raw_value = part[colon + 1..].trim();
-        let is_str = (raw_value.starts_with('\'') && raw_value.ends_with('\''))
-            || (raw_value.starts_with('"') && raw_value.ends_with('"'));
-        if !is_str || raw_value.len() < 2 {
-            continue;
-        }
-        let value = raw_value[1..raw_value.len() - 1].to_string();
-        out.push((key, value));
-    }
-    out
-}
-
 fn css_property_name(key: &str) -> String {
     if key.starts_with("--") {
         return key.to_string();
@@ -563,7 +495,7 @@ fn css_property_name(key: &str) -> String {
 
 struct CssDecl {
     class: String,
-    decls: Vec<(String, String)>,
+    decls: super::css::CssObject,
 }
 
 fn collect_css_compat(component: &mut Value, styles: &mut Vec<CssDecl>) {
@@ -585,7 +517,7 @@ fn collect_css_compat(component: &mut Value, styles: &mut Vec<CssDecl>) {
             .map(str::to_string);
         if let Some(code) = css_code {
             if code.trim().len() > 6 {
-                let decls = parse_css_object(&code);
+                let decls = super::css::parse_css_object(&code);
                 let node_nm = node_name(node).to_string();
                 let explicit = node
                     .get("properties")
@@ -656,11 +588,14 @@ fn collect_css_compat(component: &mut Value, styles: &mut Vec<CssDecl>) {
 fn render_css_compat(styles: &[CssDecl]) -> String {
     let mut css = String::new();
     for style in styles {
-        css.push_str(&format!(".{} {{\n", style.class));
-        for (key, value) in &style.decls {
-            css.push_str(&format!("  {}: {};\n", css_property_name(key), value));
+        for line in super::css::css_rule_lines(
+            &format!(".{}", style.class),
+            &style.decls,
+            &|key| css_property_name(key),
+        ) {
+            css.push_str(&line);
+            css.push('\n');
         }
-        css.push_str("}\n");
     }
     if !css.is_empty() && !css.ends_with('\n') {
         css.push('\n');
@@ -3381,14 +3316,15 @@ fn collect_modern_attrs(
 fn render_modern_css(styles: &[CssDecl], indent: usize) -> Vec<String> {
     let sp = " ".repeat(indent);
     let inner = " ".repeat(indent + 2);
-    let decl = " ".repeat(indent + 4);
     let mut lines = vec![format!("{sp}static styles = css`")];
     for style in styles {
-        lines.push(format!("{inner}.{} {{", style.class));
-        for (key, value) in &style.decls {
-            lines.push(format!("{decl}{}: {};", css_property_name(key), value));
+        for line in super::css::css_rule_lines(
+            &format!(".{}", style.class),
+            &style.decls,
+            &|key| css_property_name(key),
+        ) {
+            lines.push(format!("{inner}{line}"));
         }
-        lines.push(format!("{inner}}}"));
     }
     lines.push(format!("{sp}`;"));
     lines
