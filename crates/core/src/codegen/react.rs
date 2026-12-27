@@ -1756,6 +1756,18 @@ fn collect_attrs(node: &Value, modern: bool) -> Vec<Attr> {
     attrs
 }
 
+fn render_slot_fallback(child: &Value, modern: bool) -> String {
+    if let Some(code) = binding_code(child, "_text") {
+        return convert_quotes(code.trim());
+    }
+    if let Some(text) = prop_str(child, "_text") {
+        let text = text.trim();
+        return serde_json::to_string(text)
+            .unwrap_or_else(|_| format!("\"{}\"", text.replace('"', "\\\"")));
+    }
+    render_node(child, 0, modern).trim().to_string()
+}
+
 fn render_slot(node: &Value, indent: usize, modern: bool) -> String {
     let pad = " ".repeat(indent);
     let prop = prop_str(node, "name")
@@ -1767,7 +1779,7 @@ fn render_slot(node: &Value, indent: usize, modern: bool) -> String {
     }
     let fallback = children
         .iter()
-        .map(|child| render_node(child, 0, modern).trim().to_string())
+        .map(|child| render_slot_fallback(child, modern))
         .collect::<Vec<_>>()
         .join(" ");
     format!("{pad}<>{{{prop} || {fallback}}}</>")
@@ -2081,6 +2093,43 @@ mod tests {
             failures.is_empty(),
             "React golden mismatches:\n{}",
             failures.join("\n\n")
+        );
+    }
+
+    #[test]
+    fn slot_text_fallback_is_quoted_string_literal() {
+        let component = crate::build(
+            r#"import { Slot } from '@builder.io/mitosis';
+
+export default function Card(props) {
+  return (
+    <div>
+      <Slot name="title">Default title</Slot>
+      <Slot>It's "fine"</Slot>
+      <Slot>
+        <p>Default body</p>
+      </Slot>
+    </div>
+  );
+}"#,
+        )
+        .unwrap();
+        let out = generate(
+            &component,
+            "card.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            out.contains(r#"props.title || "Default title""#),
+            "{out}"
+        );
+        assert!(
+            out.contains(r#"props.children || "It's \"fine\"""#),
+            "{out}"
+        );
+        assert!(
+            out.contains(r#"props.children || <p>Default body</p>"#),
+            "{out}"
         );
     }
 }
