@@ -1,0 +1,26 @@
+---
+# mitosis-rs-8r7i
+title: populate `meta` from `useMetadata` (missing -> supported)
+status: todo
+type: feature
+priority: high
+created_at: 2026-12-27T00:38:00Z
+updated_at: 2026-12-27T00:38:07Z
+parent: mitosis-rs-ks9p
+---
+
+`useMetadata` calls vanish: Lit and RSC codegen read `meta.useMetadata` (`codegen/lit.rs`,
+`codegen/rsc.rs`), but nothing in the builder ever writes it, so `meta` stays empty.
+
+## Scope
+
+- `crates/core/src/builder/mod.rs`: parse `useMetadata({...})` and store the object into the IR's
+  `meta` map.
+- Check the shape against what `codegen/lit.rs` and `codegen/rsc.rs` expect.
+
+## Acceptance
+
+- A fixture with `useMetadata({ qwik: { ... } })` round-trips into the IR and shows up in the Lit
+  and RSC output path that reads it.
+- `docs/content/JSX-LITE.md` row `useMetadata` says *supported*.
+- `scripts/check.sh` green.
