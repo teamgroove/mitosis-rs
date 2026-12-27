@@ -541,7 +541,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `useDefaultProps` | partial | object literal inside the component body parsed (`collect_default_props`, `builder/mod.rs:527-572`) and merged in output; **top-level `useDefaultProps(...)` outside the body is silently dropped** (only function-body statements scanned) |
 | `useTarget` | supported | `scan_use_targets` (`builder/mod.rs:337-440`) parses object-literal branches into IR `targetBlocks` (`ir.rs:31`); `resolve_target_blocks` (`codegen/mod.rs:132-213`) picks the emitting target's branch or `default` before any target generator runs; `use-target` challenge. Literal identifier keys and function branches work; nested calls and computed/spread keys are not supported, and a target absent without `default` is an error |
 | `useMetadata` | supported | `collect_metadata` (`builder/mod.rs:297-409`) parses top-level and in-body calls into `meta.useMetadata` (nested objects, arrays and primitives); `meta-usemetadata` challenge; Lit reads `tagName`, RSC reads `rsc.componentType` |
-| `createContext` | missing | no builder handling. `*.context.lite.ts` is not a component (`is_component_path` accepts only `.lite.tsx`/`.lite.jsx`, `project.rs:60-67`); `export default createContext(...)` fails as "no component function" if compiled as a component |
+| `createContext` | supported | `parse_context_module` (`builder/mod.rs:191-330`) parses `*.context.lite.ts` default `createContext({...})` objects, strips TS annotations from getters/methods, and `is_context_path` (`project.rs:61-73`) accepts context modules; `render_context_object` and target emitters (`codegen/mod.rs:219-304`, react/solid/svelte/vue/html) emit plain `.js` context modules with each target primitive (React/Solid `createContext`, Vue/Svelte `Symbol` key + default object, HTML no-op placeholder); consumers rewrite imports to `.context.js`. Fixture `testdata/project-context/` builds for react/solid/svelte/vue/html; top-level declarations/computed keys and the `reactive` option are follow-ups, other targets return an explicit unsupported error |
 | `useContext` | supported | `collect_context` (`builder/mod.rs:410-459`) records variable, context name and traced import path; `context-basic`, `ctx-theme`, `ctx-multi-fields`, `ctx-show` challenges. Identifier binding only: destructuring `const {x} = useContext(...)` is ignored |
 | `setContext` | supported | `collect_set_context` (`builder/mod.rs:461-502`) parses `setContext(Context, value)` and `setContext('key', value)`; codegen emits provider wrappers/target equivalents (React provider, Vue `provide`, Svelte `setContext`). A malformed one-argument call is silently skipped |
 | `Show` | supported | `<Show when>` and `else={...}` populate `Show` with `meta.else` (`build_element`/`collect_show_else_attr`, `builder/mod.rs:936-1102`; ternaries via `build_conditional_show`); `show-else` challenge emits the fallback in React, Vue, Svelte, Solid and Angular |
@@ -551,7 +551,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser and rule renderer (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `codegen/css.rs:168-619`); media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro; React Native strips nested media blocks while keeping flat styles and Swift emits no CSS (pre-existing). Dynamic values stay inline JS style in React/Solid; other stylesheet targets still emit literal dynamic declarations (pre-existing) |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:988-993`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **12 supported**, **5 partial**, **3 missing** (20 features).
+Counts: **13 supported**, **5 partial**, **2 missing** (20 features).
 
 ### Other checked points
 
@@ -559,7 +559,7 @@ Counts: **12 supported**, **5 partial**, **3 missing** (20 features).
 - **`forwardRef`** — missing: no parser or IR representation; absent from `crates/core/src`.
 - **`<Context.Provider value>`** — not special-cased: a member tag is stored literally as `Context.Provider`, so React emits it as-is while other targets emit an unknown tag; `setContext` is the portable form.
 - **Imported CSS** — side-effect imports get `kind: "sideEffect"` and are preserved in output, but project build does not copy the `.css` file.
-- **`.context.lite.ts`** — not compiled as a component; project compilation selects only `.lite.tsx`/`.lite.jsx`.
+- **`.context.lite.ts`** — supported as a context module compiled to per-target `.js` context primitives; the project file list must include it (the fixture config lists `**/*.context.lite.ts`); HTML emits a no-op placeholder with no runtime context.
 - **Accepted where the original rejects** — `props` in initial state, function calls in initial state, and `async` state methods are preserved into IR/output without the original's validation; section 10 still describes the portable subset.
 - **Explicit parse errors** — JSX attribute spreads, spreads in `useStore`/`useState` objects, generator state methods, and non-representable hook statements fail with a file/field/reason message (`crates/core/tests/builder_fehler.rs`).
 
@@ -575,7 +575,8 @@ covered corpus.
 
 Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Show>`,
 `<For>`, props, attributes and `props.children`; they do **not** exercise
-`useRef`, `useStyle`, top-level `useDefaultProps`, or context files.
+`useRef`, `useStyle` or top-level `useDefaultProps`. `testdata/project-context/` adds a
+project fixture with a `theme.context.lite.ts` module and a consuming component.
 `testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata,
 `useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`) and
 control-flow fallbacks, including `hook-oninit`,
