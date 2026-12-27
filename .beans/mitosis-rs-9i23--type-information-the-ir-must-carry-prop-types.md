@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-9i23
 title: 'Type information: the IR must carry prop types'
-status: todo
+status: in-progress
 type: epic
 priority: high
 created_at: 2026-12-27T17:44:07Z
-updated_at: 2026-12-27T17:44:07Z
+updated_at: 2026-12-27T17:45:30Z
 ---
 
 A design system without types is not shippable: consumers expect completion and checking as

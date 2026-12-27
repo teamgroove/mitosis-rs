@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-z4h4
 title: 'Phase 1: the IR carries prop types, React emits a .d.ts'
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-27T17:44:07Z
-updated_at: 2026-12-27T17:44:07Z
+updated_at: 2026-12-27T17:45:30Z
 parent: mitosis-rs-9i23
 ---
 
