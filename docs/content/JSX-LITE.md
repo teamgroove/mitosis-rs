@@ -532,7 +532,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 |---|---|---|
 | `useStore` | supported | `collect_state` (`builder/mod.rs:574-672`) and `collect_object_state` (`674-743`) build properties, methods, getters/setters; `props-getters` challenge. Binding name `state` is still required in practice (not enforced); `state.x++` in a modern React inline handler emits invalid output — write `state.x = state.x + 1` |
 | `useState` | supported | array destructuring and setter rewriting in `collect_state`; `counter`, `form` fixtures; gate t2/t9 |
-| `useRef` | missing | **accepted but dropped**: no builder handling, `refs` stays empty; `ref={inputRef}` emitted with a dangling identifier |
+| `useRef` | supported | builder collects `useRef<T>(argument)` into IR `refs` (`builder/mod.rs:1723-1740`, test ~2964); `refs_of`/`is_forward_ref` (`codegen/mod.rs:225-252`) feed target idioms: React/RN/Preact/RSC/Taro/Mitosis `useRef`, Vue `ref` + template ref, Svelte `let` + `bind:this`, Solid `createSignal` + `ref={setter}`, Lit `@query` (modern and compat), Alpine `x-ref`; `use-ref` challenge. Unsupported targets (html, angular, qwik, stencil, marko, swift, webcomponent, template, liquid) still leave refs dangling — tracked in `mitosis-rs-1zzk` |
 | `useStyle` | missing | **accepted but dropped**: no builder handling and no emitted stylesheet (only Qwik's internal `useStylesScoped$`); calls vanish |
 | `onInit` | supported | `collect_hooks` (`builder/mod.rs:745-830`) treats `onInit(...)` like `onMount(...)` (same IR slot), so every target that emits `onMount` emits it; `hook-oninit` challenge |
 | `onMount` | supported | `collect_hooks` stores `{code, onSSR}`; `hook-onmount` challenge; React emits `useEffect(..., [])` |
@@ -551,12 +551,12 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser and rule renderer (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `codegen/css.rs:168-619`); media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro; React Native strips nested media blocks while keeping flat styles and Swift emits no CSS (pre-existing). Dynamic values stay inline JS style in React/Solid; other stylesheet targets still emit literal dynamic declarations (pre-existing) |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:988-993`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **13 supported**, **5 partial**, **2 missing** (20 features).
+Counts: **14 supported**, **5 partial**, **1 missing** (20 features).
 
 ### Other checked points
 
 - **`props.children`** — supported: rendered as children (`testdata/components/slots.lite.tsx`).
-- **`forwardRef`** — missing: no parser or IR representation; absent from `crates/core/src`.
+- **`forwardRef`** — supported: builder parses `forwardRef(function ...)`, const arrow, `export const` and anonymous default wrappers (`builder/mod.rs:250-335`); React/RN emit native `React.forwardRef`, Preact adapts the import, Mitosis preserves it; Svelte/Vue/Solid/Lit/Alpine approximate forwarding via ref prop/refs (not true parent forwarding); unsupported on html, angular, qwik, stencil, marko, swift, webcomponent, template and liquid; `forward-ref` challenge.
 - **`<Context.Provider value>`** — not special-cased: a member tag is stored literally as `Context.Provider`, so React emits it as-is while other targets emit an unknown tag; `setContext` is the portable form.
 - **Imported CSS** — side-effect imports get `kind: "sideEffect"` and are preserved in output, but project build does not copy the `.css` file.
 - **`.context.lite.ts`** — supported as a context module compiled to per-target `.js` context primitives; the project file list must include it (the fixture config lists `**/*.context.lite.ts`); HTML emits a no-op placeholder with no runtime context.
@@ -575,10 +575,11 @@ covered corpus.
 
 Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Show>`,
 `<For>`, props, attributes and `props.children`; they do **not** exercise
-`useRef`, `useStyle` or top-level `useDefaultProps`. `testdata/project-context/` adds a
+`useStyle` or top-level `useDefaultProps`. `testdata/project-context/` adds a
 project fixture with a `theme.context.lite.ts` module and a consuming component.
 `testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata,
-`useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`) and
+`useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`),
+refs (`use-ref`, `forward-ref`) and
 control-flow fallbacks, including `hook-oninit`,
 `meta-usemetadata`, `show-else` and `for-key`; original-matching challenges are compared
 live against the original by `scripts/challenges.py` (`hook-oninit` uses the shared
