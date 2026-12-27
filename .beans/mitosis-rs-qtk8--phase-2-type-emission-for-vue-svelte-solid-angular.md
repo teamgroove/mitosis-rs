@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-qtk8
 title: 'Phase 2: type emission for Vue, Svelte, Solid, Angular'
-status: todo
+status: in-progress
 type: task
 priority: normal
 created_at: 2026-12-27T17:44:07Z
-updated_at: 2026-12-27T17:44:07Z
+updated_at: 2026-12-27T18:14:45Z
 parent: mitosis-rs-9i23
 ---
 
