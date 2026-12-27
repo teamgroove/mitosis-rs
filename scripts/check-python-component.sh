@@ -114,6 +114,16 @@ fi
 recorded_fp="$(tr -d '[:space:]' <"$SIDECAR")"
 
 if [ "$current_fp" != "$recorded_fp" ] && [ "${1:-}" != "--refresh" ]; then
+    # On a feature branch a mismatch is normal and expected: the lane changes crates/core, so the
+    # bundled artifact is stale by definition. Refreshing it there is what put three lanes into a
+    # binary conflict on the same two files — every lane regenerated the artifact from its own
+    # source. The artifact is a release output; it is refreshed on main by the release job.
+    branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+    if [ "$branch" != "main" ]; then
+        echo "NOTE: bundled component is older than this branch's core (expected off main)."
+        echo "  The artifact is refreshed on main by the release job; do not refresh it in a lane."
+        exit 0
+    fi
     echo "STALE: the bundled component was built from a different source or toolchain" >&2
     echo "  bundled:      $BUNDLED ($(wc -c <"$BUNDLED" | tr -d '[:space:]') bytes)" >&2
     echo "  source then:  $recorded_fp" >&2
