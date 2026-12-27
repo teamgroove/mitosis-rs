@@ -375,6 +375,30 @@ fn scan_refs(node: &Value, props: &mut Vec<String>, noise: &mut usize) {
     }
 }
 
+/// Context values live outside the node tree, so a provider that moved its
+/// `value` into `context.set` would otherwise lose its prop declarations.
+fn scan_context_set_refs(value: &Value, props: &mut Vec<String>, noise: &mut usize) {
+    match value {
+        Value::Object(map) => {
+            for (key, val) in map {
+                if key == "code" {
+                    if let Value::String(code) = val {
+                        count_refs(code, props, noise);
+                    }
+                    continue;
+                }
+                scan_context_set_refs(val, props, noise);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                scan_context_set_refs(item, props, noise);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn count_refs(code: &str, props: &mut Vec<String>, noise: &mut usize) {
     let chars: Vec<char> = code.chars().collect();
     let mut i = 0;
@@ -1648,6 +1672,43 @@ fn context_key(context: &Value) -> Option<String> {
     }
 }
 
+/// Rewrites `props.label` to `this.label` for a value that ends up inside
+/// `provide()`, where the identifier `props` does not exist.
+fn rewrite_props_to_this(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let is_start = chars[i].is_ascii_alphabetic() || chars[i] == '_' || chars[i] == '$';
+        let prev_ok = i == 0
+            || !(chars[i - 1].is_ascii_alphanumeric()
+                || chars[i - 1] == '_'
+                || chars[i - 1] == '$'
+                || chars[i - 1] == '.');
+        if is_start
+            && prev_ok
+            && chars[i..].starts_with(&['p', 'r', 'o', 'p', 's'])
+            && (i + 5 >= chars.len()
+                || !(chars[i + 5].is_ascii_alphanumeric()
+                    || chars[i + 5] == '_'
+                    || chars[i + 5] == '$'))
+        {
+            let mut j = i + 5;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if chars.get(j) == Some(&'.') {
+                out.push_str("this.");
+                i = j + 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 fn render_context_value(value: &Value) -> Option<String> {
     let obj = value.as_object()?;
     if let Some(code) = obj.get("code").and_then(Value::as_str) {
@@ -1759,6 +1820,17 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
         for child in children {
             scan_refs(child, &mut props, &mut noise);
+        }
+    }
+    if let Some(set) = comp
+        .get("context")
+        .and_then(|c| c.get("set"))
+        .and_then(Value::as_object)
+    {
+        for entry in set.values() {
+            if let Some(value) = entry.get("value") {
+                scan_context_set_refs(value, &mut props, &mut noise);
+            }
         }
     }
     for hook in hook_array(&comp, "onMount") {
@@ -1904,11 +1976,23 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             section.push("    const _this = this;".to_string());
             section.push("    return {".to_string());
             for entry in set.values() {
-                if let (Some(key), Some(value)) = (
-                    context_key(entry),
-                    entry.get("value").and_then(render_context_value),
-                ) {
-                    section.push(format!("      [{key}]: {value},"));
+                let Some(rendered) = entry.get("value").and_then(render_context_value) else {
+                    continue;
+                };
+                // A provider moved into the IR by `apply_context_provider` is our
+                // construct, not the original's: in compatibility mode its value
+                // still says `props.x`, which is not an identifier inside
+                // `provide()`. Normalise it to `this.x` instead of emitting a
+                // script that cannot run.
+                let rendered = if !modern
+                    && entry.get("fromProvider").and_then(Value::as_bool) == Some(true)
+                {
+                    rewrite_props_to_this(&rendered)
+                } else {
+                    rendered
+                };
+                if let Some(key) = context_key(entry) {
+                    section.push(format!("      [{key}]: {rendered},"));
                 }
             }
             section.push("    };".to_string());

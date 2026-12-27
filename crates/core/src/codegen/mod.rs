@@ -654,7 +654,20 @@ fn apply_context_provider(target: &str, component: &Value) -> Result<Option<Valu
         return Ok(None);
     };
     match provider_support(target) {
-        ProviderSupport::Passthrough => Ok(None),
+        ProviderSupport::Passthrough => {
+            if target == "mitosis" {
+                // Mitosis source keeps the provider tag, but the consumer next to
+                // it must be carried too or the emitted component reads an
+                // undeclared variable. Marked so a plain `useContext` fixture
+                // still reproduces the original byte-for-byte.
+                let mut effective = component.clone();
+                if let Some(map) = effective.as_object_mut() {
+                    map.insert("fromProvider".to_string(), Value::Bool(true));
+                }
+                return Ok(Some(effective));
+            }
+            Ok(None)
+        }
         ProviderSupport::Unsupported(reason) => Err(format!(
             "context provider <{first}.Provider> is not portable to {target}; {reason}"
         )),
@@ -701,6 +714,11 @@ fn apply_context_provider(target: &str, component: &Value) -> Result<Option<Valu
             let mut entry = serde_json::Map::new();
             entry.insert("name".to_string(), Value::String(first.clone()));
             entry.insert("value".to_string(), value);
+            // Marks this entry as moved from a provider element: a target that
+            // reads script-level context values can normalise the moved
+            // expression (Vue compat: `props.x` → `this.x`) without changing
+            // the output for a hand-written `setContext`.
+            entry.insert("fromProvider".to_string(), Value::Bool(true));
             if let Some(existing) = set.get(first.as_str()) {
                 // Same context provided twice: the element is the more specific
                 // value, so it replaces the setContext value.
@@ -1075,8 +1093,9 @@ export default function RegexCommentTarget() {
             include_str!("../../../../testdata/challenges/context-provider-basic.lite.tsx");
         let component = build(FIXTURE).expect("valid component");
         // Every target in the matrix, not a hand-picked subset: a new target
-        // must decide its outcome instead of inheriting silence.
-        assert!(TARGETS.len() >= 21);
+        // must decide its outcome instead of inheriting silence. The number is
+        // pinned so adding a target fails here until it is classified.
+        assert_eq!(TARGETS.len(), 21);
         for target in TARGETS {
             let out = generate(
                 target,
@@ -1091,6 +1110,20 @@ export default function RegexCommentTarget() {
                         out.contains("<Context.Provider"),
                         "{target} must keep the JSX provider tag:\n{out}"
                     );
+                    // The consumer must survive next to the provider.
+                    assert!(
+                        out.contains("const theme = useContext(Context)"),
+                        "{target} dropped the consumer binding:\n{out}"
+                    );
+                    assert!(
+                        out.contains("theme.label"),
+                        "{target} dropped the consumer read:\n{out}"
+                    );
+                    if *target == "mitosis" {
+                        // The passthrough must be re-readable Mitosis source.
+                        crate::build(&out)
+                            .unwrap_or_else(|err| panic!("mitosis output does not parse: {err}\n{out}"));
+                    }
                 }
                 ProviderSupport::Translated => {
                     let out = out.unwrap_or_else(|err| panic!("{target}: {err}"));
@@ -1108,6 +1141,10 @@ export default function RegexCommentTarget() {
                         out.contains(construct),
                         "{target} must emit {construct}:\n{out}"
                     );
+                    assert!(
+                        out.contains("theme"),
+                        "{target} dropped the consumer binding:\n{out}"
+                    );
                 }
                 ProviderSupport::Unsupported(_) => {
                     let err = out.expect_err("an unsupported target must fail loudly");
@@ -1116,11 +1153,101 @@ export default function RegexCommentTarget() {
                 }
             }
         }
+        // The Mitosis passthrough is our source form, not the original's: a
+        // provider component carries its consumer in both modes, because the
+        // provider tag is only meaningful next to a declared consumer.
+        for options in [Options::MODERN, Options::COMPAT] {
+            let out = generate(
+                "mitosis",
+                &component,
+                "context-provider-basic.lite.tsx",
+                options,
+            )
+            .expect("mitosis");
+            assert!(
+                out.contains("const theme = useContext(Context)"),
+                "mitosis dropped the consumer:\n{out}"
+            );
+            assert!(out.contains("useContext"), "{out}");
+        }
     }
 
     #[test]
-    fn nested_context_provider_is_rejected_with_the_target_named() {
-        let source = r#"import { useContext } from '@builder.io/mitosis';
+    fn mitosis_keeps_its_compat_output_for_a_plain_context_consumer() {
+        let source = r#"import { setContext, useContext } from '@builder.io/mitosis';
+import ThemeContext from './theme.context.lite';
+
+export default function PlainConsumer(props) {
+    setContext(ThemeContext, { color: 'red' });
+    const theme = useContext(ThemeContext);
+    return <div>{theme.color}</div>;
+}"#;
+        let component = build(source).expect("valid component");
+        // The original drops the consumer here; a plain consumer stays
+        // byte-compatible in compatibility mode.
+        let compat = generate("mitosis", &component, "plain.lite.tsx", Options::COMPAT)
+            .expect("mitosis compat");
+        assert!(!compat.contains("const theme = useContext"), "{compat}");
+        // Standard mode is where the fix lives.
+        let modern = generate("mitosis", &component, "plain.lite.tsx", Options::MODERN)
+            .expect("mitosis modern");
+        assert!(modern.contains("const theme = useContext(ThemeContext)"), "{modern}");
+    }
+
+    #[test]
+    fn translated_context_provider_declares_props_in_both_modes() {
+        const FIXTURE: &str =
+            include_str!("../../../../testdata/challenges/context-provider-basic.lite.tsx");
+        let component = build(FIXTURE).expect("valid component");
+        for options in [Options::MODERN, Options::COMPAT] {
+            let svelte = generate(
+                "svelte",
+                &component,
+                "context-provider-basic.lite.tsx",
+                options,
+            )
+            .expect("svelte");
+            assert!(svelte.contains("export let label;"), "{svelte}");
+            assert!(svelte.contains("let theme = getContext(Context.key);"), "{svelte}");
+            assert!(svelte.contains("setContext(Context.key, {"), "{svelte}");
+            assert!(svelte.contains("label: label"), "{svelte}");
+            assert!(
+                !svelte.contains("props.label"),
+                "the moved value must not keep the raw props identifier:\n{svelte}"
+            );
+            assert!(
+                svelte.contains("<script>") && svelte.contains("</script>"),
+                "not a valid SFC:\n{svelte}"
+            );
+
+            let vue = generate(
+                "vue",
+                &component,
+                "context-provider-basic.lite.tsx",
+                options,
+            )
+            .expect("vue");
+            assert!(vue.contains("props: [\"label\"]"), "{vue}");
+            assert!(vue.contains("provide() {"), "{vue}");
+            assert!(vue.contains("label: this.label"), "{vue}");
+            assert!(vue.contains("theme: Context.key"), "{vue}");
+            assert!(
+                !vue.contains("props.label"),
+                "the moved value must not keep the raw props identifier:\n{vue}"
+            );
+            assert!(
+                vue.contains("<template>")
+                    && vue.contains("<template>")
+                    && vue.contains("</template>")
+                    && vue.contains("export default defineComponent({"),
+                "not a valid SFC:\n{vue}"
+            );
+        }
+    }
+
+    #[test]
+    fn context_provider_misuse_is_rejected_with_the_target_named() {
+        let nested = r#"import { useContext } from '@builder.io/mitosis';
 import Context from './simple.context.lite';
 
 export default function NestedProvider(props) {
@@ -1133,15 +1260,62 @@ export default function NestedProvider(props) {
         </section>
     );
 }"#;
-        let component = build(source).expect("valid component");
+        let siblings = r#"import Context from './simple.context.lite';
+
+export default function SiblingProvider(props) {
+    return (
+        <>
+            <Context.Provider value={{ label: props.label }}>
+                <div>{props.label}</div>
+            </Context.Provider>
+            <div>after</div>
+        </>
+    );
+}"#;
+        let twice = r#"import Context from './simple.context.lite';
+
+export default function TwoProviders(props) {
+    return (
+        <>
+            <Context.Provider value={{ label: props.label }}>
+                <div>{props.label}</div>
+            </Context.Provider>
+            <Context.Provider value={{ label: 'second' }}>
+                <div>after</div>
+            </Context.Provider>
+        </>
+    );
+}"#;
+        let no_value = r#"import Context from './simple.context.lite';
+
+export default function NoValue(props) {
+    return (
+        <Context.Provider>
+            <div>{props.label}</div>
+        </Context.Provider>
+    );
+}"#;
         // React keeps the JSX form wherever it sits.
-        generate("react", &component, "nested.lite.tsx", Options::MODERN)
-            .expect("react passthrough");
-        // A target without an inline provider cannot move it to the root for the user.
-        let err = generate("vue", &component, "nested.lite.tsx", Options::MODERN)
-            .expect_err("nested provider must be rejected");
-        assert!(err.contains("vue"), "{err}");
-        assert!(err.contains("root"), "{err}");
+        for source in [nested, siblings, twice, no_value] {
+            let component = build(source).expect("valid component");
+            generate("react", &component, "misuse.lite.tsx", Options::MODERN)
+                .expect("react passthrough");
+        }
+        let cases = [
+            (nested, "root"),
+            (siblings, "root"),
+            (twice, "more than once"),
+            (no_value, "no value attribute"),
+        ];
+        for (source, expected) in cases {
+            let component = build(source).expect("valid component");
+            for target in ["svelte", "vue", "qwik"] {
+                let err = generate(target, &component, "misuse.lite.tsx", Options::MODERN)
+                    .expect_err("misuse must be rejected");
+                assert!(err.contains(target), "{target}: {err}");
+                assert!(err.contains(expected), "{target}: {err}");
+            }
+        }
     }
 
     #[test]

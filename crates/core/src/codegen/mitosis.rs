@@ -767,9 +767,22 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
         walk_uses(child, &mut core_uses, &mut custom_uses);
     }
     let component_style = super::css::component_style(component);
+    let context_get = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object);
+    // Standard mode is where the missing consumer is fixed; compatibility mode
+    // keeps the original's output except for a provider component, whose
+    // consumer cannot be dropped without leaving the emitted tag meaningless.
+    let from_provider = component.get("fromProvider").and_then(Value::as_bool) == Some(true);
+    let has_context_get =
+        context_get.is_some_and(|m| !m.is_empty()) && (options.modern || from_provider);
     let mut core_names = Vec::new();
     if has_state {
         core_names.push("useStore".to_string());
+    }
+    if has_context_get {
+        core_names.push("useContext".to_string());
     }
     let refs = super::refs_of(component);
     let forward_ref = super::is_forward_ref(component);
@@ -843,6 +856,21 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
         && !state.is_empty()
     {
         sections.push(format!("  const state = useStore({});", render_state(state)));
+    }
+    if let Some(get) = context_get
+        && has_context_get
+    {
+        // A consumer must survive the passthrough: without this line the
+        // emitted Mitosis source uses a variable that is never declared.
+        let mut lines = Vec::new();
+        for (var, info) in get {
+            let name = info
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("Context");
+            lines.push(format!("  const {var} = useContext({});", convert_quotes(name)));
+        }
+        sections.push(lines.join("\n"));
     }
     if let Some(hooks) = render_hooks(component) {
         sections.push(hooks);
