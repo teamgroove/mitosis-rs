@@ -539,7 +539,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `onUnMount` | supported | `hooks.onUnMount` in `collect_hooks`; `hook-onunmount` challenge; React emits cleanup |
 | `onUpdate` | partial | non-empty dependency array parsed into `{code, deps, depsArray}` (`hook-onupdate`); **no dependency array or an empty `[]` is silently dropped** by the `!deps_array.is_empty()` guard |
 | `useDefaultProps` | partial | object literal inside the component body parsed (`collect_default_props`, `394-439`) and merged in output; **top-level `useDefaultProps(...)` outside the body is silently dropped** (only function-body statements scanned) |
-| `useTarget` | missing | **accepted but unresolved**: no builder handling; the call is carried verbatim into output with no `useTarget` import, so it is not evaluated per target |
+| `useTarget` | supported | `scan_use_targets` (`builder/mod.rs:337-440`) parses object-literal branches into IR `targetBlocks` (`ir.rs:31`); `resolve_target_blocks` (`codegen/mod.rs:132-213`) picks the emitting target's branch or `default` before any target generator runs; `use-target` challenge. Literal identifier keys and function branches work; nested calls and computed/spread keys are not supported, and a target absent without `default` is an error |
 | `useMetadata` | missing | **accepted but dropped**: `meta` stays empty; Lit/RSC codegen can read `meta.useMetadata`, but nothing populates it |
 | `createContext` | missing | no builder handling. `*.context.lite.ts` is not a component (`is_component_path` accepts only `.lite.tsx`/`.lite.jsx`, `project.rs:60-67`); `export default createContext(...)` fails as "no component function" if compiled as a component |
 | `useContext` | supported | `collect_context` (`277-326`) records variable, context name and traced import path; `context-basic`, `ctx-theme`, `ctx-multi-fields`, `ctx-show` challenges. Identifier binding only: destructuring `const {x} = useContext(...)` is ignored |
@@ -551,7 +551,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `css` | partial | flat `css={{...}}` works across targets (`counter`, `repro`; gate); **media-query keys are not compiled**: React leaves the `'@media ...'` key in its `style` object and CSS targets emit mangled rules such as `media-max-width: 500px)': {` |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `817-821`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **7 supported**, **7 partial**, **6 missing** (20 features).
+Counts: **8 supported**, **7 partial**, **5 missing** (20 features).
 
 ### Other checked points
 
@@ -575,11 +575,11 @@ covered corpus.
 
 Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Show>`,
 `<For>`, props, attributes and `props.children`; they do **not** exercise media queries,
-`useRef`, `useStyle`, `onInit`, top-level `useDefaultProps`, `useTarget`, `useMetadata`,
+`useRef`, `useStyle`, `onInit`, top-level `useDefaultProps`, `useMetadata`,
 context files, or `<Show else>` attributes. `testdata/challenges/` adds context, slots,
-hooks, loops and defaults and is compared live against the original by
-`scripts/challenges.py`; the 90/90 gate is not by itself proof that every JSX Lite
-feature in this document works.
+hooks, loops, defaults and `useTarget` (`use-target`) and is compared live against the
+original by `scripts/challenges.py`; the 90/90 gate is not by itself proof that every
+JSX Lite feature in this document works.
 
 ## 12. Where to read the original
 

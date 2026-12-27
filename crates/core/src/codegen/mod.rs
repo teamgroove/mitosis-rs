@@ -130,12 +130,92 @@ pub(crate) fn render_extra_import(import: &Value, target: &str, modern: bool) ->
     }
 }
 
+fn resolve_target_blocks(target: &str, component: &Value) -> Result<Value, String> {
+        let mut resolved = component.clone();
+        let Some(blocks) = component.get("targetBlocks").and_then(Value::as_object) else {
+            return Ok(resolved);
+        };
+        if blocks.is_empty() {
+            if let Some(map) = resolved.as_object_mut() {
+                map.remove("targetBlocks");
+            }
+            return Ok(resolved);
+        }
+        let blocks = blocks.clone();
+        if let Some(map) = resolved.as_object_mut() {
+            map.remove("targetBlocks");
+        }
+
+        let mut generic_replacements: Vec<(String, String)> = Vec::new();
+        let mut quoted_replacements: Vec<(String, String)> = Vec::new();
+        for (id, block) in &blocks {
+            let branch = block.get(target).or_else(|| block.get("default"));
+            let code = match branch.and_then(|b| b.get("code")).and_then(Value::as_str) {
+                Some(code) => code.to_string(),
+                None => {
+                    let requires_default = block
+                        .get("settings")
+                        .and_then(|settings| settings.get("requiresDefault"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true);
+                    if requires_default {
+                        let name = component
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("component");
+                        return Err(format!(
+                            "Could not find `useTarget()` value in \"{name}\" for target \"{target}\", and no default value was set."
+                        ));
+                    }
+                    String::new()
+                }
+            };
+            let marker = format!("USE_TARGET_BLOCK_{id}");
+            quoted_replacements.push((format!("\"{marker}\""), code.clone()));
+            quoted_replacements.push((format!("'{marker}'"), code.clone()));
+            generic_replacements.push((marker, code));
+        }
+        generic_replacements.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+        let mut replacements = quoted_replacements;
+        replacements.extend(generic_replacements);
+        replace_in_value(&mut resolved, &replacements);
+        Ok(resolved)
+    }
+
+    fn replace_in_value(value: &mut Value, replacements: &[(String, String)]) {
+        match value {
+            Value::Object(map) => {
+                for (key, val) in map.iter_mut() {
+                    if key == "targetBlocks" {
+                        continue;
+                    }
+                    replace_in_value(val, replacements);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    replace_in_value(item, replacements);
+                }
+            }
+            Value::String(text) => {
+                for (needle, replacement) in replacements {
+                    if text.contains(needle.as_str()) {
+                        *text = text.replace(needle.as_str(), replacement);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
 pub fn generate(
     target: &str,
     component: &Value,
     path: &str,
     options: Options,
 ) -> Result<String, String> {
+    let resolved = resolve_target_blocks(target, component)?;
+    let component = &resolved;
     match target {
         "react" => Ok(react::generate(component, path, options)),
         "svelte" => Ok(svelte::generate(component, path, options)),
@@ -163,5 +243,123 @@ pub fn generate(
         other => Err(format!(
             "unknown target: {other} (known: react, svelte, vue, html, solid, angular, qwik, stencil, lit, alpine, customElement, liquid, marko, mitosis, preact, reactNative, rsc, swift, taro, template, webcomponent)"
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::build;
+
+    const TARGET_SOURCE: &str = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function TargetBox() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({
+                react: 'React branch',
+                vue: 'Vue branch',
+                default: 'Default branch',
+            });
+            return value;
+        },
+    });
+
+    return <div>{state.label}</div>;
+}"#;
+
+    fn render(source: &str, target: &str) -> String {
+        let component = build(source).expect("valid component");
+        generate(target, &component, "use-target.lite.tsx", Options::COMPAT).expect("generation")
+    }
+
+    #[test]
+    fn use_target_selects_the_matching_branch_per_target() {
+        let component = build(TARGET_SOURCE).expect("valid component");
+        assert!(component.get("targetBlocks").is_some());
+
+        let react = render(TARGET_SOURCE, "react");
+        assert!(react.contains("React branch"), "{react}");
+        assert!(!react.contains("Vue branch"), "{react}");
+        assert!(!react.contains("Default branch"), "{react}");
+
+        let vue = render(TARGET_SOURCE, "vue");
+        assert!(vue.contains("Vue branch"), "{vue}");
+        assert!(!vue.contains("React branch"), "{vue}");
+        assert!(!vue.contains("Default branch"), "{vue}");
+    }
+
+    #[test]
+    fn use_target_falls_back_to_default_for_unlisted_targets() {
+        let solid = render(TARGET_SOURCE, "solid");
+        assert!(solid.contains("Default branch"), "{solid}");
+        assert!(!solid.contains("React branch"), "{solid}");
+        assert!(!solid.contains("Vue branch"), "{solid}");
+
+        let svelte = render(TARGET_SOURCE, "svelte");
+        assert!(svelte.contains("Default branch"), "{svelte}");
+        assert!(!svelte.contains("React branch"), "{svelte}");
+        assert!(!svelte.contains("Vue branch"), "{svelte}");
+    }
+
+    #[test]
+    fn use_target_in_function_body_inlines_the_selected_branch() {
+        let source = r#"import { onMount, useTarget } from '@builder.io/mitosis';
+
+export default function TargetHook() {
+    onMount(() => {
+        useTarget({
+            react: () => { console.log('react hook'); },
+            vue: () => { console.log('vue hook'); },
+            default: () => { console.log('default hook'); },
+        });
+    });
+    return <div>ok</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("react hook"), "{react}");
+        assert!(!react.contains("vue hook"), "{react}");
+        assert!(!react.contains("default hook"), "{react}");
+
+        let solid = render(source, "solid");
+        assert!(solid.contains("default hook"), "{solid}");
+        assert!(!solid.contains("react hook"), "{solid}");
+    }
+
+    #[test]
+    fn use_target_top_level_binding_resolves_per_target() {
+        let source = r#"import { useTarget } from '@builder.io/mitosis';
+
+export default function TargetBinding() {
+    const label = useTarget({ react: 'React binding', vue: 'Vue binding', default: 'Default binding' });
+    return <div>{label}</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("React binding"), "{react}");
+        assert!(!react.contains("Vue binding"), "{react}");
+
+        let html = render(source, "html");
+        assert!(html.contains("Default binding"), "{html}");
+        assert!(!html.contains("React binding"), "{html}");
+    }
+
+    #[test]
+    fn use_target_without_default_rejects_unlisted_target() {
+        let source = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function TargetOnly() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({ react: 'R', vue: 'V' });
+            return value;
+        },
+    });
+    return <div>{state.label}</div>;
+}"#;
+        let component = build(source).expect("valid component");
+        assert!(generate("react", &component, "only.lite.tsx", Options::COMPAT).is_ok());
+        let err = generate("svelte", &component, "only.lite.tsx", Options::COMPAT)
+            .expect_err("missing default must be reported");
+        assert!(err.contains("useTarget"), "{err}");
     }
 }
