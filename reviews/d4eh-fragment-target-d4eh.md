@@ -1,43 +1,43 @@
-# Review mitosis-rs-d4eh fragment-target-d4eh
+# Review d4eh fragment-target-d4eh
 
 - lane: feat/fragment-target-d4eh → not merged
-- range: git diff main...feat/fragment-target-d4eh      (files touched: 5: crates/core/src/codegen/angular.rs, crates/core/src/codegen/vue.rs, testdata/challenges/fragment-keyed.lite.tsx, adapters/python/mitosis_rs/mitosis_rs_component.wasm, adapters/python/mitosis_rs/mitosis_rs_component.source; tip 8378c4d)
+- range: git diff main...feat/fragment-target-d4eh      (files touched: 17: crates/core/src/codegen/{alpine,angular,liquid,lit,marko,mitosis,preact,qwik,react,react_native,solid,stencil,svelte,template,vue,webcomponent}.rs, testdata/challenges/fragment-keyed.lite.tsx; tip 07be1a4, commits 8378c4d, e786e35, 453208c)
 - reviewer: fresh general subagent, read-only (wrote only this file)
-- date: 2026-12-27T04:20Z
+- date: 2026-12-27T05:00Z
 
 ## Gate, run by the reviewer itself
 
-Run in `/home/agents/workspace/projects/mitosis-rs-wt/fragment-target-d4eh` at HEAD 8378c4d; `CARGO_TARGET_DIR` unset; `git status --short` clean before and after.
+Run in `/home/agents/workspace/projects/mitosis-rs-wt/fragment-target-d4eh` at HEAD 07be1a4 with `./scripts/check.sh`; `CARGO_TARGET_DIR` unset. `git status --porcelain=v1` empty before and after (only ignored `.codegraph/` and `target/` present). `git diff main -- testdata/golden testdata/components` is empty (byte-identical to main). Branch diff vs main touches no wasm/.source artifact files; wasm step 4 NOTE is the expected off-main stale bundled component.
 
 | step | command | result |
 |---|---|---|
-| build | `cargo build --workspace --locked --bins` (step 0/6 of check.sh) | ok |
-| test | `cargo test --workspace --quiet` (step 1/6) | 179 tests, 179 pass, 0 fail, 0 ignored |
+| build | `cargo build --workspace --locked --bins` (step 0/6) | ok |
+| test | `cargo test --workspace` (step 1/6) | 219 tests, 219 pass, 0 fail, 0 ignored |
 | clippy | `./scripts/clippy.sh` (step 2/6) | ok, 0 warnings with -D warnings |
-| goldens | `python3 scripts/compare.py` (step 3/6) | 36/36 identical (IR/react/svelte/vue/html/solid × button/counter/form/list/repro/slots), GREEN |
-| wasm | `./scripts/check-python-component.sh` (step 4/6) | ok — matches current core (2813446 bytes, sha256 `467d718c935c889f4d67746021dc8cefc7ad176d40727f57f1fbe6a5601aef3e`); committed sidecar source fingerprint `f2a3a0b388a7b8e07977b69e9770d2e5e5d91e646b80d331bcbc58bf22f0496e` |
-| local-paths | `python3 scripts/check-no-local-paths.py` (step 5/6) | ok, 60 published files |
+| goldens | `python3 scripts/compare.py` (step 3/6) | 36/36 identical (IR/react/svelte/vue/html/solid × button/counter/form/list/repro/slots) |
+| wasm | `./scripts/check-python-component.sh --source-only` (step 4/6) | ok — NOTE: bundled component is older than this branch's core (expected off main; refreshed on main by release) |
+| local-paths | `python3 scripts/check-no-local-paths.py` (step 5/6) | ok, no machine-local absolute paths in 60 published files |
 
-`./scripts/check.sh` ended with `GREEN — mergeable.` `git diff main -- testdata/golden testdata/components` is empty (byte-identical to main). No files outside the 5 authorized files were touched by the commit; wasm/.source refresh was authorized for this lane, though main has since moved to 814fb0e ("bundled artifact is a release output - lanes never refresh it") and the merge aborts on the wasm binary conflict (coordinator resolves — see P3).
+`./scripts/check.sh` ended with `GREEN — mergeable.`
 
 ## Acceptance (from the bean)
 
-- [ ] No target emits a literal `<Fragment>` — FAILED. Built CLI (`./target/debug/mitosis-rs -t <target> testdata/challenges/fragment-keyed.lite.tsx`) still emits literal `<Fragment>` tags for 7 targets: qwik (`<Fragment key=...>`), stencil (`<Fragment key=...>`), alpine (`<Fragment x-bind:key=...>`), liquid (`<Fragment>...`), marko (`<Fragment key=(...)>`), mitosis (`<Fragment key=...>`), template (`` `<Fragment key=...>` ``). Preact also prints `<Fragment>` (imported from preact, valid JSX fragment, but key dropped — see P2). qwik/stencil/alpine/liquid/marko/mitosis/template are outside the lane's allowed files, so this needs widened scope or follow-up beans before the bean's acceptance can hold.
-- [ ] Keyed fragments keep their key where the target has a concept for it — PARTIAL. Angular fixture output uses `trackBy: trackByOption0` returning `` `key-${option}` ``; Vue standard places `:key="\`key-${option}\`"` on the rendered `<span>`; Vue compat test asserts `` <template :key="`key-${option}`" ...> `` and `:key="selected + option"` for state expression; Svelte keeps key in keyed each; Solid/Angular/Vue ok. However React emits `<>{...}` and Preact emits `<Fragment>` for the `.map` callback with no `key` at all (see P2).
-- [x] Angular renders Fragment children in place (`<ng-container>` or bare children), no Fragment element — verifies on fixture (`<ng-container *ngFor=...><span>{{option}}</span></ng-container>`) and inline `<p><Fragment>...</Fragment></p>` unit test; Angular code paths `flat_node`/`render_node` unwrap Fragment children, `inline_piece_flat` declines to inline it.
-- [x] Vue compat emits a valid key expression like standard — `modernize_key_expr` applied to compat template key; unit tests `fragment_keyed_fixture_has_no_fragment_tag` and `compat_fragment_key_uses_template_expression` pass; standard fixture output has no Fragment tag and key on child.
-- [x] Fixture `fragment-keyed` added and asserts Angular/Vue output contain no Fragment tag — `testdata/challenges/fragment-keyed.lite.tsx`, with fixture tests in both `angular.rs` and `vue.rs` (Angular asserts no `<Fragment`, `<span>{{option}}</span>`, `return \`key-${option}\`;` for compat+modern; Vue asserts no `<Fragment` for compat+modern and compat template key).
-- [~] `docs/content/JSX-LITE.md` Fragment row moves to supported — unchanged in this lane (coordinator-owned after merge per task note; wording still stale — see P3).
-- [x] Gate green — all 6 steps green as measured above, including wasm step and 36/36 goldens.
-- [x] Scope respected — only angular.rs, vue.rs, new fixture, plus authorized wasm/.source refresh; no docs/.beans/scripts/goldens/components edits; goldens byte-identical to main.
+- [x] No target emits a literal `<Fragment>` — ran the built `target/debug/mitosis-rs -t <target>` CLI on `testdata/challenges/fragment-keyed.lite.tsx` across all 21 targets (react, svelte, vue, html, solid, angular, qwik, stencil, lit, alpine, customElement, liquid, marko, mitosis, preact, reactNative, rsc, swift, taro, template, webcomponent): 0 `<Fragment` tags and 0 `<my-fragment` tags in every output. Qwik/Stencil/Preact/Mitosis still import the `Fragment` identifier only.
+- [x] Keyed fragments keep their key where the target has a concept — verified fixture CLI output: React `<span key={`key-${option}`}>`, Preact `<span key={`key-${option}`}>`, Solid `<span key={`key-${option}`}>`, Svelte `{#each items as option (`key-${option}`)}`, Vue `<span :key="`key-${option}`">` (compat unit test asserts `<template :key="`key-${option}`" v-for=...>` valid expression without state prefix), Angular `*ngFor="let option of items; trackBy: trackByOption0"` with `trackByOption0` returning `` `key-${option}` ``, React Native `<View key={`key-${option}`}>` under `<View>` wrapper, key appears exactly once. Also preserved in Qwik/Stencil/Alpine/Marko/Mitosis/RSC/Taro. Target limitations remain as documented: Lit has no loop key (IR gap comment), html/customElement/webcomponent/liquid/template/swift have no key concept.
+- [x] React Native fix (453208c) — `react_native.rs` now attaches the Fragment key to a single rendered child (`<View key={`key-${option}`}>`), falls back to keyed `<React.Fragment key={...}>` for keyed multi-child (verified with a two-child fixture: `<React.Fragment key={`k-${item}`}>` inside the For), and leaves unkeyed fragments unchanged (`<>`/child behavior, asserted by `unkeyed_fragment_behavior_is_unchanged`). Tests `keyed_fragment_keeps_key_on_rendered_child` and `unkeyed_fragment_behavior_is_unchanged` added and pass in both compat and modern.
+- [x] Angular renders Fragment children in place and keeps key — fixture emits `<ng-container *ngFor=... trackBy: trackByOption0><span>{{option}}</span></ng-container>` with `trackByOption0` returning the key; inline `<p><Fragment>...</Fragment></p>` unit test passes.
+- [x] Fixture and per-target tests — `testdata/challenges/fragment-keyed.lite.tsx` exercised by unit tests across angular, vue, react, preact, solid, svelte, qwik, stencil, alpine, liquid, marko, mitosis, template, lit, including lit's all-targets compat+modern sweep; 219 tests pass.
+- [~] `docs/content/JSX-LITE.md` Fragment row — unchanged in this lane; coordinator-owned after merge per task note, not failed.
+- [x] Gate green — all 6 steps measured above, 219/219 tests, 36/36 goldens, only expected off-main wasm NOTE.
+- [x] Scope respected — branch diff is 16 `crates/core/src/codegen/*.rs` files limited to Fragment/key rendering plus the fragment-keyed fixture; 453208c touches only `react_native.rs`; no builder/ir/docs/.beans/scripts/check.sh/goldens/components edits; goldens and components byte-identical to main.
 
 ## Findings
 
-- P1: Acceptance "No target emits a literal `<Fragment>`" is not met for the repo as a whole. Running the built CLI on `testdata/challenges/fragment-keyed.lite.tsx` shows unreplaced `<Fragment>` tags in qwik, stencil, alpine, liquid, marko, mitosis, and template. The lane correctly fixes Angular and Vue and does not touch these other targets (they are outside the allowed file set), but the bean's title/acceptance is cross-target and the worker explicitly listed them as still broken; either widen scope into those codegen files / follow-up beans or amend the bean acceptance before a pass.
-- P2: Keyed Fragment loses key where target has key concept in React and Preact. Fixture output for react is `{props.items?.map((option) => (<> <span>{option}</span> </>))}` and preact is `{props.items?.map((option) => (<Fragment> <span>{option}</span> </Fragment>))}` — no `key` on the mapped Fragment/inner child (`with_loop_key` in react.rs explicitly refuses `Fragment`, and preact inherits the React generator output). Violates "keyed fragments keep their key where the target has concept for it"; needs a follow-up bean (files outside this lane).
-- P3: `docs/content/JSX-LITE.md` line 550 Fragment row is untouched and now stale: still says status `partial`, "Angular emits a literal `<Fragment>` tag", and "Vue compat keeps the original key expression". Coordinator-owned per task note; update wording to supported/Angular in-place + Vue compat modernized key after merge.
-- P3: Branch tip 8378c4d still carries refreshed `mitosis_rs_component.wasm` (2813446 bytes) and `.source` (`f2a3a0b...`), while main has moved to 814fb0e with a different wasm (2814273 bytes) and a newer fingerprint-only `scripts/check-python-component.sh` ("lanes never refresh"). Merge main aborted on the wasm binary conflict; coordinator must resolve the artifact/sidecar and re-run the merged gate. Also lit emits `<my-fragment>` wrapper rather than bare children (not literal `<Fragment>`, but not in-place translation either) — possible follow-up.
+- P1: None.
+- P2: None remaining — prior literal `<Fragment>` emissions (qwik/stencil/alpine/liquid/marko/mitosis/template and others) are gone; React/Preact keyed Fragment keys are attached to the rendered element; React Native 453208c transfers the key to the single child and uses keyed `React.Fragment` for multi-child.
+- P3: Pre-existing non-key target limitations, not regressions: Lit cannot carry loop keys (emits explicit IR gap comment), Swift uses `ForEach(..., id: \.self)` and has no key concept, and html/customElement/webcomponent/liquid/template have no keyed-loop concept. Optional follow-up beans.
+- P3: `docs/content/JSX-LITE.md` Fragment row remains stale (`partial`, mentions literal Angular `<Fragment>` and Vue compat original key expression); coordinator-owned after merge per instruction, update to supported with Angular in-place + Vue compat key wording.
 
-## VERDICT: fail
+## VERDICT: pass
 
-Angular/Vue fixes and the gate are green, but the bean's cross-target acceptance "No target emits a literal `<Fragment>`" still fails for qwik, stencil, alpine, liquid, marko, mitosis, and template (and React/Preact drop the key on keyed Fragments), so the lane cannot pass without widening or follow-up beans.
+All 21 targets emit no literal `<Fragment>`, keyed Fragment keys are preserved wherever the target has a key concept (including React Native's single-child transfer and multi-child keyed Fragment fallback), scope is clean with unchanged goldens, and the full 6-step gate is green.
