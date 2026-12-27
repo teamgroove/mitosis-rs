@@ -820,8 +820,15 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     if !on_mount.is_empty() {
         imports.push("onMount");
     }
+    let has_update_deps = on_update.iter().any(|h| {
+        h.get("depsArray")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+    });
     if !on_update.is_empty() {
-        imports.push("on");
+        if has_update_deps {
+            imports.push("on");
+        }
         imports.push("createEffect");
     }
     if !keys.is_empty() {
@@ -958,14 +965,18 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             out.push_str(&format!("    {line}\n"));
         }
         out.push_str("  }\n");
-        let memo_refs = memo_names
-            .iter()
-            .map(|n| format!("{n}()"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        out.push_str(&format!(
-            "  createEffect(on(() => [{memo_refs}], onUpdateFn_{idx}));\n\n"
-        ));
+        if memo_names.is_empty() {
+            out.push_str(&format!("  createEffect(onUpdateFn_{idx});\n\n"));
+        } else {
+            let memo_refs = memo_names
+                .iter()
+                .map(|n| format!("{n}()"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!(
+                "  createEffect(on(() => [{memo_refs}], onUpdateFn_{idx}));\n\n"
+            ));
+        }
     }
 
     let children: Vec<&Value> = component
@@ -1178,6 +1189,31 @@ mod tests {
             .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn on_update_without_or_empty_deps_emits_plain_create_effect() {
+        let ir = crate::build(include_str!(
+            "../../../../testdata/challenges/hook-onupdate-all.lite.tsx"
+        ))
+        .expect("valid component");
+        let out = generate(
+            &ir,
+            "testdata/challenges/hook-onupdate-all.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            out.contains("console.log(\"every update\", count());\n  }\n  createEffect(onUpdateFn_0);"),
+            "absent deps must emit a plain createEffect:\n{out}"
+        );
+        assert!(
+            out.contains("console.log(\"empty deps\", count());\n  }\n  createEffect(onUpdateFn_1);"),
+            "empty deps must emit a plain createEffect:\n{out}"
+        );
+        assert!(
+            out.contains("createEffect(on(() => [onUpdateFn_2_count__()], onUpdateFn_2));"),
+            "non-empty deps must keep the on() form:\n{out}"
+        );
     }
 
     #[test]

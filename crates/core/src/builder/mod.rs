@@ -81,6 +81,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     for stmt in &program.body {
         ctx.collect_metadata(stmt)?;
         ctx.collect_style(stmt)?;
+        ctx.collect_default_props(stmt)?;
     }
     for stmt in statements {
         if is_standalone_use_target_statement(stmt) {
@@ -2024,16 +2025,18 @@ impl<'s> Ctx<'s> {
                 }
                 "onUpdate" => {
                     let mut deps_array = Vec::new();
+                    let mut has_deps_array = false;
                     if let Some(arg) = call.arguments.get(1).and_then(|a| a.as_expression())
                         && let Expression::ArrayExpression(arr) = unwrap_paren(arg)
                     {
+                        has_deps_array = true;
                         for el in &arr.elements {
                             if let Some(e) = el.as_expression() {
                                 deps_array.push(Value::String(self.print_expr(e)?));
                             }
                         }
                     }
-                    if !deps_array.is_empty() {
+                    if has_deps_array {
                         let deps_joined = deps_array
                             .iter()
                             .filter_map(Value::as_str)
@@ -2044,6 +2047,10 @@ impl<'s> Ctx<'s> {
                             "deps": format!("[{deps_joined}]"),
                             "depsArray": deps_array
                         }));
+                    } else {
+                        // No dependency array: run on every update. The absence of
+                        // `deps`/`depsArray` distinguishes it from an explicit `[]`.
+                        hooks.on_update.push(serde_json::json!({ "code": code }));
                     }
                 }
                 "onUnMount" => {
@@ -3105,6 +3112,58 @@ export default function StyledTwoBody() {
     }
 
     #[test]
+    fn default_props_body_only() {
+        let ir = build(
+            r#"import { useDefaultProps } from '@builder.io/mitosis';
+export default function Defaults(props) {
+  useDefaultProps({ title: 'Hello', count: 3 });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let defaults = &ir["defaultProps"];
+        assert_eq!(defaults["title"]["code"], "'Hello'");
+        assert_eq!(defaults["title"]["type"], "property");
+        assert_eq!(defaults["title"]["propertyType"], "normal");
+        assert_eq!(defaults["count"]["code"], "3");
+    }
+
+    #[test]
+    fn default_props_toplevel_only() {
+        let ir = build(
+            r#"import { useDefaultProps } from '@builder.io/mitosis';
+useDefaultProps({ title: 'Hello', count: 3 });
+export default function Defaults(props) {
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let defaults = &ir["defaultProps"];
+        assert_eq!(defaults["title"]["code"], "'Hello'");
+        assert_eq!(defaults["count"]["code"], "3");
+        let imports = ir["imports"].as_array().expect("imports array");
+        assert!(imports.is_empty(), "mitosis import must be dropped: {imports:?}");
+    }
+
+    #[test]
+    fn default_props_toplevel_and_body_merge_with_body_winning() {
+        let ir = build(
+            r#"import { useDefaultProps } from '@builder.io/mitosis';
+useDefaultProps({ title: 'Module', count: 3, shared: 'module' });
+export default function Defaults(props) {
+  useDefaultProps({ count: 5, shared: 'body', active: true });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let defaults = &ir["defaultProps"];
+        assert_eq!(defaults["title"]["code"], "'Module'");
+        assert_eq!(defaults["count"]["code"], "5");
+        assert_eq!(defaults["shared"]["code"], "'body'");
+        assert_eq!(defaults["active"]["code"], "true");
+    }
+
+    #[test]
     fn show_else_attribute_populates_meta_else() {
         let ir = build(
             r#"import { Show } from '@builder.io/mitosis';
@@ -3345,5 +3404,28 @@ export default createContext({ ['fo' + 'o']: 'bar' });"#,
         )
         .expect_err("computed key must be rejected");
         assert!(err.contains("computed keys"), "{err}");
+    }
+
+    #[test]
+    fn on_update_keeps_absent_and_empty_deps_distinct() {
+        let ir = build(include_str!(
+            "../../../../testdata/challenges/hook-onupdate-all.lite.tsx"
+        ))
+        .expect("onUpdate fixture is valid");
+        let hooks = ir["hooks"]["onUpdate"]
+            .as_array()
+            .expect("onUpdate hooks array");
+        assert_eq!(hooks.len(), 3, "{:?}", ir["hooks"]);
+        assert!(hooks[0].get("deps").is_none(), "{:?}", hooks[0]);
+        assert!(hooks[0].get("depsArray").is_none(), "{:?}", hooks[0]);
+        assert_eq!(hooks[1]["deps"], "[]", "{:?}", hooks[1]);
+        assert_eq!(hooks[1]["depsArray"], serde_json::json!([]));
+        assert!(
+            hooks[2]["depsArray"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
+            "{:?}",
+            hooks[2]
+        );
     }
 }
