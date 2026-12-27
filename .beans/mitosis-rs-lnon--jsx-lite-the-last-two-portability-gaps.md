@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-lnon
 title: 'JSX-Lite: the last two portability gaps'
-status: todo
+status: in-progress
 type: epic
 priority: normal
 created_at: 2026-12-27T15:24:21Z
-updated_at: 2026-12-27T15:24:21Z
+updated_at: 2026-12-27T15:25:28Z
 ---
 
 The JSX-Lite reference now reads 15 supported, 5 partial, 0 missing. This epic closes the five

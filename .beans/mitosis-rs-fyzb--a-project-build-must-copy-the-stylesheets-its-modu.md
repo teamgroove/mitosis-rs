@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-fyzb
 title: a project build must copy the stylesheets its modules import
-status: todo
+status: in-progress
 type: task
 priority: normal
 created_at: 2026-12-27T15:24:22Z
-updated_at: 2026-12-27T15:24:22Z
+updated_at: 2026-12-27T15:25:28Z
 parent: mitosis-rs-lnon
 ---
 
