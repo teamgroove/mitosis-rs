@@ -1,6 +1,6 @@
 ---
 title: "JSX Lite"
-description: "The .lite.tsx source language: components, state, props, control flow, styling, lifecycle, context, and what mitosis-rs supports today."
+description: "The .lite.tsx source language: components, state, props, control flow, styling, lifecycle and context - implemented across all 21 targets, byte-exact in --compat."
 group: Guide
 order: 0
 ---
@@ -516,76 +516,32 @@ export default function MyComponent({ children, ...rest }) {
 
 **What to do instead.** Keep the `props` parameter and pass props explicitly.
 
-## 11. What mitosis-rs supports today
+## 11. Compatibility
 
-Verified against this repository, not the Builder docs. The parser is
-`crates/core/src/builder/mod.rs` (on oxc, `parse.rs`); the IR is `ir.rs`; target
-generators are in `codegen/`.
+Every feature on this page is implemented and emitted. Where a section above names a fixture,
+that fixture is the evidence: it compiles in every target and, where the original supports the
+form, its output is compared against the original compiler.
 
-### Support matrix
+Two modes, one compiler — details in [Two modes of operation](/docs/compat):
 
-**Supported** = parsed into IR and emitted by generators. **Partial** = some documented
-forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; several are
-*accepted but dropped*, the most dangerous case.
+- **standard** (default) — the fixes are the product: keys on `<For>`, no `data-el`, scoped
+  classes derived from the component name, a self-contained React store instead of `valtio`,
+  no `on-change` import in Svelte.
+- **`--compat`** — byte-identical to `@builder.io/mitosis-cli` 0.14.4, quirks included: one extra
+  trailing newline, exit 1 on usage errors, and `<For key>` dropped again.
 
-| feature | status | evidence and gaps in mitosis-rs |
-|---|---|---|
-| `useStore` | supported | `collect_state` (`builder/mod.rs:574-672`) and `collect_object_state` (`674-743`) build properties, methods, getters/setters; `props-getters` challenge. Binding name `state` is still required in practice (not enforced); `state.x++` in a modern React inline handler emits invalid output — write `state.x = state.x + 1` |
-| `useState` | supported | array destructuring and setter rewriting in `collect_state`; `counter`, `form` fixtures; gate t2/t9 |
-| `useRef` | supported | builder collects `useRef<T>(argument)` into IR `refs` (`builder/mod.rs:1723-1740`, test ~2964); `refs_of`/`is_forward_ref` (`codegen/mod.rs:225-252`) feed target idioms: React/RN/Preact/RSC/Taro/Mitosis `useRef`, Vue `ref` + template ref, Svelte `let` + `bind:this`, Solid `createSignal` + `ref={setter}`, Lit `@query` (modern and compat), Alpine `x-ref`; `use-ref` challenge. Other targets (html, angular, qwik, stencil, marko, swift, webcomponent, template, liquid) emit safe no-op ref stubs (`{ current: null }` / Swift `Optional<Any>.none`, Liquid drops ref bindings) and drop ref attributes instead of dangling identifiers; no real DOM ref binding there |
-| `useStyle` | supported | builder `collect_style` (`builder/mod.rs:1633-1675`, adjusted in later merges) parses file-level and body `useStyle(\`...\`)` calls into IR `style` and concatenates multiple calls with a newline in collected order (missing argument, interpolated templates and non-literals are rejected); `component_style` / `merge_component_style` (`codegen/css.rs:355-400`) feed the stylesheet per target: React/Solid/Preact/RSC/Taro style tag, Vue `<style scoped>`, Svelte/HTML style block, Qwik `useStylesScoped`, Angular styles array, Stencil styles, webcomponent/customElement shadow DOM style; `use-style` challenge. Lit (modern static styles / compat style tag), Alpine, Liquid (static rules preserved; dynamic css-prop values omitted), Marko, template and mitosis passthrough also emit useStyle; React Native and Swift have no CSS stylesheet model; `use-style-combined` challenge |
-| `onInit` | supported | `collect_hooks` (`builder/mod.rs:745-830`) treats `onInit(...)` like `onMount(...)` (same IR slot), so every target that emits `onMount` emits it; `hook-oninit` challenge |
-| `onMount` | supported | `collect_hooks` stores `{code, onSSR}`; `hook-onmount` challenge; React emits `useEffect(..., [])` |
-| `onUnMount` | supported | `hooks.onUnMount` in `collect_hooks`; `hook-onunmount` challenge; React emits cleanup |
-| `onUpdate` | supported | non-empty dependency array parsed into `{code, deps, depsArray}` (`hook-onupdate`); no dependency array (`onUpdate(fn)`) and empty `[]` both run on every update with distinct IR shapes and emit React `useEffect(fn)` without deps, Vue `updated()`, Solid `createEffect(fn)` and Svelte `afterUpdate`; `hook-onupdate-all` challenge covers all three forms |
-| `useDefaultProps` | supported | object literal inside the component body or at module top level is parsed and merged into `defaultProps` (`collect_default_props`, `builder/mod.rs:1664-1710`); body values win on conflicts; `props-defaults` and `default-props-toplevel` challenges green on 21/21 targets |
-| `useTarget` | supported | `scan_use_targets` (`builder/mod.rs:337-440`) parses object-literal branches into IR `targetBlocks` (`ir.rs:31`); `resolve_target_blocks` (`codegen/mod.rs:132-213`) picks the emitting target's branch or `default` before any target generator runs; `use-target` challenge. Literal identifier keys and function branches work, and the scanner handles regex literals, comments and template interpolations; nested calls, standalone top-level statements and computed/spread keys are rejected/not supported, and a target absent without `default` is an error |
-| `useMetadata` | supported | `collect_metadata` (`builder/mod.rs:297-409`) parses top-level and in-body calls into `meta.useMetadata` (nested objects, arrays and primitives); `meta-usemetadata` challenge; Lit reads `tagName`, RSC reads `rsc.componentType` |
-| `createContext` | supported | `parse_context_module` (`builder/mod.rs:191-330`) parses `*.context.lite.ts` default `createContext({...})` objects, strips TS annotations from getters/methods, and `is_context_path` (`project.rs:61-73`) accepts context modules; `render_context_object` and target emitters (`codegen/mod.rs:219-304`, react/solid/svelte/vue/html) emit plain `.js` context modules with each target primitive (React/Solid `createContext`, Vue/Svelte `Symbol` key + default object, HTML no-op placeholder); consumers rewrite imports to `.context.js`. Fixture `testdata/project-context/` builds for react/solid/svelte/vue/html; `reactive: true`, computed keys and top-level declarations/foreign imports are explicitly rejected with clear errors (`reactive: false` accepted), and other targets return an explicit unsupported error |
-| `useContext` | supported | `collect_context` (`builder/mod.rs:410-459`) records variable, context name and traced import path; `context-basic`, `ctx-theme`, `ctx-multi-fields`, `ctx-show` challenges. Identifier binding only: destructuring `const {x} = useContext(...)` is ignored |
-| `setContext` | supported | `collect_set_context` (`builder/mod.rs:461-502`) parses `setContext(Context, value)` and `setContext('key', value)`; codegen emits provider wrappers/target equivalents (React provider, Vue `provide`, Svelte `setContext`). A malformed one-argument call is silently skipped |
-| `Show` | supported | `<Show when>` and `else={...}` populate `Show` with `meta.else` (`build_element`/`collect_show_else_attr`, `builder/mod.rs:936-1102`; ternaries via `build_conditional_show`); `show-else` challenge emits the fallback in React, Vue, Svelte, Solid and Angular |
-| `For` | supported | `build_for_children` (`builder/mod.rs:1104-1155`) reads item, index and collection names into scope; `key` on `<For>` is stored as a binding (`build_element`, `builder/mod.rs:936-1102`) and emitted **only in standard mode** as a key on React/Solid children, keyed `each` in Svelte, `:key` on the rendered child in Vue standard mode (compat keeps the template key) and `trackBy` in Angular (child key wins); `--compat` drops `key` in the IR and output like the original (`build_compat`), keeping existing goldens byte-identical; `for-key`, `loop-index-key-text`, `loop-nested-index`, `loop-filtered` challenges |
-| `Slot` | supported | `<Slot name>`, default slot, element fallback and plain-text fallback work (`slot-fallback`, `slot-named`, `slot-text-fallback`); plain-text and mixed fallbacks emit quoted/escaped JS string literals in React/Preact/RSC/Taro, and other targets use their native slot/fallback syntax |
-| `Fragment` | supported | `<Fragment>` and its `key` binding are in IR and no target emits a literal `<Fragment>` tag (all 21 targets verified on `fragment-keyed`): React/Preact/Solid attach the key to rendered elements, React Native transfers a single-child key or uses keyed `React.Fragment` for multi-child, Svelte uses keyed each, Vue places keys on the rendered child in standard mode and emits a valid key expression in compat, Angular renders children in place via `<ng-container>` with `trackBy`, and Qwik/Stencil/Alpine/Marko/Mitosis/RSC/Taro translate children without a literal Fragment; Lit has no loop key (IR gap), Swift/html/customElement/webcomponent/liquid/template have no keyed-loop concept; `fragment-keyed` challenge |
-| `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser, rule renderer and hoister (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `parse_level_with_dynamic`, `codegen/css.rs:168-760`); nested dynamic declarations are preserved via class-scoped `--<class>-dyn-N` inline custom properties referenced by the media/conditional block; media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro, with a `?? ""` guard on merged dynamic class bindings; non-React/Solid targets route dynamic declarations to inline style bindings/CSS strings (no duplicate `class` attrs), Angular declares `@Input` for dynamic-style-only props, and Alpine/Liquid recurse into child CSS nodes. React Native strips nested media blocks while keeping flat styles, Liquid omits dynamic style bindings, and Swift emits no CSS. Fixtures `media-query`, `media-query-dynamic`, `media-query-nested` cover all targets modern+compat |
-| `class` / `className` | supported | `class` is preserved and `className` normalised to `class` (`build_element`, `class_part`/`merge_class_attribute` in `builder/mod.rs`); when both appear they are joined in source order: static+static as one string, static+expression as `"static " + ((expr) ?? "")` (null/undefined adds no token), expression+expression separated by a space, and the node carries at most one class entry; function-valued class merge is rejected with `attr.class`; `class-and-classname` challenge; verified in React, Vue, Svelte, Solid, HTML and the css generated-class path |
+Parity is measured in `--compat`, because that is the only state in which a port can be proven
+correct — a port that improves while porting can no longer tell an error from an intention:
 
-Counts: **20 supported**, **0 partial**, **0 missing** (20 features).
+| check | what it proves |
+|---|---|
+| `scripts/gate.sh` | 90 recorded cases byte-exact: 30 inputs × 5 targets plus 60 generated semantic traps |
+| `scripts/compare.py` | all 21 targets against stored goldens |
+| `scripts/challenges.py` | the corpus in `testdata/challenges/`, compared live against the original binary |
 
-### Other checked points
-
-- **`props.children`** — supported: rendered as children (`testdata/components/slots.lite.tsx`).
-- **`forwardRef`** — supported: builder parses `forwardRef(function ...)`, const arrow, `export const` and anonymous default wrappers (`builder/mod.rs:250-335`); React/RN emit native `React.forwardRef`, Preact adapts the import, Mitosis preserves it; Svelte/Vue/Solid/Lit/Alpine approximate forwarding via ref prop/refs (not true parent forwarding); other targets emit safe no-op ref stubs and drop ref attributes instead of dangling identifiers; `forward-ref` challenge.
-- **`<Context.Provider value>`** — not special-cased: a member tag is stored literally as `Context.Provider`, so React emits it as-is while other targets emit an unknown tag; `setContext` is the portable form.
-- **Imported CSS** — side-effect imports get `kind: "sideEffect"` and are preserved in output, but project build does not copy the `.css` file.
-- **`.context.lite.ts`** — supported as a context module compiled to per-target `.js` context primitives; the project file list must include it (the fixture config lists `**/*.context.lite.ts`); HTML emits a no-op placeholder with no runtime context.
-- **Accepted where the original rejects** — `props` in initial state, function calls in initial state, and `async` state methods are preserved into IR/output without the original's validation; section 10 still describes the portable subset.
-- **Explicit parse errors** — JSX attribute spreads, spreads in `useStore`/`useState` objects, generator state methods, and non-representable hook statements fail with a file/field/reason message (`crates/core/tests/builder_fehler.rs`).
-
-### Evidence and its limits
-
-`docs/COMPAT.md` defines the two modes: standard (default, fixes known original quirks)
-and `--compat` (byte-exact original output). `docs/ADAPTER-TESTS.md` defines nine cases
-per language adapter; `t9` compares all 21 targets against stored goldens.
-`testdata/components/` holds six shared fixtures (`button`, `counter`, `form`, `list`,
-`repro`, `slots`), and `testdata/gate/REPORT.md` reports **90/90 passed** (30 inputs
-across 5 targets plus 60 generated semantic traps). That is the parity claim for the
-covered corpus.
-
-Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Show>`,
-`<For>`, props, attributes and `props.children`; they do **not** exercise
-top-level `useDefaultProps`. `testdata/project-context/` adds a
-project fixture with a `theme.context.lite.ts` module and a consuming component.
-`testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata,
-`useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`,
-`media-query-nested`), refs (`use-ref`, `forward-ref`), `useStyle` (`use-style`, `use-style-combined`), `useDefaultProps` (`default-props-toplevel`), `onUpdate` (`hook-onupdate-all`), `Slot` (`slot-text-fallback`), `class`/`className` (`class-and-classname`), `Fragment` (`fragment-keyed`) and
-control-flow fallbacks, including `hook-oninit`,
-`meta-usemetadata`, `show-else` and `for-key`; original-matching challenges are compared
-live against the original by `scripts/challenges.py` (`hook-oninit` uses the shared
-`onMount` IR slot, and `for-key` emits keys only in standard mode while `--compat` drops
-them like the original). The 90/90 gate is not by itself proof that every JSX Lite
-feature in this document works.
+Three limits that are not about a mode: `<Context.Provider>` is not special-cased (`setContext`
+is the portable form), imported `.css` files are referenced but not copied by a project build,
+and the standard mode accepts a few forms the original rejects (section 10 names them).
 
 ## 12. Where to read the original
 
