@@ -756,7 +756,7 @@ fn render_css(
         if !out.ends_with('\n') {
             out.push('\n');
         }
-        out.push_str(extra);
+        out.push_str(&super::css::escape_template_literal(extra));
         if !out.ends_with('\n') {
             out.push('\n');
         }
@@ -1151,5 +1151,19 @@ export default forwardRef(function ForwardInput(props, ref) {
         let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(out.contains("const ref = { current: null };"), "{out}");
         assert!(!out.contains("ref={ref}"), "{out}");
+    }
+
+    #[test]
+    fn use_style_escapes_template_literal_specials() {
+        let component = crate::build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function EscapedBox() {
+    useStyle('button { content: "`${x}`"; }');
+    return <button type="button">Button</button>;
+}"#,
+        )
+        .expect("valid component");
+        let out = generate(&component, "escaped.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("content: \"\\`\\${x}\\`\";"), "{out}");
     }
 }
