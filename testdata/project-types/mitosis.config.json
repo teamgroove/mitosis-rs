@@ -1,0 +1,11 @@
+{
+  "files": "src/**/*.lite.tsx",
+  "targets": ["react"],
+  "dest": "dist",
+  "types": true,
+  "options": {
+    "react": {
+      "typescript": true
+    }
+  }
+}

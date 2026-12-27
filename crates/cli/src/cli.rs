@@ -584,6 +584,8 @@ fn usage() -> String {
          \x20 -t, --to <target>    target language: {}\n\
          \x20     --to=<target>    same\n\
          \x20     --emit-ir        print Mitosis IR as JSON\n\
+         \x20     --emit-types     write a <name>.d.ts prop-type sidecar next to the output\n\
+         \x20                      (requires -t react and --out-dir; standard mode only)\n\
          \x20     --out-dir <dir>  write one output file per input into <dir>\n\
          \x20     --list           list supported targets\n\
          \x20     --version        show version\n\
@@ -608,6 +610,7 @@ fn compat_mode() -> bool {
 
 struct Options {
     emit_ir: bool,
+    emit_types: bool,
     target: Option<String>,
     out_dir: Option<PathBuf>,
     inputs: Vec<String>,
@@ -642,6 +645,7 @@ fn usage_error(msg: &str) -> ! {
 fn parse_args(args: &[String]) -> Options {
     let mut opts = Options {
         emit_ir: false,
+        emit_types: false,
         target: None,
         out_dir: None,
         inputs: Vec::new(),
@@ -671,6 +675,7 @@ fn parse_args(args: &[String]) -> Options {
             "--version" | "-V" => opts.version = true,
             "--list" => opts.list = true,
             "--emit-ir" => opts.emit_ir = true,
+            "--emit-types" => opts.emit_types = true,
             "-t" | "--to" => {
                 i += 1;
                 match args.get(i) {
@@ -798,6 +803,33 @@ pub fn run() {
         return;
     }
 
+    if opts.emit_types {
+        // Types are a separate artifact: compatibility output is byte-identical and
+        // carries no types, so the flag is refused there instead of being ignored.
+        if compat_mode() {
+            usage_error(
+                "--emit-types is not available with --compat: compatibility output is byte-identical and carries no types",
+            );
+        }
+        if opts.out_dir.is_none() {
+            usage_error("--emit-types writes sidecar files; pass --out-dir <dir>");
+        }
+        if opts.emit_ir {
+            usage_error("--emit-types and --emit-ir cannot be combined");
+        }
+        match opts.target.as_deref() {
+            Some(raw) => {
+                let to = camel_case(raw);
+                if !mitosis_rs_core::codegen::supports_type_sidecar(&to) {
+                    usage_error(&format!(
+                        "--emit-types is not implemented for target {raw} (supported: react)"
+                    ));
+                }
+            }
+            None => usage_error("--emit-types requires -t <target>"),
+        }
+    }
+
     let target = opts.target.as_deref().map(|raw| {
         let to = camel_case(raw);
         if TARGETS.contains(&to.as_str()) {
@@ -876,6 +908,25 @@ pub fn run() {
                         eprintln!("cannot write {}: {e}", out_path.display());
                         std::process::exit(1);
                     });
+                    if opts.emit_types {
+                        let declaration = match mitosis_rs_core::codegen::generate_types(
+                            &t,
+                            &component,
+                            &source.name,
+                        ) {
+                            Ok(declaration) => declaration,
+                            Err(e) => {
+                                eprintln!("{e}");
+                                std::process::exit(1);
+                            }
+                        };
+                        let type_path =
+                            out_dir.join(format!("{}.d.ts", output_stem(&source.name)));
+                        std::fs::write(&type_path, declaration).unwrap_or_else(|e| {
+                            eprintln!("cannot write {}: {e}", type_path.display());
+                            std::process::exit(1);
+                        });
+                    }
                 }
             } else {
                 for source in &sources {

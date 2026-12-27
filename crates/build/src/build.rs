@@ -52,6 +52,11 @@ struct Config {
     exclude: Option<OneOrMany>,
     #[serde(default)]
     options: Option<Value>,
+    /// Write a `<name>.d.ts` prop-type sidecar next to every component a target emits
+    /// that supports one (today: react). A per-target `options.<target>.types` request
+    /// works too and is exact: asking a target that cannot emit one is an error.
+    #[serde(default)]
+    types: bool,
 }
 
 struct BuildArgs {
@@ -247,6 +252,16 @@ fn target_is_typescript(options: &Option<Value>, target: &str) -> bool {
         .as_ref()
         .and_then(|options| options.get(target))
         .and_then(|target_options| target_options.get("typescript"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Whether the config explicitly asks this target for a `.d.ts` sidecar.
+fn target_wants_types(options: &Option<Value>, target: &str) -> bool {
+    options
+        .as_ref()
+        .and_then(|options| options.get(target))
+        .and_then(|target_options| target_options.get("types"))
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
@@ -645,19 +660,29 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
             };
 
             for target in &targets {
-                let code = match mitosis_rs_core::codegen::generate(
-                    target,
-                    &component,
-                    rel,
-                    mitosis_rs_core::codegen::Options::MODERN,
-                ) {
+                let typescript = target_is_typescript(&config.options, target);
+                // Global `types: true` and an exact `options.<target>.types` mean the
+                // same thing. A target that cannot emit a sidecar is reported for both,
+                // never silently skipped.
+                let wants_sidecar = config.types || target_wants_types(&config.options, target);
+                if wants_sidecar && !mitosis_rs_core::codegen::supports_type_sidecar(target) {
+                    failures.push(format!(
+                        "{rel} ({target}): prop-type sidecars are not implemented for this target (supported: react)"
+                    ));
+                    continue;
+                }
+                // A `.tsx` component shadows the `.d.ts` next to it, so when the output
+                // is TypeScript the component must carry the props declaration itself.
+                let options = mitosis_rs_core::codegen::Options::MODERN
+                    .with_types(wants_sidecar && typescript);
+                let code = match mitosis_rs_core::codegen::generate(target, &component, rel, options)
+                {
                     Ok(code) => code,
                     Err(e) => {
                         failures.push(format!("{rel} ({target}): {e}"));
                         continue;
                     }
                 };
-                let typescript = target_is_typescript(&config.options, target);
                 let output_rel =
                     mitosis_rs_core::project::replace_component_extension(rel, target, typescript);
                 let output_path = out_root.join(target).join(&output_rel);
@@ -673,6 +698,12 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
 
                 if args.dry_run {
                     println!("{}", output_path.display());
+                    if wants_sidecar {
+                        let sidecar = out_root
+                            .join(target)
+                            .join(mitosis_rs_core::codegen::type_sidecar_path(&output_rel));
+                        println!("{}", sidecar.display());
+                    }
                     continue;
                 }
                 if let Some(parent) = output_path.parent()
@@ -686,6 +717,31 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                 }
                 if let Err(e) = fs::write(&output_path, content) {
                     failures.push(format!("{}: {e}", output_path.display()));
+                }
+
+                // The prop-type sidecar is a separate artifact: it never changes the
+                // emitted component, so compatibility output stays untouched.
+                if wants_sidecar && mitosis_rs_core::codegen::supports_type_sidecar(target) {
+                    match mitosis_rs_core::codegen::generate_types(target, &component, rel) {
+                        Ok(declaration) => {
+                            let sidecar = out_root
+                                .join(target)
+                                .join(mitosis_rs_core::codegen::type_sidecar_path(&output_rel));
+                            if let Some(parent) = sidecar.parent()
+                                && let Err(e) = fs::create_dir_all(parent)
+                            {
+                                failures.push(format!(
+                                    "{}: cannot create directory: {e}",
+                                    sidecar.display()
+                                ));
+                                continue;
+                            }
+                            if let Err(e) = fs::write(&sidecar, declaration) {
+                                failures.push(format!("{}: {e}", sidecar.display()));
+                            }
+                        }
+                        Err(e) => failures.push(format!("{rel} ({target}): {e}")),
+                    }
                 }
             }
 
