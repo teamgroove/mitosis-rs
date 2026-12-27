@@ -98,7 +98,26 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         );
     }
 
-    out.push_str(&format!("function {name}(props) {{\n"));
+    if super::is_forward_ref(component) {
+        out.push_str(&format!(
+            "const {name} = React.forwardRef(function {name}(props, ref) {{\n"
+        ));
+    } else {
+        out.push_str(&format!("function {name}(props) {{\n"));
+    }
+
+    let refs = super::refs_of(component);
+    if !refs.is_empty() {
+        for r in &refs {
+            let argument = r.argument.trim();
+            let argument = if argument.is_empty() { "null" } else { argument };
+            out.push_str(&format!(
+                "  const {name} = React.useRef({argument});\n",
+                name = r.name
+            ));
+        }
+        out.push('\n');
+    }
 
     if let Some(defaults) = component.get("defaultProps").and_then(Value::as_object)
         && !defaults.is_empty()
@@ -281,7 +300,11 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     }
     }
 
-    out.push_str("}\n\n");
+    if super::is_forward_ref(component) {
+        out.push_str("});\n\n");
+    } else {
+        out.push_str("}\n\n");
+    }
     out.push_str(&format!("export default {name};\n"));
     // On a page whose tsconfig sets Qwik as jsxImportSource (for @qwikdev/astro),
     // this output needs its own counterpart — otherwise the bundler compiles its JSX

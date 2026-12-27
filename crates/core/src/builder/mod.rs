@@ -42,30 +42,23 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     if let Some(context) = parse_context_module(source, file, program)? {
         return Ok(context);
     }
-    let function = find_component_function(program).map_err(|reason| {
+    let component_fn = find_component_function(program, file).map_err(|reason| {
         build_error(file, "component", &reason)
     })?;
-    let name = function
-        .id
-        .as_ref()
-        .map(|id| id.name.to_string())
-        .ok_or_else(|| {
-            build_error(
-                file,
-                "name",
-                "anonymous component function is not supported",
-            )
-        })?;
-
-    let body = function
-        .body
-        .as_ref()
-        .ok_or_else(|| build_error(file, "body", "component without body"))?;
+    let name = component_fn.name.clone();
+    let body = component_fn.body;
+    let forward_ref = component_fn.forward_ref;
 
     let imports = collect_imports(program);
 
     let (use_target_calls, target_blocks) = scan_use_targets(source, body.span())
         .map_err(|reason| build_error(file, "useTarget", &reason))?;
+
+    let empty_statements: &[Statement] = &[];
+    let statements = match body {
+        ComponentBody::Block(block) => block.statements.as_slice(),
+        ComponentBody::Expr(_) => empty_statements,
+    };
 
     let mut ctx = Ctx {
         source,
@@ -78,6 +71,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         context_get: BTreeMap::new(),
         context_set: BTreeMap::new(),
         meta: Map::new(),
+        refs: Map::new(),
         compat,
         use_target_calls,
         target_blocks,
@@ -86,21 +80,29 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     for stmt in &program.body {
         ctx.collect_metadata(stmt)?;
     }
-    for stmt in &body.statements {
+    for stmt in statements {
         ctx.collect_state(stmt)?;
         ctx.collect_default_props(stmt)?;
         ctx.collect_context(stmt)?;
         ctx.collect_metadata(stmt)?;
     }
-    let hooks = ctx.collect_hooks(&body.statements)?;
+    let hooks = ctx.collect_hooks(statements)?;
 
     let mut children = Vec::new();
     let mut found_return = false;
-    for stmt in &body.statements {
-        if let Statement::ReturnStatement(ret) = stmt
-            && let Some(arg) = &ret.argument
-        {
-            ctx.collect_jsx_expression(arg, &mut children)?;
+    match body {
+        ComponentBody::Block(_) => {
+            for stmt in statements {
+                if let Statement::ReturnStatement(ret) = stmt
+                    && let Some(arg) = &ret.argument
+                {
+                    ctx.collect_jsx_expression(arg, &mut children)?;
+                    found_return = true;
+                }
+            }
+        }
+        ComponentBody::Expr(expr) => {
+            ctx.collect_jsx_expression(expr, &mut children)?;
             found_return = true;
         }
     }
@@ -116,7 +118,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         meta: Meta {
             extra: ctx.meta,
         },
-        refs: Map::new(),
+        refs: ctx.refs,
         state: ctx.state_json,
         context: Context {
             get: ctx.context_get,
@@ -128,6 +130,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         children,
         sub_components: Vec::new(),
         target_blocks: ctx.target_blocks,
+        forward_ref,
         style: None,
         default_props: if ctx.default_props.is_empty() {
             None
@@ -141,20 +144,145 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     serde_json::to_value(&component).map_err(|e| format!("IR not serializable: {e}"))
 }
 
-fn find_component_function<'a>(program: &'a Program<'a>) -> Result<&'a Function<'a>, String> {
+enum ComponentBody<'a> {
+    Block(&'a FunctionBody<'a>),
+    Expr(&'a Expression<'a>),
+}
+
+impl ComponentBody<'_> {
+    fn span(&self) -> Span {
+        match self {
+            ComponentBody::Block(block) => block.span,
+            ComponentBody::Expr(expr) => expr.span(),
+        }
+    }
+}
+
+struct ComponentFunction<'a> {
+    name: String,
+    body: ComponentBody<'a>,
+    forward_ref: bool,
+}
+
+fn find_component_function<'a>(
+    program: &'a Program<'a>,
+    file: &str,
+) -> Result<ComponentFunction<'a>, String> {
     for stmt in &program.body {
-        if let Statement::ExportDefaultDeclaration(decl) = stmt
-            && let ExportDefaultDeclarationKind::FunctionDeclaration(f) = &decl.declaration
-        {
-            return Ok(f);
+        if let Statement::ExportDefaultDeclaration(decl) = stmt {
+            if let ExportDefaultDeclarationKind::FunctionDeclaration(f) = &decl.declaration {
+                let name = f
+                    .id
+                    .as_ref()
+                    .map(|id| id.name.to_string())
+                    .ok_or_else(|| "anonymous component function is not supported".to_string())?;
+                let body = f
+                    .body
+                    .as_ref()
+                    .ok_or_else(|| "component function without body".to_string())?;
+                return Ok(ComponentFunction {
+                    name,
+                    body: ComponentBody::Block(body),
+                    forward_ref: false,
+                });
+            }
+            if let Some(expr) = decl.declaration.as_expression()
+                && let Some(extracted) = forward_ref_component(expr, file)?
+            {
+                return Ok(extracted);
+            }
+        }
+    }
+    for stmt in &program.body {
+        if let Statement::VariableDeclaration(decl) = stmt {
+            for d in &decl.declarations {
+                let Some(init) = &d.init else { continue };
+                let Some((body, inner_name)) = forward_ref_body(init)? else {
+                    continue;
+                };
+                let BindingPattern::BindingIdentifier(id) = &d.id else {
+                    return Err("forwardRef binding must be an identifier".to_string());
+                };
+                return Ok(ComponentFunction {
+                    name: inner_name.unwrap_or_else(|| id.name.to_string()),
+                    body,
+                    forward_ref: true,
+                });
+            }
         }
     }
     for stmt in &program.body {
         if let Statement::FunctionDeclaration(f) = stmt {
-            return Ok(f);
+            let name = f
+                .id
+                .as_ref()
+                .map(|id| id.name.to_string())
+                .ok_or_else(|| "anonymous component function is not supported".to_string())?;
+            let body = f
+                .body
+                .as_ref()
+                .ok_or_else(|| "component function without body".to_string())?;
+            return Ok(ComponentFunction {
+                name,
+                body: ComponentBody::Block(body),
+                forward_ref: false,
+            });
         }
     }
     Err("no component function found".to_string())
+}
+
+fn forward_ref_component<'a>(
+    expr: &'a Expression<'a>,
+    file: &str,
+) -> Result<Option<ComponentFunction<'a>>, String> {
+    let Some((body, inner_name)) = forward_ref_body(expr)? else {
+        return Ok(None);
+    };
+    let name = inner_name.unwrap_or_else(|| context_name_from_file(file));
+    Ok(Some(ComponentFunction {
+        name,
+        body,
+        forward_ref: true,
+    }))
+}
+
+fn forward_ref_body<'a>(
+    expr: &'a Expression<'a>,
+) -> Result<Option<(ComponentBody<'a>, Option<String>)>, String> {
+    let Expression::CallExpression(call) = unwrap_paren(expr) else {
+        return Ok(None);
+    };
+    let is_forward_ref = match &call.callee {
+        Expression::Identifier(id) => id.name == "forwardRef",
+        Expression::StaticMemberExpression(member) => member.property.name == "forwardRef",
+        _ => false,
+    };
+    if !is_forward_ref {
+        return Ok(None);
+    }
+    let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+        return Err("forwardRef without function argument is not supported".to_string());
+    };
+    match unwrap_paren(arg) {
+        Expression::FunctionExpression(f) => {
+            let Some(body) = &f.body else {
+                return Err("forwardRef function without body is not supported".to_string());
+            };
+            let name = f.id.as_ref().map(|id| id.name.to_string());
+            Ok(Some((ComponentBody::Block(body), name)))
+        }
+        Expression::ArrowFunctionExpression(f) => match &f.body {
+            ArrowFunctionBody::FunctionBody(body) => {
+                Ok(Some((ComponentBody::Block(body), None)))
+            }
+            other => match other.as_expression() {
+                Some(expr) => Ok(Some((ComponentBody::Expr(expr), None))),
+                None => Err("forwardRef arrow function without body is not supported".to_string()),
+            },
+        },
+        _ => Err("forwardRef without function argument is not supported".to_string()),
+    }
 }
 
 fn build_error(file: &str, field: &str, reason: &str) -> String {
@@ -237,6 +365,7 @@ fn parse_context_module(
         context_get: BTreeMap::new(),
         context_set: BTreeMap::new(),
         meta: Map::new(),
+        refs: Map::new(),
         compat: false,
         use_target_calls: Vec::new(),
         target_blocks: BTreeMap::new(),
@@ -733,6 +862,7 @@ struct Ctx<'s> {
     context_get: BTreeMap<String, Value>,
     context_set: BTreeMap<String, Value>,
     meta: Map<String, Value>,
+    refs: Map<String, Value>,
     compat: bool,
     use_target_calls: Vec<UseTargetCall>,
     target_blocks: BTreeMap<String, Value>,
@@ -1278,6 +1408,32 @@ impl<'s> Ctx<'s> {
                     ));
                 };
                 self.collect_object_state(obj, "useStore")?;
+            } else if callee_name == "useRef" {
+                let BindingPattern::BindingIdentifier(var_id) = &d.id else {
+                    return Err(self.fail(
+                        "refs",
+                        "non-representable useRef binding pattern is not supported",
+                    ));
+                };
+                let ref_name = var_id.name.to_string();
+                let argument = match call.arguments.first().and_then(|a| a.as_expression()) {
+                    Some(expr) => self.print_expr(expr)?,
+                    None => "null".to_string(),
+                };
+                let mut entry = Map::new();
+                entry.insert("argument".to_string(), Value::String(argument));
+                if let Some(type_args) = &call.type_arguments
+                    && let Some(first) = type_args.params.first()
+                {
+                    let type_parameter = self.src(first.span())?.trim().to_string();
+                    if !type_parameter.is_empty() {
+                        entry.insert(
+                            "typeParameter".to_string(),
+                            Value::String(type_parameter),
+                        );
+                    }
+                }
+                self.refs.insert(ref_name, Value::Object(entry));
             } else if callee_name == "useTarget"
                 && let BindingPattern::BindingIdentifier(var_id) = &d.id
             {
@@ -2489,6 +2645,49 @@ export default function KeyedList(props) {
             for_node["bindings"]["key"]["arguments"],
             serde_json::json!(["item"])
         );
+    }
+
+    #[test]
+    fn use_ref_is_collected_into_refs() {
+        let ir = build(
+            r#"import { useRef } from '@builder.io/mitosis';
+export default function RefInput() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return <input ref={inputRef} />;
+}"#,
+        )
+        .expect("valid component");
+        assert_eq!(ir["refs"]["inputRef"]["argument"], "null");
+        assert_eq!(ir["refs"]["inputRef"]["typeParameter"], "HTMLInputElement");
+        assert!(ir.get("forwardRef").is_none());
+        assert_eq!(ir["children"][0]["bindings"]["ref"]["code"], "inputRef");
+    }
+
+    #[test]
+    fn forward_ref_wrapper_is_parsed() {
+        let ir = build(
+            r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+  return <input ref={ref} />;
+});"#,
+        )
+        .expect("valid component");
+        assert_eq!(ir["name"], "ForwardInput");
+        assert_eq!(ir["forwardRef"], true);
+        assert_eq!(ir["children"][0]["bindings"]["ref"]["code"], "ref");
+        assert!(ir["refs"].as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn forward_ref_const_arrow_is_parsed() {
+        let ir = build(
+            r#"import { forwardRef } from '@builder.io/mitosis';
+const ForwardBox = forwardRef((props, ref) => <div ref={ref}>{props.children}</div>);
+export default ForwardBox;"#,
+        )
+        .expect("valid component");
+        assert_eq!(ir["name"], "ForwardBox");
+        assert_eq!(ir["forwardRef"], true);
     }
 
     #[test]

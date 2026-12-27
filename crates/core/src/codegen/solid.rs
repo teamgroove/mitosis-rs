@@ -691,6 +691,32 @@ pub fn generate_context(context: &Value) -> Result<String, String> {
 
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let mut media_component = component.clone();
+    let refs = super::refs_of(component);
+    let forward_ref = super::is_forward_ref(component);
+    if !refs.is_empty() || forward_ref {
+        let mut replacements: Vec<(String, String)> = refs
+            .iter()
+            .map(|r| (r.name.clone(), format!("{}()", r.name)))
+            .collect();
+        if forward_ref {
+            replacements.push(("ref".to_string(), "ref()".to_string()));
+        }
+        super::walk_code_strings(&mut media_component, &mut |code| {
+            *code = super::rewrite_ref_members(code, &replacements);
+        });
+        super::rewrite_bindings(&mut media_component, &mut |key, code| {
+            if key != "ref" {
+                return super::rewrite_ref_members(code, &replacements);
+            }
+            if let Some(r) = refs.iter().find(|r| r.name == code.trim()) {
+                return format!("set{}", capitalize(&r.name));
+            }
+            if forward_ref && code.trim() == "ref" {
+                return "props.ref".to_string();
+            }
+            code.to_string()
+        });
+    }
     let media_css = super::css::hoist_media_css(&mut media_component);
     let component = &media_component;
     let keys = state_keys(component);
@@ -751,6 +777,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             imports.push("createMemo");
         }
     }
+    if !refs.is_empty() && !imports.contains(&"createSignal") {
+        imports.push("createSignal");
+    }
 
     let mut out = String::new();
     if !imports.is_empty() {
@@ -765,6 +794,16 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         out.push('\n');
     }
     out.push_str(&format!("function {name}(props) {{\n"));
+    if forward_ref {
+        out.push_str("  const ref = () => props.ref;\n\n");
+    }
+    for r in &refs {
+        out.push_str(&format!(
+            "  const [{name}, set{setter}] = createSignal();\n\n",
+            name = r.name,
+            setter = capitalize(&r.name)
+        ));
+    }
     if let Some(state) = component.get("state").and_then(Value::as_object) {
         let mut normal_keys: Vec<String> = Vec::new();
         for (key, val) in state {

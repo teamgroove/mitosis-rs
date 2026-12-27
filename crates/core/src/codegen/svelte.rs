@@ -755,6 +755,11 @@ fn render_node(node: &Value, level: usize, getters: &[String]) -> Vec<String> {
             if val.get("type").and_then(Value::as_str) == Some("spread") {
                 continue;
             }
+            if key == "ref" {
+                let code = val.get("code").and_then(Value::as_str).unwrap_or("");
+                other_bindings.push(format!("bind:this={{{}}}", transform_code(code, getters)));
+                continue;
+            }
             if key == "bind:value" {
                 let code = val.get("code").and_then(Value::as_str).unwrap_or("");
                 other_bindings.push(format!("bind:value={{{}}}", transform_code(code, getters)));
@@ -1051,9 +1056,22 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             scan_props_code(code, &mut props);
         }
     }
+    let refs = super::refs_of(&comp);
+    let forward_ref = super::is_forward_ref(&comp);
+    if !refs.is_empty() || forward_ref {
+        let mut replacements: Vec<(String, String)> =
+            refs.iter().map(|r| (r.name.clone(), r.name.clone())).collect();
+        if forward_ref {
+            replacements.push(("ref".to_string(), "ref".to_string()));
+        }
+        super::walk_code_strings(&mut comp, &mut |code| {
+            *code = super::rewrite_ref_members(code, &replacements);
+        });
+    }
     if modern {
         transform_component_modern(&mut comp, &getters);
     }
+    let has_refs = !refs.is_empty() || forward_ref;
     let state = comp.get("state").and_then(Value::as_object);
     let has_state = state.is_some_and(|s| !s.is_empty());
     let on_mount = hook_array(&comp, "onMount");
@@ -1082,7 +1100,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     let user_imports = render_user_imports(&comp, "svelte", options.modern);
 
     let mut out = String::new();
-    if has_state || !props.is_empty() || has_hooks || has_context || !user_imports.is_empty() {
+    if has_state || !props.is_empty() || has_hooks || has_context || has_refs || !user_imports.is_empty() {
         out.push_str("<script>\n");
         let mut wrote = false;
         let mut context_names: Vec<&str> = Vec::new();
@@ -1155,6 +1173,15 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
                     out.push_str(&format!("  export let {p};\n"));
                 }
             }
+        }
+        if forward_ref {
+            out.push_str("  export let ref;\n");
+        }
+        if !refs.is_empty() {
+            for r in &refs {
+                out.push_str(&format!("  let {};\n", r.name));
+            }
+            out.push('\n');
         }
         if has_state && let Some(state) = state {
             let mut special_lines: Vec<String> = Vec::new();
