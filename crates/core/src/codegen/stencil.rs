@@ -1035,7 +1035,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
                 out.push_str(&format!("          {line}\n"));
             }
         }
-        out.push_str("        `,\n");
+        out.push_str("`,\n");
     }
     out.push_str("})\n");
     out.push_str(&format!("export class {name} {{\n"));
@@ -1159,5 +1159,24 @@ export default forwardRef(function ForwardInput(props, ref) {
         let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(out.contains("const ref: any = { current: null };"), "{out}");
         assert!(!out.contains("ref={ref}"), "{out}");
+    }
+
+    #[test]
+    fn styles_closing_backtick_has_no_indentation() {
+        let component = crate::build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function Counter() {
+    useStyle(`
+        .div {
+            color: red;
+        }
+    `);
+    return <div class="div">hello</div>;
+}"#,
+        )
+        .expect("valid component");
+        let out = generate(&component, "counter.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("\n`,\n"), "{out}");
+        assert!(!out.contains("\n        `,\n"), "{out}");
     }
 }
