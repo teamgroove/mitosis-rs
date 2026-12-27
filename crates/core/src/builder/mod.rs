@@ -2166,6 +2166,9 @@ impl<'s> Ctx<'s> {
         let mut bindings = BTreeMap::new();
         let mut meta = Meta::default();
         let mut scope = Scope::default();
+        // `class` and `className` are one attribute in the IR, so they are collected
+        // here in source order and joined instead of letting the later one win.
+        let mut class_parts: Vec<ClassPart<'_>> = Vec::new();
 
         for attr in &el.opening_element.attributes {
             let JSXAttributeItem::Attribute(attr) = attr else {
@@ -2217,6 +2220,12 @@ impl<'s> Ctx<'s> {
             } else {
                 raw_name
             };
+
+            if name == "class" {
+                class_parts.push(self.class_part(attr.value.as_ref())?);
+                self.merge_class_attribute(&mut properties, &mut bindings, &class_parts)?;
+                continue;
+            }
 
             match &attr.value {
                 None => {
@@ -2276,6 +2285,146 @@ impl<'s> Ctx<'s> {
             scope,
             extra: Map::new(),
         })
+    }
+
+    /// Reads one `class` / `className` attribute into the ordered class list.
+    /// `className` was already normalised to `class`, so both names share it.
+    fn class_part<'a>(
+        &self,
+        value: Option<&'a JSXAttributeValue<'a>>,
+    ) -> Result<ClassPart<'a>, String> {
+        match value {
+            None => Ok(ClassPart::Bare),
+            Some(JSXAttributeValue::StringLiteral(s)) => {
+                let value = s.value.as_str().ok_or_else(|| {
+                    self.fail("attr.class", "string attribute does not contain a valid string")
+                })?;
+                Ok(ClassPart::Static(value.to_string()))
+            }
+            Some(JSXAttributeValue::ExpressionContainer(container)) => {
+                let Some(expr) = container.expression.as_expression() else {
+                    return Ok(ClassPart::Skip);
+                };
+                let expr = unwrap_paren(expr);
+                if is_function_expr(expr) {
+                    let binding = self.function_binding(expr, "attr.class")?;
+                    return Ok(ClassPart::Function(binding));
+                }
+                Ok(ClassPart::Dynamic(self.print_expr(expr)?))
+            }
+            Some(JSXAttributeValue::Element(inner)) => Ok(ClassPart::Placeholder(inner)),
+            Some(JSXAttributeValue::Fragment(_)) => Err(self.fail(
+                "attr.class",
+                "fragment as JSX attribute value is not supported",
+            )),
+        }
+    }
+
+    /// Writes the class list back into the node. One attribute keeps exactly the
+    /// shape it had before merging; several are joined in source order, so a
+    /// static `class` and a computed `className` both survive.
+    fn merge_class_attribute<'a>(
+        &self,
+        properties: &mut Map<String, Value>,
+        bindings: &mut BTreeMap<String, Binding>,
+        parts: &[ClassPart<'a>],
+    ) -> Result<(), String> {
+        if let [part] = parts {
+            // The single-attribute shape is unchanged; `class` is inserted where the
+            // attribute stands, which keeps the property order of existing outputs.
+            properties.remove("class");
+            bindings.remove("class");
+            match part {
+                ClassPart::Static(text) => {
+                    properties.insert("class".to_string(), Value::String(text.clone()));
+                }
+                ClassPart::Dynamic(code) => {
+                    bindings.insert("class".to_string(), self.expression_binding(code.clone()));
+                }
+                ClassPart::Function(binding) => {
+                    bindings.insert("class".to_string(), binding.clone());
+                }
+                ClassPart::Bare => {
+                    properties.insert("class".to_string(), Value::Bool(true));
+                }
+                ClassPart::Placeholder(inner) => {
+                    out_binding_placeholder(bindings, "class".to_string(), inner);
+                }
+                ClassPart::Skip => {}
+            }
+            return Ok(());
+        }
+        match self.merged_class_value(parts)? {
+            Some(MergedClassValue::Property(value)) => {
+                bindings.remove("class");
+                properties.insert("class".to_string(), value);
+            }
+            Some(MergedClassValue::Binding(binding)) => {
+                properties.remove("class");
+                bindings.insert("class".to_string(), binding);
+            }
+            None => {
+                properties.remove("class");
+                bindings.remove("class");
+            }
+        }
+        Ok(())
+    }
+
+    fn merged_class_value<'a>(
+        &self,
+        parts: &[ClassPart<'a>],
+    ) -> Result<Option<MergedClassValue>, String> {
+        if parts
+            .iter()
+            .any(|part| matches!(part, ClassPart::Function(_)))
+        {
+            return Err(self.fail(
+                "attr.class",
+                "class and className cannot be merged when one of them is a function",
+            ));
+        }
+        let mut merged: Vec<MergedClassPart> = Vec::new();
+        let mut bare = false;
+        for part in parts {
+            match part {
+                ClassPart::Static(text) => {
+                    if text.is_empty() {
+                        continue;
+                    }
+                    if let Some(MergedClassPart::Static(previous)) = merged.last_mut() {
+                        *previous = join_class_text(previous, text);
+                    } else {
+                        merged.push(MergedClassPart::Static(text.clone()));
+                    }
+                }
+                ClassPart::Dynamic(code) => merged.push(MergedClassPart::Dynamic(code.clone())),
+                ClassPart::Bare => bare = true,
+                ClassPart::Placeholder(_) | ClassPart::Skip | ClassPart::Function(_) => {}
+            }
+        }
+        if merged.is_empty() {
+            return Ok(bare.then(|| MergedClassValue::Property(Value::Bool(true))));
+        }
+        if merged
+            .iter()
+            .all(|part| matches!(part, MergedClassPart::Static(_)))
+        {
+            let mut text = String::new();
+            for part in &merged {
+                if let MergedClassPart::Static(value) = part {
+                    text = if text.is_empty() {
+                        value.clone()
+                    } else {
+                        join_class_text(&text, value)
+                    };
+                }
+            }
+            return Ok(Some(MergedClassValue::Property(Value::String(text))));
+        }
+        Ok(Some(MergedClassValue::Binding(
+            self.expression_binding(merged_class_code(&merged)),
+        )))
     }
 
     fn collect_show_else_attr(
@@ -2905,6 +3054,80 @@ fn num_to_value(value: f64) -> Option<Value> {
     serde_json::Number::from_f64(value).map(Value::Number)
 }
 
+/// One `class` / `className` attribute while an element's attributes are read,
+/// in source order.
+enum ClassPart<'a> {
+    Static(String),
+    Dynamic(String),
+    Function(Binding),
+    Bare,
+    Placeholder(&'a JSXElement<'a>),
+    Skip,
+}
+
+/// The resolved class attribute: a static property value, or a merged binding.
+enum MergedClassValue {
+    Property(Value),
+    Binding(Binding),
+}
+
+/// A class fragment after adjacent static values were joined.
+enum MergedClassPart {
+    Static(String),
+    Dynamic(String),
+}
+
+/// Joins two static class values, adding a space only when the boundary does
+/// not already carry whitespace.
+fn join_class_text(left: &str, right: &str) -> String {
+    if left.is_empty() {
+        return right.to_string();
+    }
+    if right.is_empty() {
+        return left.to_string();
+    }
+    let boundary_space = left.chars().last().is_some_and(char::is_whitespace)
+        || right.chars().next().is_some_and(char::is_whitespace);
+    if boundary_space {
+        format!("{left}{right}")
+    } else {
+        format!("{left} {right}")
+    }
+}
+
+fn class_string_literal(text: &str) -> String {
+    Value::String(text.to_string()).to_string()
+}
+
+/// Builds the expression for a merged class attribute: static parts become
+/// string literals, dynamic parts are guarded so `null`/`undefined` add no class
+/// token, and every join keeps a single space.
+fn merged_class_code(parts: &[MergedClassPart]) -> String {
+    let mut pieces: Vec<String> = Vec::new();
+    for (index, part) in parts.iter().enumerate() {
+        match part {
+            MergedClassPart::Static(text) => {
+                let mut literal = String::new();
+                if index > 0 && !text.starts_with(char::is_whitespace) {
+                    literal.push(' ');
+                }
+                literal.push_str(text);
+                if index + 1 < parts.len() && !text.ends_with(char::is_whitespace) {
+                    literal.push(' ');
+                }
+                pieces.push(class_string_literal(&literal));
+            }
+            MergedClassPart::Dynamic(code) => {
+                if index > 0 && matches!(&parts[index - 1], MergedClassPart::Dynamic(_)) {
+                    pieces.push(class_string_literal(" "));
+                }
+                pieces.push(format!("(({code}) ?? \"\")"));
+            }
+        }
+    }
+    pieces.join(" + ")
+}
+
 fn out_binding_placeholder(bindings: &mut BTreeMap<String, Binding>, name: String, _inner: &JSXElement) {
     bindings.insert(
         name,
@@ -3398,5 +3621,121 @@ export default createContext({ ['fo' + 'o']: 'bar' });"#,
         )
         .expect_err("computed key must be rejected");
         assert!(err.contains("computed keys"), "{err}");
+    }
+
+    const CLASS_AND_CLASSNAME: &str =
+        include_str!("../../../../testdata/challenges/class-and-classname.lite.tsx");
+
+    fn class_fixture_nodes(component: &Value) -> Vec<Value> {
+        component["children"][0]["children"]
+            .as_array()
+            .expect("fixture root has children")
+            .clone()
+    }
+
+    #[test]
+    fn class_and_class_name_values_join_in_source_order() {
+        let component = build(CLASS_AND_CLASSNAME).expect("valid class fixture");
+        let nodes = class_fixture_nodes(&component);
+
+        assert_eq!(nodes[0]["properties"]["class"], "static-a static-b");
+        assert!(nodes[0]["bindings"].get("class").is_none());
+
+        assert!(nodes[1]["properties"].get("class").is_none());
+        assert_eq!(
+            nodes[1]["bindings"]["class"]["code"],
+            "\"card \" + ((state.active ? 'card--active' : '') ?? \"\")"
+        );
+
+        assert!(nodes[2]["properties"].get("class").is_none());
+        assert_eq!(
+            nodes[2]["bindings"]["class"]["code"],
+            "((state.active ? 'card--active' : '') ?? \"\") + \" card\""
+        );
+
+        assert_eq!(
+            nodes[3]["bindings"]["class"]["code"],
+            "((props.extraClass) ?? \"\") + \" \" + ((state.active ? 'card--active' : '') ?? \"\")"
+        );
+    }
+
+    #[test]
+    fn single_class_attribute_keeps_its_previous_shape() {
+        let ir = build(
+            r#"export default function Single(props) {
+  return <div><div class="only" /><div className="named" /><div class={props.one} /><div class /></div>;
+}"#,
+        )
+        .expect("valid component");
+        let nodes = &ir["children"][0]["children"];
+        assert_eq!(nodes[0]["properties"]["class"], "only");
+        assert_eq!(nodes[1]["properties"]["class"], "named");
+        assert_eq!(nodes[2]["bindings"]["class"]["code"], "props.one");
+        assert_eq!(nodes[2]["bindings"]["class"]["bindingType"], "expression");
+        assert_eq!(nodes[3]["properties"]["class"], true);
+    }
+
+    #[test]
+    fn class_property_keeps_its_slot_among_other_attributes() {
+        // serde_json keeps insertion order here, so a deferred class write would
+        // reorder existing outputs.
+        let ir = build(
+            r#"export default function Order(props) {
+  return <div class="a" id="panel" className="b" title="t" />;
+}"#,
+        )
+        .expect("valid component");
+        let node = &ir["children"][0];
+        assert_eq!(node["properties"]["class"], "a b");
+        let keys: Vec<&str> = node["properties"]
+            .as_object()
+            .expect("properties object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, ["class", "id", "title"]);
+    }
+
+    #[test]
+    fn class_and_class_name_keep_existing_boundary_whitespace() {
+        let ir = build(
+            r#"export default function Spacing(props) {
+  return <div class="a " className=" b" />;
+}"#,
+        )
+        .expect("valid component");
+        assert_eq!(ir["children"][0]["properties"]["class"], "a  b");
+    }
+
+    #[test]
+    fn class_and_class_name_function_values_cannot_be_merged() {
+        let err = build(
+            r#"export default function Fn(props) {
+  return <div class="card" className={() => props.size} />;
+}"#,
+        )
+        .expect_err("function class values cannot be merged");
+        assert!(err.contains("cannot be merged"), "{err}");
+    }
+
+    #[test]
+    fn merged_class_binding_coexists_with_a_css_prop() {
+        // The CSS targets merge their generated class into `bindings.class` after
+        // the builder, so a merged class value must live in the bindings there.
+        let component = build(
+            r#"import { useState } from '@builder.io/mitosis';
+export default function CssClass(props) {
+  const [on, setOn] = useState(false);
+  return <div class="card" className={props.extra} css={{ color: 'red' }}>x</div>;
+}"#,
+        )
+        .expect("valid component");
+        let node = &component["children"][0];
+        assert!(node["properties"].get("class").is_none());
+        assert_eq!(
+            node["bindings"]["class"]["code"],
+            "\"card \" + ((props.extra) ?? \"\")"
+        );
+        assert!(node["bindings"].get("css").is_some());
     }
 }
