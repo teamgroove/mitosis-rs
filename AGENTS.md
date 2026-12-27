@@ -5,17 +5,35 @@ repo, so nothing here has to be repeated in a lane spec.
 
 ## Read with the ctx tools, not with the shell
 
-`lean-ctx` is registered as an MCP server (`ctx_read`, `ctx_grep`, `ctx_find`, `ctx_shell`,
-`ctx_diff`, `ctx_metrics`) and `codegraph` is registered too. Both are available in every
-session. Using them is a decision, not a default: an agent that is not told will reach for
-`shell` and read the tree raw.
+`lean-ctx` and `codegraph` are registered as MCP servers in `~/.config/opencode/opencode.json`.
+In opencode they are **not** top-level tools — you reach them through the `execute` tool, with the
+server name as the key. These are the real call shapes, verified against both servers on
+2026-12-27 (lean-ctx exposes 47 tools, codegraph exactly one):
 
-- Files: `ctx_read`. Not `cat`, `head`, `sed -n`.
-- Searches: `ctx_grep` / `ctx_find`. Not `grep -rn` / `find` over the tree.
+```js
+// one file, absolute path
+await tools["lean-ctx"].ctx_read({ path: "/abs/repo/crates/core/src/ir.rs" });
+// several at once
+await tools["lean-ctx"].ctx_multi_read({ paths: ["/abs/a.rs", "/abs/b.rs"] });
+// search the tree — there is no ctx_grep and no ctx_find
+await tools["lean-ctx"].ctx_search({ pattern: "useMetadata", path: "/abs/repo" });
+// build / gate: summary instead of 500 lines
+await tools["lean-ctx"].ctx_shell({ command: "./scripts/check.sh", cwd: "/abs/repo" });
+// structure instead of grep
+await tools["lean-ctx"].ctx_outline({ path: "/abs/repo/crates/core/src/builder/mod.rs" });
+await tools["lean-ctx"].ctx_callers({ symbol: "collect_hooks", file: "/abs/repo/crates/core/src/builder/mod.rs" });
+// repo-wide question
+await tools["codegraph"].codegraph_explore({ query: "where is meta read in codegen", projectPath: "/abs/repo" });
+```
+
+Everything else in lean-ctx follows the same shape: `ctx_symbol`, `ctx_callees`, `ctx_impact`,
+`ctx_tree`, `ctx_delta`, `ctx_edit`, `ctx_metrics`.
+
+- Files: `ctx_read` / `ctx_multi_read`. Not `cat`, `head`, `sed -n`.
+- Searches: `ctx_search`. Not `grep -rn` / `find` over the tree.
 - Builds and tests: `ctx_shell`, so only the summary enters the context.
-- Large diffs: `ctx_diff`.
-- Structural questions ("who calls this", "where does this type flow"): `codegraph`, before
-  grepping.
+- Structural questions ("who calls this", "where does this type flow"): `ctx_callers`,
+  `ctx_impact`, then `codegraph_explore`, then grep.
 - Raw `grep` only when ctx cannot answer, and then with a bounded pattern and a `timeout`.
 
 Measured on 2026-12-27: one lane without this rule made 109 raw shell calls and zero ctx calls;
@@ -34,8 +52,9 @@ If `ctx_*` is missing in a session, that is a broken lane — report it instead 
 
 ## Working rules
 
-- The `.beans/` board belongs to the coordinator. Agents do not change bean files, status or
-  titles.
+- The bean board is `/home/agents/.local/bin/beans` — it is **not** on the lane PATH, so call it by
+  that path (bare `beans` fails with `command not found`). The board belongs to the coordinator;
+  agents do not change bean files, status or titles.
 - Commit messages in English, conventional prefix, bean id in the body. Do not push.
 - Documentation moves with the code: a feature that changes behaviour updates
   `docs/content/*.md` in the same commit, including any count it makes wrong.
