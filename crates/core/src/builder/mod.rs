@@ -2024,16 +2024,18 @@ impl<'s> Ctx<'s> {
                 }
                 "onUpdate" => {
                     let mut deps_array = Vec::new();
+                    let mut has_deps_array = false;
                     if let Some(arg) = call.arguments.get(1).and_then(|a| a.as_expression())
                         && let Expression::ArrayExpression(arr) = unwrap_paren(arg)
                     {
+                        has_deps_array = true;
                         for el in &arr.elements {
                             if let Some(e) = el.as_expression() {
                                 deps_array.push(Value::String(self.print_expr(e)?));
                             }
                         }
                     }
-                    if !deps_array.is_empty() {
+                    if has_deps_array {
                         let deps_joined = deps_array
                             .iter()
                             .filter_map(Value::as_str)
@@ -2044,6 +2046,10 @@ impl<'s> Ctx<'s> {
                             "deps": format!("[{deps_joined}]"),
                             "depsArray": deps_array
                         }));
+                    } else {
+                        // No dependency array: run on every update. The absence of
+                        // `deps`/`depsArray` distinguishes it from an explicit `[]`.
+                        hooks.on_update.push(serde_json::json!({ "code": code }));
                     }
                 }
                 "onUnMount" => {
@@ -3345,5 +3351,28 @@ export default createContext({ ['fo' + 'o']: 'bar' });"#,
         )
         .expect_err("computed key must be rejected");
         assert!(err.contains("computed keys"), "{err}");
+    }
+
+    #[test]
+    fn on_update_keeps_absent_and_empty_deps_distinct() {
+        let ir = build(include_str!(
+            "../../../../testdata/challenges/hook-onupdate-all.lite.tsx"
+        ))
+        .expect("onUpdate fixture is valid");
+        let hooks = ir["hooks"]["onUpdate"]
+            .as_array()
+            .expect("onUpdate hooks array");
+        assert_eq!(hooks.len(), 3, "{:?}", ir["hooks"]);
+        assert!(hooks[0].get("deps").is_none(), "{:?}", hooks[0]);
+        assert!(hooks[0].get("depsArray").is_none(), "{:?}", hooks[0]);
+        assert_eq!(hooks[1]["deps"], "[]", "{:?}", hooks[1]);
+        assert_eq!(hooks[1]["depsArray"], serde_json::json!([]));
+        assert!(
+            hooks[2]["depsArray"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
+            "{:?}",
+            hooks[2]
+        );
     }
 }

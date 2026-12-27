@@ -182,12 +182,22 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
 
     for hook in &on_mount {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-        emit_effect(&mut out, &hook_body_lines(code), "[]");
+        emit_effect(&mut out, &hook_body_lines(code), Some("[]"));
     }
     for hook in &on_update {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-        let deps = hook.get("deps").and_then(Value::as_str).unwrap_or("[]");
-        emit_effect(&mut out, &hook_body_lines(code), &convert_quotes(deps));
+        let has_deps = hook
+            .get("depsArray")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty());
+        let deps = if has_deps {
+            hook.get("deps")
+                .and_then(Value::as_str)
+                .map(convert_quotes)
+        } else {
+            None
+        };
+        emit_effect(&mut out, &hook_body_lines(code), deps.as_deref());
     }
     if let Some(hook) = on_unmount {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
@@ -990,12 +1000,15 @@ fn hook_body_lines(code: &str) -> Vec<String> {
     trimmed.lines().map(str::to_string).collect()
 }
 
-fn emit_effect(out: &mut String, lines: &[String], deps: &str) {
+fn emit_effect(out: &mut String, lines: &[String], deps: Option<&str>) {
     out.push_str("  useEffect(() => {\n");
     for line in lines {
         out.push_str(&format!("    {line}\n"));
     }
-    out.push_str(&format!("  }}, {deps});\n\n"));
+    match deps {
+        Some(deps) => out.push_str(&format!("  }}, {deps});\n\n")),
+        None => out.push_str("  });\n\n"),
+    }
 }
 
 fn render_style_tag(css: &str, indent: usize) -> String {
@@ -2081,6 +2094,31 @@ mod tests {
             failures.is_empty(),
             "React golden mismatches:\n{}",
             failures.join("\n\n")
+        );
+    }
+
+    #[test]
+    fn on_update_without_or_empty_deps_emits_use_effect_without_deps() {
+        let ir = crate::build(include_str!(
+            "../../../../testdata/challenges/hook-onupdate-all.lite.tsx"
+        ))
+        .expect("valid component");
+        let out = generate(
+            &ir,
+            "testdata/challenges/hook-onupdate-all.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            out.contains("console.log(\"every update\", state.count);\n  });"),
+            "absent deps must emit useEffect without a deps argument:\n{out}"
+        );
+        assert!(
+            out.contains("console.log(\"empty deps\", state.count);\n  });"),
+            "empty deps must emit useEffect without a deps argument:\n{out}"
+        );
+        assert!(
+            out.contains("}, [state.count]);"),
+            "non-empty deps must keep the deps argument:\n{out}"
         );
     }
 }

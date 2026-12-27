@@ -2010,8 +2010,33 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         section.push("  },".to_string());
         sections.push(section);
     }
+    let mut updated_section: Option<usize> = None;
     for (idx, hook) in on_update.iter().enumerate() {
         let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
+        let has_deps = hook
+            .get("depsArray")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty());
+        if !has_deps {
+            // No dependency array (or an empty one): Vue's every-update lifecycle.
+            if let Some(pos) = updated_section {
+                let section = &mut sections[pos];
+                let closing = section.pop().expect("updated section has closing brace");
+                for line in hook_code_lines(code) {
+                    section.push(format!("    {line}"));
+                }
+                section.push(closing);
+            } else {
+                let mut section = vec!["  updated() {".to_string()];
+                for line in hook_code_lines(code) {
+                    section.push(format!("    {line}"));
+                }
+                section.push("  },".to_string());
+                updated_section = Some(sections.len());
+                sections.push(section);
+            }
+            continue;
+        }
         let mut section = vec![
             "  watch: {".to_string(),
             format!("    onUpdateHook{idx}: {{"),
@@ -2150,6 +2175,27 @@ export default function BasicForFragment(props) {
         assert!(
             !out.contains("<template :key="),
             "fragment key stayed on the template wrapper:\n{out}"
+        );
+    }
+
+    #[test]
+    fn on_update_without_or_empty_deps_emits_updated_hook() {
+        let ir = crate::build(include_str!(
+            "../../../../testdata/challenges/hook-onupdate-all.lite.tsx"
+        ))
+        .expect("valid component");
+        let out = generate(
+            &ir,
+            "testdata/challenges/hook-onupdate-all.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            out.contains("  updated() {\n    console.log(\"every update\", state.count);\n    console.log(\"empty deps\", state.count);\n  },"),
+            "both every-update forms must appear in Vue updated():\n{out}"
+        );
+        assert!(
+            out.contains("onUpdateHook2:"),
+            "non-empty deps must keep the existing watch emission:\n{out}"
         );
     }
 }
