@@ -44,8 +44,8 @@ believe the IR needs a change, stop and ask the coordinator), `docs/content/JSX-
 ## Rules
 
 1. **Read with lean-ctx, not with raw shell.** `ctx_read` for files (never `cat`/`sed -n`),
-   `ctx_grep`/`ctx_find` for searches (never `grep -rn`/`find` over the tree), `ctx_shell` for
-   build and test output so only the summary enters your context, `ctx_diff` for large diffs.
+   `ctx_search`` for searches (never `grep -rn`/`find` over the tree), `ctx_shell` for
+   build and test output so only the summary enters your context, `ctx_delta` for large diffs.
    Raw `grep` only when ctx cannot answer the question, and then with a bounded pattern.
    A lane without this sentence reads raw: measured 30–68 shell reads per lane against
    0–6 ctx calls.

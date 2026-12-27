@@ -17,9 +17,9 @@ Two or three sentences a stranger can act on. Link the bean: `beans show <id>`.
 ## Read with lean-ctx — mandatory
 
 - Files: `ctx_read`, never `cat` / `head` / `sed -n`.
-- Searches: `ctx_grep` / `ctx_find`, never `grep -rn` / `find` over the tree.
+- Searches: `ctx_search` / `ctx_search`, never `grep -rn` / `find` over the tree.
 - Build and test output: `ctx_shell` (summary only), not raw shell.
-- Large diffs: `ctx_diff`.
+- Large diffs: `ctx_delta`.
 - Raw `grep` only when ctx cannot answer the question, and then with a bounded pattern.
 
 If the spawned agent has no `ctx_*` tools at all, stop and report it instead of reading raw:
