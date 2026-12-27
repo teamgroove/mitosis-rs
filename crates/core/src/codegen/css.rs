@@ -243,45 +243,127 @@ fn static_css_value(raw: &str) -> Option<String> {
     quoted_static_value(raw).or_else(|| is_number_literal(raw).then(|| raw.trim().to_string()))
 }
 
+pub(crate) fn style_object_entries(code: &str) -> Option<Vec<(String, String)>> {
+    let trimmed = code.trim();
+    if !is_wrapped_braces(trimmed) {
+        return None;
+    }
+    let inner = &trimmed[1..trimmed.len() - 1];
+    let mut entries = Vec::new();
+    for raw_part in split_top_level_commas(inner) {
+        let part = raw_part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let colon = find_top_level_colon(part)?;
+        let key = unquote_key(&part[..colon]);
+        let value = part[colon + 1..].trim();
+        if key.is_empty() || value.is_empty() {
+            return None;
+        }
+        entries.push((key, value.to_string()));
+    }
+    Some(entries)
+}
+
+/// Render a flat JS style object expression as CSS template segments with
+/// `${expr}` interpolation points. Returns None when the expression is not a
+/// plain object literal.
+pub(crate) fn style_object_to_css_template(code: &str) -> Option<String> {
+    let entries = style_object_entries(code)?;
+    let parts: Vec<String> = entries
+        .into_iter()
+        .map(|(key, value)| {
+            let prop = if key.starts_with("--") {
+                key
+            } else {
+                css_property_name(&key)
+            };
+            format!("{prop}: ${{{value}}};")
+        })
+        .collect();
+    Some(parts.join(" "))
+}
+
 struct HoistStyle {
     style: CssObject,
     dynamic: Vec<(String, String)>,
     had_block: bool,
 }
 
-fn parse_hoist_style(code: &str) -> HoistStyle {
-    fn parse_level(code: &str) -> (CssObject, Vec<(String, String)>, bool) {
-        let mut decls = Vec::new();
-        let mut blocks = Vec::new();
-        let mut dynamic = Vec::new();
-        let mut had_block = false;
-        for (key, raw_value) in css_object_entries(code) {
-            if is_wrapped_braces(raw_value) {
-                had_block = true;
-                let (nested, _nested_dynamic, _) = parse_level(raw_value);
-                if !nested.is_empty() {
-                    blocks.push(CssBlock {
-                        prelude: key,
-                        decls: nested.decls,
-                        blocks: nested.blocks,
-                    });
-                }
-            } else if raw_value.starts_with('[') {
-                continue;
-            } else if let Some(value) = static_css_value(raw_value) {
-                decls.push((key, value));
-            } else {
-                dynamic.push((key, raw_value.trim().to_string()));
+fn parse_level_with_dynamic(
+    code: &str,
+    var_prefix: &str,
+    var_counter: &mut usize,
+    dynamic: &mut Vec<(String, String)>,
+    nested: bool,
+) -> (CssObject, bool) {
+    let mut decls = Vec::new();
+    let mut blocks = Vec::new();
+    let mut had_block = false;
+    for (key, raw_value) in css_object_entries(code) {
+        if is_wrapped_braces(raw_value) {
+            had_block = true;
+            let (nested_obj, _) = parse_level_with_dynamic(
+                raw_value,
+                var_prefix,
+                var_counter,
+                dynamic,
+                true,
+            );
+            if !nested_obj.is_empty() {
+                blocks.push(CssBlock {
+                    prelude: key,
+                    decls: nested_obj.decls,
+                    blocks: nested_obj.blocks,
+                });
             }
+        } else if raw_value.starts_with('[') {
+            continue;
+        } else if let Some(value) = static_css_value(raw_value) {
+            decls.push((key, value));
+        } else if nested {
+            // A dynamic declaration inside a nested block cannot be written
+            // into an inline style object directly, because the block only
+            // applies conditionally (for example a media query). Preserve it
+            // through a CSS custom property declared inline by the caller and
+            // reference that variable from the block.
+            let var = format!("--{var_prefix}-dyn-{}", *var_counter);
+            *var_counter += 1;
+            dynamic.push((var.clone(), raw_value.trim().to_string()));
+            decls.push((key, format!("var({var})")));
+        } else {
+            dynamic.push((key, raw_value.trim().to_string()));
         }
-        (CssObject { decls, blocks }, dynamic, had_block)
     }
-    let (style, dynamic, had_block) = parse_level(code);
+    (CssObject { decls, blocks }, had_block)
+}
+
+fn parse_hoist_style(code: &str, var_prefix: &str) -> HoistStyle {
+    let mut dynamic = Vec::new();
+    let mut var_counter = 0usize;
+    let (style, had_block) =
+        parse_level_with_dynamic(code, var_prefix, &mut var_counter, &mut dynamic, false);
     HoistStyle {
         style,
         dynamic,
         had_block,
     }
+}
+
+/// Parse a css object for a target that emits a stylesheet itself. Static
+/// declarations become rules, while dynamic expression values are returned
+/// separately so the caller can move them to an inline style binding. Dynamic
+/// values inside nested blocks are preserved as CSS custom properties.
+pub(crate) fn parse_css_for_target(
+    code: &str,
+    class_name: &str,
+) -> (CssObject, Vec<(String, String)>) {
+    let mut dynamic = Vec::new();
+    let mut var_counter = 0usize;
+    let (style, _) =
+        parse_level_with_dynamic(code, class_name, &mut var_counter, &mut dynamic, false);
+    (style, dynamic)
 }
 
 fn js_string_literal(value: &str) -> String {
@@ -329,7 +411,10 @@ fn merge_style_object_code(existing: Option<&str>, dynamic: &[(String, String)])
     }
 }
 
-fn merge_generated_class(map: &mut serde_json::Map<String, Value>, class_name: &str) {
+pub(crate) fn merge_generated_class(
+    map: &mut serde_json::Map<String, Value>,
+    class_name: &str,
+) {
     let dynamic_key = ["class", "className"]
         .into_iter()
         .find(|key| {
@@ -365,8 +450,10 @@ fn merge_generated_class(map: &mut serde_json::Map<String, Value>, class_name: &
             let new_code = if old_code.is_empty() {
                 js_string_literal(&combined_static)
             } else {
+                // Guard optional class values: null/undefined must not turn
+                // into literal class tokens in the rendered attribute.
                 format!(
-                    "{} + ({})",
+                    "{} + (({}) ?? \"\")",
                     js_string_literal(&format!("{combined_static} ")),
                     old_code
                 )
@@ -384,7 +471,10 @@ fn merge_generated_class(map: &mut serde_json::Map<String, Value>, class_name: &
     }
 }
 
-fn merge_dynamic_style(map: &mut serde_json::Map<String, Value>, dynamic: &[(String, String)]) {
+pub(crate) fn merge_dynamic_style(
+    map: &mut serde_json::Map<String, Value>,
+    dynamic: &[(String, String)],
+) {
     let existing = map
         .get("bindings")
         .and_then(Value::as_object)
@@ -587,7 +677,8 @@ fn hoist_walk(
             .and_then(Value::as_str)
             .map(str::to_string);
         if let Some(code) = css_code {
-            let parsed = parse_hoist_style(&code);
+            let var_prefix = format!("{component_slug}-{}", *counter + 1);
+            let parsed = parse_hoist_style(&code, &var_prefix);
             if parsed.had_block {
                 if !parsed.style.is_empty() {
                     *counter += 1;
@@ -780,7 +871,7 @@ mod tests {
         assert!(node["properties"].get("class").is_none());
         assert_eq!(
             node["bindings"]["class"]["code"],
-            "\"mitosis-mediabox-1 \" + (props.cls)"
+            "\"mitosis-mediabox-1 \" + ((props.cls) ?? \"\")"
         );
 
         for options in [super::super::Options::MODERN, super::super::Options::COMPAT] {
@@ -793,7 +884,9 @@ mod tests {
             .expect("react");
             assert_eq!(react.matches("className=").count(), 1, "{react}");
             assert!(
-                react.contains("className={\"mitosis-mediabox-1 \" + (props.cls)}"),
+                react.contains(
+                    "className={\"mitosis-mediabox-1 \" + ((props.cls) ?? \"\")}"
+                ),
                 "{react}"
             );
 
@@ -806,7 +899,9 @@ mod tests {
             .expect("solid");
             assert_eq!(solid.matches("class=").count(), 1, "{solid}");
             assert!(
-                solid.contains("class={\"mitosis-mediabox-1 \" + (props.cls)}"),
+                solid.contains(
+                    "class={\"mitosis-mediabox-1 \" + ((props.cls) ?? \"\")}"
+                ),
                 "{solid}"
             );
         }
@@ -938,5 +1033,274 @@ mod tests {
             assert!(!native.contains("@media"));
             assert!(!native.contains("media-max-width"));
         }
+    }
+
+    #[test]
+    fn nested_dynamic_media_value_is_preserved_via_custom_property() {
+        let raw = json!({
+            "name": "MediaBox",
+            "children": [{
+                "name": "div",
+                "properties": {},
+                "bindings": {
+                    "css": {
+                        "bindingType": "expression",
+                        "code": "{ padding: '8px', '@media (max-width: 500px)': { color: props.color, padding: '4px' } }",
+                        "type": "single"
+                    }
+                },
+                "children": []
+            }]
+        });
+        let mut component = raw.clone();
+        let css = hoist_media_css(&mut component);
+        assert!(
+            css.contains("color: var(--mediabox-1-dyn-0);"),
+            "{css}"
+        );
+        assert!(!css.contains("props.color;"), "{css}");
+        let node = &component["children"][0];
+        let style_code = node["bindings"]["style"]["code"].as_str().unwrap();
+        assert!(
+            style_code.contains("\"--mediabox-1-dyn-0\": props.color"),
+            "{style_code}"
+        );
+
+        let react = super::super::generate(
+            "react",
+            &raw,
+            "media.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("react");
+        assert!(react.contains("color: var(--mediabox-1-dyn-0);"), "{react}");
+        assert!(react.contains("\"--mediabox-1-dyn-0\": props.color"), "{react}");
+        assert!(!react.contains("props.color;"), "{react}");
+
+        let solid = super::super::generate(
+            "solid",
+            &raw,
+            "media.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("solid");
+        assert!(solid.contains("color: var(--mediabox-1-dyn-0);"), "{solid}");
+        assert!(solid.contains("\"--mediabox-1-dyn-0\": props.color"), "{solid}");
+        assert!(!solid.contains("props.color;"), "{solid}");
+    }
+
+    const MEDIA_QUERY_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/media-query.lite.tsx");
+    const MEDIA_DYNAMIC_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/media-query-dynamic.lite.tsx");
+    const MEDIA_NESTED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/media-query-nested.lite.tsx");
+
+    #[test]
+    fn media_query_fixtures_cover_all_targets_including_swift() {
+        let component = crate::build(MEDIA_QUERY_FIXTURE).expect("media-query fixture");
+        for target in super::super::TARGETS {
+            for options in [super::super::Options::MODERN, super::super::Options::COMPAT] {
+                let out = super::super::generate(
+                    target,
+                    &component,
+                    "media-query.lite.tsx",
+                    options,
+                )
+                .unwrap_or_else(|err| panic!("{target} failed: {err}"));
+                assert!(
+                    !out.contains("media-max-width"),
+                    "{target} left a mangled media key:\n{out}"
+                );
+                if matches!(*target, "reactNative" | "swift") {
+                    assert!(!out.contains("@media"), "{target}:\n{out}");
+                } else {
+                    assert!(
+                        out.contains("@media (max-width: 500px)"),
+                        "{target} did not emit a media block:\n{out}"
+                    );
+                }
+            }
+        }
+
+        let swift = super::super::generate(
+            "swift",
+            &component,
+            "media-query.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("swift");
+        assert!(swift.contains("struct MediaBox: View"), "{swift}");
+        assert!(swift.contains("let label: Any"), "{swift}");
+        assert!(!swift.contains("@media"), "{swift}");
+        assert!(!swift.contains("color: red"), "{swift}");
+
+        let dynamic = crate::build(MEDIA_DYNAMIC_FIXTURE).expect("media-query-dynamic fixture");
+        for target in super::super::TARGETS {
+            for options in [super::super::Options::MODERN, super::super::Options::COMPAT] {
+                let out = super::super::generate(
+                    target,
+                    &dynamic,
+                    "media-query-dynamic.lite.tsx",
+                    options,
+                )
+                .unwrap_or_else(|err| panic!("{target} failed: {err}"));
+                assert!(
+                    !out.contains("color: props.color;"),
+                    "{target} emitted a dynamic CSS literal:\n{out}"
+                );
+                assert!(
+                    out.matches("class=").count() <= 1,
+                    "{target} duplicated the class attribute:\n{out}"
+                );
+
+                // Both the root div and the child span carry a dynamic css
+                // value, so every target that expresses inline styles must
+                // preserve two dynamic style bindings (not only the root).
+                let markers: &[&str] = match *target {
+                    "react" | "preact" | "rsc" | "qwik" | "taro" | "reactNative"
+                    | "solid" => &["props.color"],
+                    "svelte" => &["style={`"],
+                    "vue" => &[":style=\""],
+                    "html" => &["Object.assign(el.style,"],
+                    "webcomponent" | "customElement" => &["Object.assign(el.style,"],
+                    "angular" => &["[ngStyle]=\""],
+                    "stencil" => &["style={{"],
+                    "lit" => &["style=\"color: ${"],
+                    "alpine" => &["x-bind:style=\""],
+                    "marko" => &["style=({ color: "],
+                    "template" => &["style=\"color: ${"],
+                    "mitosis" => &["css={{"],
+                    "liquid" | "swift" => &[],
+                    other => panic!("unexpected target {other}"),
+                };
+                // Compat solid leaves flat dynamic css on the original css
+                // prop instead of converting the child to an inline style.
+                let expected = if *target == "solid" && !options.modern {
+                    1
+                } else {
+                    2
+                };
+                for marker in markers {
+                    assert!(
+                        out.matches(marker).count() >= expected,
+                        "{target} lost a dynamic style binding ({marker}):\n{out}"
+                    );
+                }
+                if *target == "angular" {
+                    assert!(out.contains("@Input() cls;"), "{out}");
+                    assert!(out.contains("@Input() color;"), "{out}");
+                }
+                if *target == "liquid" {
+                    assert!(
+                        !out.contains("style="),
+                        "liquid cannot express dynamic style bindings:\n{out}"
+                    );
+                }
+            }
+        }
+
+        let svelte = super::super::generate(
+            "svelte",
+            &dynamic,
+            "media-query-dynamic.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("svelte");
+        assert!(svelte.contains("style={`color: ${color};`}"), "{svelte}");
+        assert!(svelte.contains("((cls) ?? \"\")"), "{svelte}");
+
+        let vue = super::super::generate(
+            "vue",
+            &dynamic,
+            "media-query-dynamic.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("vue");
+        assert!(vue.contains(":style=\"{ color: color }\""), "{vue}");
+        assert!(vue.contains("((cls) ?? &quot;&quot;)"), "{vue}");
+
+        let angular = super::super::generate(
+            "angular",
+            &dynamic,
+            "media-query-dynamic.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("angular");
+        assert!(
+            angular.contains("[ngStyle]=\"{ color: color }\""),
+            "{angular}"
+        );
+        assert_eq!(angular.matches("[attr.class]").count(), 1, "{angular}");
+
+        let lit = super::super::generate(
+            "lit",
+            &dynamic,
+            "media-query-dynamic.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("lit");
+        assert!(lit.contains("style=\"color: ${this.color};\""), "{lit}");
+
+        let template = super::super::generate(
+            "template",
+            &dynamic,
+            "media-query-dynamic.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("template");
+        assert!(template.contains("style=\"color: ${"), "{template}");
+
+        let liquid = super::super::generate(
+            "liquid",
+            &dynamic,
+            "media-query-dynamic.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("liquid");
+        assert!(liquid.contains("class=\"div {{cls}}\""), "{liquid}");
+
+        let swift = super::super::generate(
+            "swift",
+            &dynamic,
+            "media-query-dynamic.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("swift");
+        assert!(swift.contains("struct MediaDynamic: View"), "{swift}");
+        assert!(swift.contains("let cls: Any"), "{swift}");
+        assert!(swift.contains("let color: Any"), "{swift}");
+        assert!(!swift.contains("@media"), "{swift}");
+        assert!(!swift.contains("props.color"), "{swift}");
+    }
+
+    #[test]
+    fn child_css_survives_recursive_collection_in_alpine_and_liquid() {
+        let nested = crate::build(MEDIA_NESTED_FIXTURE).expect("media-query-nested fixture");
+
+        let alpine = super::super::generate(
+            "alpine",
+            &nested,
+            "media-query-nested.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("alpine");
+        assert!(
+            alpine.contains("x-bind:style=\"{ color: color }\""),
+            "{alpine}"
+        );
+        assert!(alpine.contains("@media (max-width: 500px)"), "{alpine}");
+
+        let liquid = super::super::generate(
+            "liquid",
+            &nested,
+            "media-query-nested.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .expect("liquid");
+        assert!(liquid.contains(".span {"), "{liquid}");
+        assert!(liquid.contains("font-weight: bold;"), "{liquid}");
+        assert!(liquid.contains("@media (max-width: 500px)"), "{liquid}");
+        assert!(!liquid.contains("color: props.color"), "{liquid}");
     }
 }

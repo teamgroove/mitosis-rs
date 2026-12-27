@@ -123,7 +123,6 @@ fn has_event(component: &Value) -> bool {
 }
 
 struct Ctx {
-    component_name: String,
     getters: Vec<String>,
     methods: Vec<String>,
 }
@@ -165,10 +164,6 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
             let out_key = if key == "className" { "class" } else { key.as_str() };
             normal.push((out_key.to_string(), format!("\"{s}\"")));
         }
-    }
-    if binding_code(node, "css").is_some_and(|c| !c.is_empty()) {
-        let class = format!("{}-{}", node_name(node), ctx.component_name);
-        normal.push(("class".to_string(), format!("\"{class}\"")));
     }
     if let Some(b) = bindings(node) {
         for (key, val) in b {
@@ -683,24 +678,39 @@ fn format_import(symbols: &[String]) -> Vec<String> {
     lines
 }
 
-fn collect_css(component: &Value, component_name: &str) -> Vec<(String, String)> {
+fn collect_css(
+    component: &mut Value,
+    component_name: &str,
+) -> Vec<(String, super::css::CssObject)> {
     fn walk(
-        node: &Value,
+        node: &mut Value,
         component_name: &str,
-        out: &mut Vec<(String, String)>,
+        out: &mut Vec<(String, super::css::CssObject)>,
     ) {
-        if let Some(code) = binding_code(node, "css")
-            && !code.is_empty()
-        {
+        if let Some(code) = binding_code(node, "css").filter(|c| !c.is_empty()).map(str::to_string) {
             let class = format!("{}-{}", node_name(node), component_name);
-            out.push((class, code.to_string()));
+            let (parsed, dynamic) = super::css::parse_css_for_target(&code, &class);
+            if let Some(obj) = node.as_object_mut() {
+                if !parsed.is_empty() {
+                    super::css::merge_generated_class(obj, &class);
+                    out.push((class, parsed));
+                }
+                if !dynamic.is_empty() {
+                    super::css::merge_dynamic_style(obj, &dynamic);
+                }
+                if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                    b.remove("css");
+                }
+            }
         }
-        for child in node_children(node) {
-            walk(child, component_name, out);
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children {
+                walk(child, component_name, out);
+            }
         }
     }
     let mut out = Vec::new();
-    if let Some(children) = component.get("children").and_then(Value::as_array) {
+    if let Some(children) = component.get_mut("children").and_then(Value::as_array_mut) {
         for child in children {
             walk(child, component_name, &mut out);
         }
@@ -708,13 +718,12 @@ fn collect_css(component: &Value, component_name: &str) -> Vec<(String, String)>
     out
 }
 
-fn render_css(rules: &[(String, String)]) -> String {
+fn render_css(rules: &[(String, super::css::CssObject)]) -> String {
     let mut out = String::from("export const STYLES = `\n");
-    for (class, code) in rules {
-        let style = super::css::parse_css_object(code);
+    for (class, style) in rules {
         for line in super::css::css_rule_lines(
             &format!(".{class}"),
-            &style,
+            style,
             &|prop| css_property_name(prop),
         ) {
             out.push_str(&line);
@@ -822,6 +831,9 @@ pub fn generate(
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or("Component");
+    let mut comp = component.clone();
+    let css_rules = collect_css(&mut comp, name);
+    let component = &comp;
     let state = state_entries(component);
     let getters: Vec<String> = state
         .iter()
@@ -834,7 +846,6 @@ pub fn generate(
         .map(|(key, _, _)| key.clone())
         .collect();
     let ctx = Ctx {
-        component_name: name.to_string(),
         getters: getters.clone(),
         methods: methods.clone(),
     };
@@ -846,7 +857,6 @@ pub fn generate(
     let on_update = hook_array(component, "onUpdate");
     let has_slot = has_slot(component);
     let has_event = has_event(component);
-    let css_rules = collect_css(component, name);
     let ctx_gets = context_gets(component);
     let ctx_set = context_set(component);
 

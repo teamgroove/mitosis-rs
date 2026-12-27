@@ -286,9 +286,6 @@ fn text_like(node: &Value) -> bool {
 fn render_attrs(node: &Value, event_props: &[String], contexts: &[String]) -> Vec<String> {
     let mut normal: Vec<String> = Vec::new();
     let mut events: Vec<String> = Vec::new();
-    if bindings(node).is_some_and(|b| b.contains_key("css")) {
-        normal.push(format!("class=\"{}\"", node_name(node)));
-    }
     if let Some(props) = properties(node) {
         for (key, value) in props {
             if key == "_text" || key == "css" || key.starts_with('$') {
@@ -766,19 +763,6 @@ fn is_props_children(node: &Value) -> bool {
     binding_code(node, "_text").is_some_and(|c| c.trim() == "props.children")
 }
 
-fn find_css_node(node: &Value) -> Option<&Value> {
-    if binding_code(node, "css").is_some() {
-        return Some(node);
-    }
-    for child in node_children(node) {
-        if let Some(found) = find_css_node(child) {
-            return Some(found);
-        }
-    }
-    None
-}
-
-
 /// `borderRadius` -> `border-radius`, `WebkitTransform` -> `-webkit-transform`.
 fn css_property_name(prop: &str) -> String {
     let mut out = String::new();
@@ -843,7 +827,49 @@ fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
         .unwrap_or_default()
 }
 
+fn collect_css_node(
+    node: &mut Value,
+    styles: &mut Vec<(String, super::css::CssObject)>,
+) {
+    let css_code = node
+        .get("bindings")
+        .and_then(Value::as_object)
+        .and_then(|b| b.get("css"))
+        .and_then(|b| b.get("code"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if let Some(code) = css_code {
+        let selector = node_name(node).to_string();
+        let (style, dynamic) = super::css::parse_css_for_target(&code, &selector);
+        if let Some(obj) = node.as_object_mut() {
+            if !style.is_empty() {
+                super::css::merge_generated_class(obj, &selector);
+                styles.push((selector, style));
+            }
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
+            }
+            if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                b.remove("css");
+            }
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            collect_css_node(child, styles);
+        }
+    }
+}
+
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> Result<String, String> {
+    let mut comp = component.clone();
+    let mut css_rules: Vec<(String, super::css::CssObject)> = Vec::new();
+    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            collect_css_node(child, &mut css_rules);
+        }
+    }
+    let component = &comp;
     let name = component
         .get("name")
         .and_then(Value::as_str)
@@ -954,13 +980,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
         tag = format!("x-{tag}");
     }
     out.push_str(&format!("  tag: \"{tag}\",\n"));
-    if let Some((css_node, code)) = root_node.and_then(find_css_node).and_then(|node| {
-        binding_code(node, "css").map(|code| (node, code))
-    }) {
-        let style = super::css::parse_css_object(code);
-        if !style.is_empty() {
-            let selector = node_name(css_node);
-            out.push_str("\n  styles: `\n");
+    if !css_rules.is_empty() {
+        out.push_str("\n  styles: `\n");
+        for (selector, style) in &css_rules {
             if style.blocks.is_empty() {
                 out.push_str(&format!("          .{selector} {{\n"));
                 for (key, value) in &style.decls {
@@ -969,18 +991,18 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Resu
                     // border-radius applies. (The same bug was in the Qwik generator.)
                     out.push_str(&format!("          {}: {value};\n", css_property_name(key)));
                 }
-                out.push_str("        }\n`,\n");
+                out.push_str("        }\n");
             } else {
                 for line in super::css::css_rule_lines(
                     &format!(".{selector}"),
-                    &style,
+                    style,
                     &|key| css_property_name(key),
                 ) {
                     out.push_str(&format!("          {line}\n"));
                 }
-                out.push_str("        `,\n");
             }
         }
+        out.push_str("        `,\n");
     }
     out.push_str("})\n");
     out.push_str(&format!("export class {name} {{\n"));

@@ -78,10 +78,10 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, super::css::CssO
         .and_then(Value::as_str)
         .map(str::to_string);
     if let Some(code) = css_code {
-        let parsed = super::css::parse_css_object(&code);
         let norm = normalize_name(&raw_name);
         let base = dash_case(if norm.is_empty() { "div" } else { &norm });
         let base = if base.is_empty() { "div".to_string() } else { base };
+        let (parsed, dynamic) = super::css::parse_css_for_target(&code, &base);
         let existing = node
             .get("properties")
             .and_then(Value::as_object)
@@ -94,19 +94,25 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, super::css::CssO
             .collect::<Vec<_>>()
             .join(" ");
         if let Some(obj) = node.as_object_mut() {
-            if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+            if !parsed.is_empty()
+                && let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut)
+            {
                 props.insert("class".to_string(), Value::String(class_value));
+            }
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
             }
             if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                 b.remove("css");
             }
         }
-        if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == base) {
-            existing_style.1 = parsed;
-        } else {
-            styles.push((base, parsed));
+        if !parsed.is_empty() {
+            if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == base) {
+                existing_style.1 = parsed;
+            } else {
+                styles.push((base, parsed));
+            }
         }
-        return;
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
@@ -266,6 +272,7 @@ fn build_doc(node: &Value) -> Option<Doc> {
         });
     }
     let mut attrs: Vec<(String, String)> = Vec::new();
+    let mut static_class: Option<String> = None;
     if let Some(props) = properties(node) {
         for (key, value) in props {
             if key.starts_with('$') {
@@ -275,9 +282,14 @@ fn build_doc(node: &Value) -> Option<Doc> {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
+            if key == "class" || key == "className" {
+                static_class = Some(s);
+                continue;
+            }
             attrs.push((key.clone(), format!("\"{s}\"")));
         }
     }
+    let mut dynamic_class: Option<String> = None;
     if let Some(b) = bindings(node) {
         for (key, val) in b {
             if key == "_spread" || key == "ref" || key == "css" || key == "_text" || is_event_key(key) {
@@ -285,10 +297,25 @@ fn build_doc(node: &Value) -> Option<Doc> {
             }
             let code = val.get("code").and_then(Value::as_str).unwrap_or("");
             let use_value = strip_state_and_props_refs(code);
+            if key == "class" || key == "className" {
+                if is_valid_liquid_binding(&use_value) {
+                    dynamic_class = Some(use_value);
+                }
+                continue;
+            }
             if is_valid_liquid_binding(&use_value) {
                 attrs.push((key.clone(), format!("\"{{{{{use_value}}}}}\"")));
             }
         }
+    }
+    if let Some(dyn_cls) = dynamic_class {
+        let value = match static_class {
+            Some(s) if !s.is_empty() => format!("\"{s} {{{{{dyn_cls}}}}}\""),
+            _ => format!("\"{{{{{dyn_cls}}}}}\""),
+        };
+        attrs.push(("class".to_string(), value));
+    } else if let Some(s) = static_class {
+        attrs.push(("class".to_string(), format!("\"{s}\"")));
     }
     let children = node_children(node).iter().filter_map(build_doc).collect();
     Some(Doc::El {

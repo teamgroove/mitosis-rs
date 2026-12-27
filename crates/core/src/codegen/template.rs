@@ -231,23 +231,18 @@ fn collect_css(node: &mut Value, styles: &mut Vec<(String, super::css::CssObject
     let css_code = binding_code(node, "css").map(str::to_string);
     if let Some(code) = css_code {
         let class = sanitize_class(&name);
-        let parsed = super::css::parse_css_object(&code);
-        if !parsed.is_empty() {
-            styles.push((class.clone(), parsed));
-        }
-        if let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut) {
-            bindings.remove("css");
-        }
-        if let Some(props) = node.get_mut("properties").and_then(Value::as_object_mut) {
-            let existing = props
-                .get("class")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            let value = match existing {
-                Some(e) if !e.is_empty() => format!("{e} {class}"),
-                _ => class,
-            };
-            props.insert("class".to_string(), Value::String(value));
+        let (parsed, dynamic) = super::css::parse_css_for_target(&code, &class);
+        if let Some(obj) = node.as_object_mut() {
+            if !parsed.is_empty() {
+                super::css::merge_generated_class(obj, &class);
+                styles.push((class, parsed));
+            }
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
+            }
+            if let Some(bindings) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                bindings.remove("css");
+            }
         }
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
@@ -377,6 +372,14 @@ fn render_block(node: &Value) -> String {
                 continue;
             }
             let code = convert_quotes(code.trim());
+            if key == "style" {
+                if let Some(css_template) = super::css::style_object_to_css_template(&code) {
+                    attrs.push_str(&format!(" style=\"{css_template}\""));
+                } else {
+                    attrs.push_str(&format!(" {key}=\"${{{code}}}\""));
+                }
+                continue;
+            }
             attrs.push_str(&format!(" {key}=\"${{{code}}}\""));
         }
     }

@@ -254,23 +254,13 @@ fn collect_css(
             .unwrap_or("div")
             .to_string();
         let class_name = format!("{node_name}-{hash}");
-        let decls = super::css::parse_css_object(&code);
-        styles.push((class_name.clone(), decls));
-        let properties = obj
-            .entry("properties".to_string())
-            .or_insert_with(|| Value::Object(Map::new()));
-        if let Some(props) = properties.as_object_mut() {
-            let existing = props
-                .get("class")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let value = if existing.is_empty() {
-                class_name
-            } else {
-                format!("{existing} {class_name}")
-            };
-            props.insert("class".to_string(), Value::String(value));
+        let (decls, dynamic) = super::css::parse_css_for_target(&code, &class_name);
+        if !decls.is_empty() {
+            super::css::merge_generated_class(obj, &class_name);
+            styles.push((class_name, decls));
+        }
+        if !dynamic.is_empty() {
+            super::css::merge_dynamic_style(obj, &dynamic);
         }
     }
     if let Some(children) = obj.get_mut("children").and_then(Value::as_array_mut) {
