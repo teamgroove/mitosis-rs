@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-av5k
 title: '`onUpdate` without a dependency array must not be dropped'
-status: in-progress
+status: completed
 type: task
 priority: normal
 created_at: 2026-12-27T03:04:39Z
-updated_at: 2026-12-27T03:05:35Z
+updated_at: 2026-12-27T03:26:04Z
 parent: mitosis-rs-71le
 ---
 
@@ -28,3 +28,7 @@ guard `!deps_array.is_empty()` throws away the two forms that mean "every update
 - `docs/content/JSX-LITE.md`: the `onUpdate` row moves from partial to supported, with the two
   forms named.
 - Gate green, goldens untouched.
+
+## Summary of Changes
+
+Closed in lane hook-onupdate-av5k (merged into main as 98527d4; verdict pass in reviews/av5k-hook-onupdate-av5k.md; gate 181 tests pass, clippy 0 warnings, 36/36 goldens identical). collect_hooks keeps absent deps and empty [] distinct in IR instead of dropping; React useEffect no deps arg, Vue updated() aggregate, Solid createEffect, Svelte afterUpdate; non-empty deps preserved; fixture hook-onupdate-all added. Coordinator refreshed bundled wasm on main after merge.

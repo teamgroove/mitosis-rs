@@ -537,7 +537,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `onInit` | supported | `collect_hooks` (`builder/mod.rs:745-830`) treats `onInit(...)` like `onMount(...)` (same IR slot), so every target that emits `onMount` emits it; `hook-oninit` challenge |
 | `onMount` | supported | `collect_hooks` stores `{code, onSSR}`; `hook-onmount` challenge; React emits `useEffect(..., [])` |
 | `onUnMount` | supported | `hooks.onUnMount` in `collect_hooks`; `hook-onunmount` challenge; React emits cleanup |
-| `onUpdate` | partial | non-empty dependency array parsed into `{code, deps, depsArray}` (`hook-onupdate`); **no dependency array or an empty `[]` is silently dropped** by the `!deps_array.is_empty()` guard |
+| `onUpdate` | supported | non-empty dependency array parsed into `{code, deps, depsArray}` (`hook-onupdate`); no dependency array (`onUpdate(fn)`) and empty `[]` both run on every update with distinct IR shapes and emit React `useEffect(fn)` without deps, Vue `updated()`, Solid `createEffect(fn)` and Svelte `afterUpdate`; `hook-onupdate-all` challenge covers all three forms |
 | `useDefaultProps` | supported | object literal inside the component body or at module top level is parsed and merged into `defaultProps` (`collect_default_props`, `builder/mod.rs:1664-1710`); body values win on conflicts; `props-defaults` and `default-props-toplevel` challenges green on 21/21 targets |
 | `useTarget` | supported | `scan_use_targets` (`builder/mod.rs:337-440`) parses object-literal branches into IR `targetBlocks` (`ir.rs:31`); `resolve_target_blocks` (`codegen/mod.rs:132-213`) picks the emitting target's branch or `default` before any target generator runs; `use-target` challenge. Literal identifier keys and function branches work, and the scanner handles regex literals, comments and template interpolations; nested calls, standalone top-level statements and computed/spread keys are rejected/not supported, and a target absent without `default` is an error |
 | `useMetadata` | supported | `collect_metadata` (`builder/mod.rs:297-409`) parses top-level and in-body calls into `meta.useMetadata` (nested objects, arrays and primitives); `meta-usemetadata` challenge; Lit reads `tagName`, RSC reads `rsc.componentType` |
@@ -551,7 +551,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser, rule renderer and hoister (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `parse_level_with_dynamic`, `codegen/css.rs:168-760`); nested dynamic declarations are preserved via class-scoped `--<class>-dyn-N` inline custom properties referenced by the media/conditional block; media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro, with a `?? ""` guard on merged dynamic class bindings; non-React/Solid targets route dynamic declarations to inline style bindings/CSS strings (no duplicate `class` attrs), Angular declares `@Input` for dynamic-style-only props, and Alpine/Liquid recurse into child CSS nodes. React Native strips nested media blocks while keeping flat styles, Liquid omits dynamic style bindings, and Swift emits no CSS. Fixtures `media-query`, `media-query-dynamic`, `media-query-nested` cover all targets modern+compat |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:988-993`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **16 supported**, **4 partial**, **0 missing** (20 features).
+Counts: **17 supported**, **4 partial**, **0 missing** (20 features).
 
 ### Other checked points
 
@@ -579,7 +579,7 @@ top-level `useDefaultProps`. `testdata/project-context/` adds a
 project fixture with a `theme.context.lite.ts` module and a consuming component.
 `testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata,
 `useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`,
-`media-query-nested`), refs (`use-ref`, `forward-ref`), `useStyle` (`use-style`, `use-style-combined`), `useDefaultProps` (`default-props-toplevel`) and
+`media-query-nested`), refs (`use-ref`, `forward-ref`), `useStyle` (`use-style`, `use-style-combined`), `useDefaultProps` (`default-props-toplevel`), `onUpdate` (`hook-onupdate-all`) and
 control-flow fallbacks, including `hook-oninit`,
 `meta-usemetadata`, `show-else` and `for-key`; original-matching challenges are compared
 live against the original by `scripts/challenges.py` (`hook-oninit` uses the shared
