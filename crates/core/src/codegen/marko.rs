@@ -21,9 +21,14 @@ pub fn generate(
 
     let state = StateInfo::from_component(component);
     let has_props = component_has_props(component);
+    let ref_names: HashSet<String> = ref_stubs(component)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
     let ctx = TemplateCtx {
         state_props: &state.props,
         state_methods: &state.methods,
+        refs: &ref_names,
     };
 
     let imports = render_imports(component, options);
@@ -376,6 +381,18 @@ fn render_imports(component: &Value, options: super::Options) -> Vec<String> {
 struct TemplateCtx<'a> {
     state_props: &'a HashSet<String>,
     state_methods: &'a HashSet<String>,
+    refs: &'a HashSet<String>,
+}
+
+fn ref_stubs(component: &Value) -> Vec<(String, String)> {
+    let mut refs: Vec<(String, String)> = super::refs_of(component)
+        .into_iter()
+        .map(|entry| (entry.name, entry.argument))
+        .collect();
+    if super::is_forward_ref(component) && !refs.iter().any(|(name, _)| name == "ref") {
+        refs.push(("ref".to_string(), "null".to_string()));
+    }
+    refs
 }
 
 fn is_ident_start(c: char) -> bool {
@@ -450,6 +467,12 @@ fn rewrite_expr(code: &str, in_class: bool, ctx: &TemplateCtx<'_>) -> String {
                     i = j;
                     continue;
                 }
+            }
+            let preceded_by_dot = start > 0 && chars[start - 1] == '.';
+            if !preceded_by_dot && ctx.refs.contains(&ident) {
+                out.push_str(if in_class { "this." } else { "component." });
+                out.push_str(&ident);
+                continue;
             }
             out.push_str(&ident);
             continue;
@@ -639,9 +662,18 @@ fn render_hook_section(header: &str, code: &str, ctx: &TemplateCtx<'_>) -> Strin
 }
 
 fn render_class(component: &Value, state: &StateInfo, has_props: bool) -> String {
+    let ref_stubs = ref_stubs(component);
+    let ref_names: HashSet<String> = ref_stubs.iter().map(|(name, _)| name.clone()).collect();
+    let ref_assignments: Vec<String> = ref_stubs
+        .iter()
+        .map(|(name, argument)| {
+            format!("this.{name} = {{ current: {} }};", convert_quotes(argument))
+        })
+        .collect();
     let ctx = TemplateCtx {
         state_props: &state.props,
         state_methods: &state.methods,
+        refs: &ref_names,
     };
     let mut sections: Vec<String> = Vec::new();
 
@@ -668,13 +700,33 @@ fn render_class(component: &Value, state: &StateInfo, has_props: bool) -> String
         } else {
             "onCreate()"
         };
-        sections.push(format!(
-            "  {header} {{\n    this.state = {{ {} }};\n  }}",
-            entries.join(", ")
-        ));
+        if ref_assignments.is_empty() {
+            sections.push(format!(
+                "  {header} {{\n    this.state = {{ {} }};\n  }}",
+                entries.join(", ")
+            ));
+        } else {
+            let mut lines = vec![format!("  {header} {{")];
+            for assignment in &ref_assignments {
+                lines.push(format!("    {assignment}"));
+            }
+            lines.push(format!("    this.state = {{ {} }};", entries.join(", ")));
+            lines.push("  }".to_string());
+            sections.push(lines.join("\n"));
+        }
+    } else if !ref_assignments.is_empty() {
+        let header = if has_props {
+            "onCreate(input)"
+        } else {
+            "onCreate()"
+        };
+        let mut lines = vec![format!("  {header} {{")];
+        for assignment in &ref_assignments {
+            lines.push(format!("    {assignment}"));
+        }
+        lines.push("  }".to_string());
+        sections.push(lines.join("\n"));
     }
-
-    // refs are not present in the challenge corpus; ignore them for now.
 
     let hooks = component.get("hooks");
     if let Some(hooks) = hooks {
@@ -785,7 +837,7 @@ fn render_attrs(node: &Value, ctx: &TemplateCtx<'_>) -> String {
     if let Some(bindings) = node_bindings(node) {
         // Non-event bindings first, then events.
         for (key, binding) in bindings {
-            if key == "_text" || key == "css" || is_event_key(key) {
+            if key == "_text" || key == "css" || key == "ref" || is_event_key(key) {
                 continue;
             }
             let code = binding.get("code").and_then(Value::as_str).unwrap_or("");
@@ -1067,5 +1119,40 @@ fn render_element(node: &Value, indent: usize, ctx: &TemplateCtx<'_>) -> NodeRen
     NodeRender {
         inline: None,
         lines,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USE_REF: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        focus() {
+            inputRef.current?.focus();
+        },
+    });
+    return <input ref={inputRef} onBlur={() => state.focus()} value={props.value} />;
+}"#;
+
+    const FORWARD_REF: &str = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+
+    #[test]
+    fn use_ref_and_forward_ref_emit_safe_no_op() {
+        let component = crate::build(USE_REF).expect("valid component");
+        let out = generate(&component, "ref.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("this.inputRef = { current: null };"), "{out}");
+        assert!(out.contains("this.inputRef.current?.focus();"), "{out}");
+        assert!(!out.contains("ref=(inputRef)"), "{out}");
+
+        let component = crate::build(FORWARD_REF).expect("valid component");
+        let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("this.ref = { current: null };"), "{out}");
+        assert!(!out.contains("ref=(ref)"), "{out}");
     }
 }

@@ -125,6 +125,18 @@ fn has_event(component: &Value) -> bool {
 struct Ctx {
     getters: Vec<String>,
     methods: Vec<String>,
+    refs: Vec<String>,
+}
+
+fn ref_stubs(component: &Value) -> Vec<(String, String)> {
+    let mut refs: Vec<(String, String)> = super::refs_of(component)
+        .into_iter()
+        .map(|entry| (entry.name, normalize_quotes(&entry.argument)))
+        .collect();
+    if super::is_forward_ref(component) && !refs.iter().any(|(name, _)| name == "ref") {
+        refs.push(("ref".to_string(), "null".to_string()));
+    }
+    refs
 }
 
 fn transform_expr(code: &str, ctx: &Ctx) -> String {
@@ -140,6 +152,7 @@ fn transform_expr(code: &str, ctx: &Ctx) -> String {
         if out.contains(&prefix) {
             let mut params = vec!["props".to_string(), "state".to_string()];
             params.extend(ctx.getters.iter().cloned());
+            params.extend(ctx.refs.iter().cloned());
             let no_args = format!("state.{method}()");
             out = out.replace(&no_args, &format!("{method}({})", params.join(", ")));
             let args_prefix = format!("{}, ", params.join(", "));
@@ -167,7 +180,13 @@ fn attr_value(node: &Value, ctx: &Ctx) -> Vec<(String, String)> {
     }
     if let Some(b) = bindings(node) {
         for (key, val) in b {
-            if key == "_text" || key == "when" || key == "each" || key == "is" || key == "css" {
+            if key == "_text"
+                || key == "when"
+                || key == "each"
+                || key == "is"
+                || key == "css"
+                || key == "ref"
+            {
                 continue;
             }
             if val.get("type").and_then(Value::as_str) == Some("spread") {
@@ -808,6 +827,7 @@ fn format_method(code: &str, ctx: &Ctx) -> Vec<String> {
     let (name, params, body) = method_parts(code);
     let mut all_params = vec!["props".to_string(), "state".to_string()];
     all_params.extend(ctx.getters.iter().cloned());
+    all_params.extend(ctx.refs.iter().cloned());
     if !params.is_empty() {
         all_params.push(params);
     }
@@ -845,9 +865,12 @@ pub fn generate(
         .filter(|(_, kind, _)| kind == "method" || kind == "setter")
         .map(|(key, _, _)| key.clone())
         .collect();
+    let ref_stubs = ref_stubs(component);
+    let ref_names: Vec<String> = ref_stubs.iter().map(|(name, _)| name.clone()).collect();
     let ctx = Ctx {
         getters: getters.clone(),
         methods: methods.clone(),
+        refs: ref_names,
     };
     let has_state = state
         .iter()
@@ -923,6 +946,14 @@ pub fn generate(
     out.push_str(&format!(
         "export const {name} = component$((props) => {{\n"
     ));
+    for (ref_name, argument) in &ref_stubs {
+        out.push_str(&format!(
+            "  const {ref_name} = {{ current: {argument} }};\n"
+        ));
+    }
+    if !ref_stubs.is_empty() {
+        out.push('\n');
+    }
 
     if !css_rules.is_empty() {
         out.push_str("  useStylesScoped$(STYLES);\n\n");
@@ -1072,4 +1103,39 @@ pub fn generate(
     // React/Solid uses their runtime. Both together only work if the tsconfig sets Qwik as
     // jsxImportSource — then the other targets need the counterpart. Open, see docs/COMPAT.md.
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USE_REF: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        focus() {
+            inputRef.current?.focus();
+        },
+    });
+    return <input ref={inputRef} onBlur={() => state.focus()} value={props.value} />;
+}"#;
+
+    const FORWARD_REF: &str = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+
+    #[test]
+    fn use_ref_and_forward_ref_emit_safe_no_op() {
+        let component = crate::build(USE_REF).expect("valid component");
+        let out = generate(&component, "ref.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("const inputRef = { current: null };"), "{out}");
+        assert!(out.contains("function focus(props, state, inputRef)"), "{out}");
+        assert!(!out.contains("ref={inputRef}"), "{out}");
+
+        let component = crate::build(FORWARD_REF).expect("valid component");
+        let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("const ref = { current: null };"), "{out}");
+        assert!(!out.contains("ref={ref}"), "{out}");
+    }
 }
