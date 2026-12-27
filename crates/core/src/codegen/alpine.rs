@@ -134,33 +134,27 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, super::css::CssO
         .and_then(Value::as_str)
         .map(str::to_string);
     if let Some(code) = css_code {
-        let parsed = super::css::parse_css_object(&code);
         let norm = normalize_name(&raw_name);
         let base = dash_case(if norm.is_empty() { "div" } else { &norm });
         let base = if base.is_empty() { "div".to_string() } else { base };
-        let existing = node
-            .get("properties")
-            .and_then(Value::as_object)
-            .and_then(|p| p.get("class"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let class_value = format!("{existing} {base}")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let (parsed, dynamic) = super::css::parse_css_for_target(&code, &base);
         if let Some(obj) = node.as_object_mut() {
-            if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-                props.insert("class".to_string(), Value::String(class_value));
+            if !parsed.is_empty() {
+                super::css::merge_generated_class(obj, &base);
+            }
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
             }
             if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                 b.remove("css");
             }
         }
-        if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == base) {
-            existing_style.1 = parsed;
-        } else {
-            styles.push((base, parsed));
+        if !parsed.is_empty() {
+            if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == base) {
+                existing_style.1 = parsed;
+            } else {
+                styles.push((base, parsed));
+            }
         }
         return;
     }
@@ -454,7 +448,7 @@ fn build_doc(node: &Value) -> Option<Doc> {
 fn attrs_string(attrs: &[(String, String)]) -> String {
     attrs
         .iter()
-        .map(|(k, v)| format!(" {k}=\"{v}\""))
+        .map(|(k, v)| format!(" {k}=\"{}\"", v.replace('"', "&quot;")))
         .collect()
 }
 
@@ -513,7 +507,7 @@ fn render_el(
         }
         out.push(format!("{prec}<{name}"));
         for (k, v) in attrs {
-            out.push(format!("{}  {k}=\"{v}\"", prec));
+            out.push(format!("{}  {k}=\"{}\"", prec, v.replace('"', "&quot;")));
         }
         out.push(format!("{prec}/>"));
         return;
@@ -534,7 +528,7 @@ fn render_el(
     } else {
         out.push(format!("{prec}<{name}"));
         for (k, v) in attrs {
-            out.push(format!("{}  {k}=\"{v}\"", prec));
+            out.push(format!("{}  {k}=\"{}\"", prec, v.replace('"', "&quot;")));
         }
         out.push(format!("{prec}>"));
     }

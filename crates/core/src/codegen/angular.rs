@@ -480,6 +480,64 @@ fn css_property_name(key: &str) -> String {
         })
 }
 
+fn collect_css_node(node: &mut Value, ctx: &Ctx) {
+    let css_code = node
+        .get("bindings")
+        .and_then(Value::as_object)
+        .and_then(|b| b.get("css"))
+        .and_then(|b| b.get("code"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if let Some(code) = css_code {
+        let class = css_class_name(node);
+        let (style, dynamic) = super::css::parse_css_for_target(&code, &class);
+        if !style.is_empty() {
+            let block = super::css::css_rule_lines(
+                &format!(".{class}"),
+                &style,
+                &|key| css_property_name(key),
+            )
+            .join("\n");
+            let mut blocks = ctx.css_blocks.borrow_mut();
+            if !blocks.iter().any(|(name, _)| name == &class) {
+                blocks.push((class.clone(), block));
+            }
+        }
+        if let Some(obj) = node.as_object_mut() {
+            if !style.is_empty() {
+                let has_static_class = obj
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .is_some_and(|p| p.get("class").is_some() || p.get("className").is_some());
+                let has_dynamic_class = obj
+                    .get("bindings")
+                    .and_then(Value::as_object)
+                    .is_some_and(|b| b.contains_key("class") || b.contains_key("className"));
+                if has_static_class && has_dynamic_class {
+                    if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+                        props.remove("class");
+                        props.remove("className");
+                    }
+                    super::css::merge_generated_class(obj, &class);
+                } else if !has_static_class {
+                    super::css::merge_generated_class(obj, &class);
+                }
+            }
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
+            }
+            if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                b.remove("css");
+            }
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            collect_css_node(child, ctx);
+        }
+    }
+}
+
 fn register_css(node: &Value, ctx: &Ctx) -> Option<String> {
     let code = binding_code(node, "css")?;
     let class = css_class_name(node);
@@ -534,8 +592,13 @@ fn render_attrs(node: &Value, ctx: &Ctx) -> Vec<String> {
                 let mut transformed = template_code(code, ctx.outputs);
                 transformed = replace_event_arg(&transformed);
                 events.push(format!("({event_name})=\"{transformed}\""));
+            } else if key == "style" {
+                let transformed =
+                    template_code(code, ctx.outputs).replace('"', "&quot;");
+                normal.push(format!("[ngStyle]=\"{transformed}\""));
             } else {
-                let transformed = template_code(code, ctx.outputs);
+                let transformed =
+                    template_code(code, ctx.outputs).replace('"', "&quot;");
                 normal.push(format!("[attr.{key}]=\"{transformed}\""));
             }
         }
@@ -1193,6 +1256,13 @@ pub fn generate(
         css_blocks: RefCell::new(Vec::new()),
         modern: options.modern,
     };
+    let mut comp = component.clone();
+    if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            collect_css_node(child, &ctx);
+        }
+    }
+    let component = &comp;
     if let Some(children) = component.get("children").and_then(Value::as_array) {
         for child in children {
             collect_trackby(child, &mut ctx);

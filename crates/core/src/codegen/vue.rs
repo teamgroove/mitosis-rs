@@ -161,11 +161,11 @@ fn collect_css_node(
         .and_then(Value::as_str)
         .map(str::to_string);
     if let Some(code) = css_code {
-        let parsed = super::css::parse_css_object(&code);
+        let preliminary = super::css::parse_css_object(&code);
         let norm = normalize_name(&raw_name);
         let base = dash_case(if norm.is_empty() { "div" } else { &norm });
         let base = if base.is_empty() { "div".to_string() } else { base };
-        let hash = format!("{parsed:?}");
+        let hash = format!("{preliminary:?}");
         let class_name = if hashes.get(&base) == Some(&hash) {
             base.clone()
         } else {
@@ -180,29 +180,24 @@ fn collect_css_node(
                 format!("{base}-{idx}")
             }
         };
-        let existing = node
-            .get("properties")
-            .and_then(Value::as_object)
-            .and_then(|p| p.get("class"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let class_value = format!("{existing} {class_name}")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let (parsed, dynamic) = super::css::parse_css_for_target(&code, &class_name);
         if let Some(obj) = node.as_object_mut() {
-            if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-                props.insert("class".to_string(), Value::String(class_value));
+            if !parsed.is_empty() {
+                super::css::merge_generated_class(obj, &class_name);
+            }
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
             }
             if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                 b.remove("css");
             }
         }
-        if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == class_name) {
-            existing_style.1 = parsed;
-        } else {
-            styles.push((class_name, parsed));
+        if !parsed.is_empty() {
+            if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == class_name) {
+                existing_style.1 = parsed;
+            } else {
+                styles.push((class_name, parsed));
+            }
         }
         if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
             for child in children.iter_mut() {
@@ -276,7 +271,7 @@ fn collect_css_node_modern(
         .and_then(Value::as_str)
         .map(str::to_string);
     if let Some(code) = css_code {
-        let parsed = super::css::parse_css_object(&code);
+        let preliminary = super::css::parse_css_object(&code);
         let custom = node
             .get("properties")
             .and_then(Value::as_object)
@@ -286,40 +281,28 @@ fn collect_css_node_modern(
         let norm = normalize_name(custom.as_deref().unwrap_or(&raw_name));
         let base = dash_case(if norm.is_empty() { &raw_name } else { &norm });
         let base = if base.is_empty() { "div".to_string() } else { base };
-        let has_decls = !parsed.is_empty();
-        if has_decls {
-            let class_name = if explicit_namespace || custom.is_none() {
-                format!("{base}-{namespace}")
-            } else {
-                base
-            };
-            let class_name = unique_class_name(&class_name, styles, &parsed);
-            let existing = node
-                .get("properties")
-                .and_then(Value::as_object)
-                .and_then(|p| p.get("class"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let class_value = format!("{existing} {class_name}")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            if let Some(obj) = node.as_object_mut() {
-                if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-                    props.insert("class".to_string(), Value::String(class_value));
-                }
-                if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
-                    b.remove("css");
+        let class_name = if explicit_namespace || custom.is_none() {
+            format!("{base}-{namespace}")
+        } else {
+            base
+        };
+        let class_name = unique_class_name(&class_name, styles, &preliminary);
+        let (parsed, dynamic) = super::css::parse_css_for_target(&code, &class_name);
+        if let Some(obj) = node.as_object_mut() {
+            if !parsed.is_empty() {
+                super::css::merge_generated_class(obj, &class_name);
+                if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == class_name) {
+                    existing_style.1 = parsed;
+                } else {
+                    styles.push((class_name, parsed));
                 }
             }
-            if let Some(existing_style) = styles.iter_mut().find(|(c, _)| *c == class_name) {
-                existing_style.1 = parsed;
-            } else {
-                styles.push((class_name, parsed));
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
             }
-        } else if let Some(b) = node.get_mut("bindings").and_then(Value::as_object_mut) {
-            b.remove("css");
+            if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
+                b.remove("css");
+            }
         }
         if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
             for child in children.iter_mut() {

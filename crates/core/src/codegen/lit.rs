@@ -517,7 +517,7 @@ fn collect_css_compat(component: &mut Value, styles: &mut Vec<CssDecl>) {
             .map(str::to_string);
         if let Some(code) = css_code {
             if code.trim().len() > 6 {
-                let decls = super::css::parse_css_object(&code);
+                let preliminary = super::css::parse_css_object(&code);
                 let node_nm = node_name(node).to_string();
                 let explicit = node
                     .get("properties")
@@ -535,7 +535,7 @@ fn collect_css_compat(component: &mut Value, styles: &mut Vec<CssDecl>) {
                     let dashed = dash_case(if n.is_empty() { "div" } else { &n });
                     if dashed.is_empty() { "div".to_string() } else { dashed }
                 };
-                let hash = format!("{:?}", decls);
+                let hash = format!("{:?}", preliminary);
                 let class_name = if last_hash.get(&base_name).is_some_and(|h| *h == hash) {
                     base_name.clone()
                 } else {
@@ -548,22 +548,21 @@ fn collect_css_compat(component: &mut Value, styles: &mut Vec<CssDecl>) {
                         format!("{base_name}-{count}")
                     }
                 };
-                // updateClassForNode
-                if let Some(obj) = node.as_object_mut()
-                    && let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut)
-                {
-                    let existing = props
-                        .get("class")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let combined = collapse_ws(&format!("{existing} {class_name}"));
-                    props.insert("class".to_string(), Value::String(combined));
+                let (decls, dynamic) = super::css::parse_css_for_target(&code, &class_name);
+                if !decls.is_empty() {
+                    if let Some(obj) = node.as_object_mut() {
+                        super::css::merge_generated_class(obj, &class_name);
+                    }
+                    styles.push(CssDecl {
+                        class: class_name,
+                        decls,
+                    });
                 }
-                styles.push(CssDecl {
-                    class: class_name,
-                    decls,
-                });
+                if !dynamic.is_empty()
+                    && let Some(obj) = node.as_object_mut()
+                {
+                    super::css::merge_dynamic_style(obj, &dynamic);
+                }
             }
             if let Some(obj) = node.as_object_mut()
                 && let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut)
@@ -674,6 +673,22 @@ fn raw_attr_for_binding(
         return (render_event_attr(key, binding, ts_ok), true);
     }
     let value = format_expr(&process_binding(raw_code), ts_ok);
+    if key == "style"
+        && let Some(entries) = super::css::style_object_entries(raw_code)
+    {
+        let parts: Vec<String> = entries
+            .into_iter()
+            .map(|(k, v)| {
+                let prop = if k.starts_with("--") {
+                    k
+                } else {
+                    css_property_name(&k)
+                };
+                format!("{prop}: ${{{}}};", process_binding(&v))
+            })
+            .collect();
+        return (format!("style=\"{}\"", parts.join(" ")), true);
+    }
     if key.contains('-') {
         (format!("{key}=${{{value}}}"), true)
     } else {
@@ -3301,6 +3316,23 @@ fn collect_modern_attrs(
             continue;
         }
         if raw_code.trim().is_empty() {
+            continue;
+        }
+        if key == "style"
+            && let Some(entries) = super::css::style_object_entries(raw_code)
+        {
+            let parts: Vec<String> = entries
+                .into_iter()
+                .map(|(k, v)| {
+                    let prop = if k.starts_with("--") {
+                        k
+                    } else {
+                        css_property_name(&k)
+                    };
+                    format!("{prop}: ${{{}}};", info.expr(&v, scope))
+                })
+                .collect();
+            attrs.push(format!("style=\"{}\"", parts.join(" ")));
             continue;
         }
         let expr = info.expr(raw_code, scope);

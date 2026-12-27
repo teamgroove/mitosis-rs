@@ -142,8 +142,8 @@ fn collect_css_node(node: &mut Value, ctx: &mut CssCollector) {
             .and_then(Value::as_str)
             .map(str::to_string);
         if let Some(code) = css_code {
-            let parsed = super::css::parse_css_object(&code);
-            let hash = format!("{parsed:?}");
+            let preliminary = super::css::parse_css_object(&code);
+            let hash = format!("{preliminary:?}");
             let raw_name = raw_name_owned.clone();
             let custom = obj
                 .get("properties")
@@ -174,24 +174,17 @@ fn collect_css_node(node: &mut Value, ctx: &mut CssCollector) {
                     format!("{base}-{idx}")
                 }
             };
-            let existing = obj
-                .get("properties")
-                .and_then(Value::as_object)
-                .and_then(|p| p.get("class"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let class_value = format!("{} {}", existing, class_name)
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-                props.insert("class".to_string(), Value::String(class_value));
+            let (parsed, dynamic) = super::css::parse_css_for_target(&code, &class_name);
+            if !parsed.is_empty() {
+                super::css::merge_generated_class(obj, &class_name);
+                if let Some(existing_style) = ctx.styles.iter_mut().find(|(c, _)| *c == class_name) {
+                    existing_style.1 = parsed;
+                } else {
+                    ctx.styles.push((class_name, parsed));
+                }
             }
-            if let Some(existing_style) = ctx.styles.iter_mut().find(|(c, _)| *c == class_name) {
-                existing_style.1 = parsed;
-            } else {
-                ctx.styles.push((class_name, parsed));
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
             }
             if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                 b.remove("css");
@@ -220,25 +213,16 @@ fn collect_css_node_modern(
             .and_then(Value::as_str)
             .map(str::to_string);
         if let Some(code) = css_code {
-            let parsed = super::css::parse_css_object(&code);
+            let provisional = format!("{slug}-{}", *counter + 1);
+            let (parsed, dynamic) = super::css::parse_css_for_target(&code, &provisional);
             if !parsed.is_empty() {
                 *counter += 1;
                 let class_name = format!("{slug}-{counter}");
-                let existing = obj
-                    .get("properties")
-                    .and_then(Value::as_object)
-                    .and_then(|p| p.get("class"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let class_value = format!("{} {}", existing, class_name)
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-                    props.insert("class".to_string(), Value::String(class_value));
-                }
+                super::css::merge_generated_class(obj, &class_name);
                 ctx.styles.push((class_name, parsed));
+            }
+            if !dynamic.is_empty() {
+                super::css::merge_dynamic_style(obj, &dynamic);
             }
             if let Some(b) = obj.get_mut("bindings").and_then(Value::as_object_mut) {
                 b.remove("css");
@@ -857,7 +841,8 @@ fn render_node(
                 code_parts.push(scope_lines(scope_vars, use_value, "el"));
             }
             if matches!(key.as_str(), "innerHTML" | "key" | "class" | "value") {
-                code_parts.push(format!("el.{} = {};", camel_case(&key), use_value));
+                let prop = if key == "class" { "className" } else { &key };
+                code_parts.push(format!("el.{} = {};", camel_case(prop), use_value));
             } else {
                 code_parts.push(format!("el.setAttribute(\"{}\", {});", key, use_value));
             }
