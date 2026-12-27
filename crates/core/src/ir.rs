@@ -30,6 +30,10 @@ pub struct Component {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub target_blocks: BTreeMap<String, Value>,
 
+    /// `forwardRef(...)` wrapper: the component accepts a second `ref` parameter.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub forward_ref: bool,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -133,6 +137,10 @@ pub struct Hooks {
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[cfg(test)]

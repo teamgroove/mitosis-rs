@@ -742,6 +742,14 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
     if has_state {
         core_names.push("useStore".to_string());
     }
+    let refs = super::refs_of(component);
+    let forward_ref = super::is_forward_ref(component);
+    if !refs.is_empty() {
+        core_names.push("useRef".to_string());
+    }
+    if forward_ref {
+        core_names.push("forwardRef".to_string());
+    }
     core_names.extend(core_uses);
 
     let mut out = String::new();
@@ -771,9 +779,28 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
         out.push('\n');
     }
 
-    out.push_str(&format!("export default function {name}(props) {{\n"));
+    if forward_ref {
+        out.push_str(&format!(
+            "export default forwardRef(function {name}(props, ref) {{\n"
+        ));
+    } else {
+        out.push_str(&format!("export default function {name}(props) {{\n"));
+    }
 
     let mut sections: Vec<String> = Vec::new();
+    for r in &refs {
+        let argument = r.argument.trim();
+        let argument = if argument.is_empty() { "null" } else { argument };
+        let type_arg = r
+            .type_parameter
+            .as_deref()
+            .map(|t| format!("<{t}>"))
+            .unwrap_or_default();
+        sections.push(format!(
+            "  const {} = useRef{type_arg}({argument});",
+            r.name
+        ));
+    }
     if let Some(state) = component.get("state").and_then(Value::as_object)
         && !state.is_empty()
     {
@@ -803,6 +830,10 @@ fn generate_impl(component: &Value, options: super::Options) -> String {
     };
     sections.push(return_block);
     out.push_str(&sections.join("\n\n"));
-    out.push_str("\n}\n");
+    if forward_ref {
+        out.push_str("\n});\n");
+    } else {
+        out.push_str("\n}\n");
+    }
     out
 }

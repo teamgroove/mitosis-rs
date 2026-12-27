@@ -216,6 +216,209 @@ fn resolve_target_blocks(target: &str, component: &Value) -> Result<Value, Strin
         }
     }
 
+pub(crate) struct RefEntry {
+    pub name: String,
+    pub argument: String,
+    pub type_parameter: Option<String>,
+}
+
+pub(crate) fn refs_of(component: &Value) -> Vec<RefEntry> {
+    let Some(refs) = component.get("refs").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (name, entry) in refs {
+        let argument = entry
+            .get("argument")
+            .and_then(Value::as_str)
+            .unwrap_or("null")
+            .to_string();
+        let type_parameter = entry
+            .get("typeParameter")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        out.push(RefEntry {
+            name: name.clone(),
+            argument,
+            type_parameter,
+        });
+    }
+    out
+}
+
+pub(crate) fn is_forward_ref(component: &Value) -> bool {
+    component
+        .get("forwardRef")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Rewrites `name.current` (and `name?.current`) to the target expression supplied
+/// for `name`, leaving property accesses, strings and comments untouched.
+pub(crate) fn rewrite_ref_members(code: &str, replacements: &[(String, String)]) -> String {
+    if replacements.is_empty() {
+        return code.to_string();
+    }
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len());
+    let mut i = 0usize;
+    let mut prev_non_ws = '\0';
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' || c == '`' {
+            let quote = c;
+            out.push(c);
+            i += 1;
+            while i < chars.len() {
+                let ch = chars[i];
+                out.push(ch);
+                i += 1;
+                if ch == '\\' && i < chars.len() {
+                    out.push(chars[i]);
+                    i += 1;
+                    continue;
+                }
+                if ch == quote {
+                    break;
+                }
+            }
+            prev_non_ws = quote;
+            continue;
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            while i < chars.len() {
+                let ch = chars[i];
+                out.push(ch);
+                i += 1;
+                if ch == '\n' {
+                    break;
+                }
+            }
+            prev_non_ws = '\n';
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == '_' || c == '$' {
+            let start = i;
+            i += 1;
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '$')
+            {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if prev_non_ws != '.'
+                && let Some((_, replacement)) =
+                    replacements.iter().find(|(name, _)| name == &word)
+            {
+                let mut j = i;
+                while j < chars.len() && chars[j].is_whitespace() {
+                    j += 1;
+                }
+                let mut k = j;
+                if chars.get(k) == Some(&'?') {
+                    k += 1;
+                    while k < chars.len() && chars[k].is_whitespace() {
+                        k += 1;
+                    }
+                }
+                if chars.get(k) == Some(&'.') {
+                    let mut m = k + 1;
+                    while m < chars.len() && chars[m].is_whitespace() {
+                        m += 1;
+                    }
+                    let member_start = m;
+                    while m < chars.len()
+                        && (chars[m].is_ascii_alphanumeric()
+                            || chars[m] == '_'
+                            || chars[m] == '$')
+                    {
+                        m += 1;
+                    }
+                    let member: String = chars[member_start..m].iter().collect();
+                    if member == "current" {
+                        out.push_str(replacement);
+                        i = m;
+                        prev_non_ws = replacement.chars().last().unwrap_or(')');
+                        continue;
+                    }
+                }
+            }
+            out.push_str(&word);
+            prev_non_ws = word.chars().last().unwrap_or('\0');
+            continue;
+        }
+        out.push(c);
+        if !c.is_whitespace() {
+            prev_non_ws = c;
+        }
+        i += 1;
+    }
+    out
+}
+
+pub(crate) fn walk_code_strings(value: &mut Value, f: &mut impl FnMut(&mut String)) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::String(code)) = map.get_mut("code") {
+                f(code);
+            }
+            if let Some(Value::String(deps)) = map.get_mut("deps") {
+                f(deps);
+            }
+            if let Some(Value::Array(items)) = map.get_mut("depsArray") {
+                for item in items {
+                    if let Value::String(code) = item {
+                        f(code);
+                    }
+                }
+            }
+            for (key, val) in map.iter_mut() {
+                if key == "code" || key == "deps" || key == "depsArray" {
+                    continue;
+                }
+                walk_code_strings(val, f);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                walk_code_strings(item, f);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn rewrite_bindings(value: &mut Value, f: &mut impl FnMut(&str, &str) -> String) {
+    match value {
+        Value::Object(map) => {
+            if let Some(bindings) = map.get_mut("bindings").and_then(Value::as_object_mut) {
+                for (key, val) in bindings.iter_mut() {
+                    if let Some(code) = val.get("code").and_then(Value::as_str) {
+                        let new_code = f(key, code);
+                        if new_code != code
+                            && let Some(obj) = val.as_object_mut()
+                        {
+                            obj.insert("code".to_string(), Value::String(new_code));
+                        }
+                    }
+                }
+            }
+            for (key, val) in map.iter_mut() {
+                if key == "bindings" {
+                    continue;
+                }
+                rewrite_bindings(val, f);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                rewrite_bindings(item, f);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn is_context_module(component: &Value) -> bool {
     component.get("@type").and_then(Value::as_str) == Some("@builder.io/mitosis/context")
 }
@@ -496,6 +699,162 @@ export default function TargetOnly() {
         let err = generate("svelte", &component, "only.lite.tsx", Options::COMPAT)
             .expect_err("missing default must be reported");
         assert!(err.contains("useTarget"), "{err}");
+    }
+
+    const REF_SOURCE: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        read() {
+            return inputRef.current?.value ?? '';
+        },
+    });
+    return <input ref={inputRef} value={state.read()} />;
+}"#;
+
+    #[test]
+    fn use_ref_emits_per_target_ref_idioms() {
+        let component = build(REF_SOURCE).expect("valid component");
+        assert_eq!(component["refs"]["inputRef"]["argument"], "null");
+
+        let react = generate("react", &component, "ref.lite.tsx", Options::MODERN).unwrap();
+        assert!(react.contains("const inputRef = React.useRef(null);"), "{react}");
+        assert!(react.contains("ref={inputRef}"), "{react}");
+        assert!(react.contains("inputRef.current?.value"), "{react}");
+
+        let preact = generate("preact", &component, "ref.lite.tsx", Options::MODERN).unwrap();
+        assert!(preact.contains("useRef(null)"), "{preact}");
+        assert!(preact.contains("ref={inputRef}"), "{preact}");
+
+        let svelte = generate("svelte", &component, "ref.lite.tsx", Options::MODERN).unwrap();
+        assert!(svelte.contains("let inputRef;"), "{svelte}");
+        assert!(svelte.contains("bind:this={inputRef}"), "{svelte}");
+        assert!(svelte.contains("inputRef?.value"), "{svelte}");
+        assert!(!svelte.contains("inputRef.current"), "{svelte}");
+
+        let vue = generate("vue", &component, "ref.lite.tsx", Options::MODERN).unwrap();
+        assert!(vue.contains("import { ref } from \"vue\";"), "{vue}");
+        assert!(vue.contains("const inputRef = ref(null);"), "{vue}");
+        assert!(vue.contains("ref=\"inputRef\""), "{vue}");
+        assert!(vue.contains("this.inputRef?.value"), "{vue}");
+        assert!(!vue.contains("inputRef.current"), "{vue}");
+
+        let solid = generate("solid", &component, "ref.lite.tsx", Options::MODERN).unwrap();
+        assert!(solid.contains("const [inputRef, setInputRef] = createSignal();"), "{solid}");
+        assert!(solid.contains("ref={setInputRef}"), "{solid}");
+        assert!(solid.contains("inputRef()?.value"), "{solid}");
+        assert!(!solid.contains("inputRef.current"), "{solid}");
+    }
+
+    #[test]
+    fn forward_ref_wraps_react_and_adapts_other_targets() {
+        let source = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+        let component = build(source).expect("valid component");
+        assert_eq!(component["forwardRef"], true);
+
+        let react = generate("react", &component, "forward.lite.tsx", Options::MODERN).unwrap();
+        assert!(react.contains("React.forwardRef(function ForwardInput(props, ref)"), "{react}");
+        assert!(react.contains("ref={ref}"), "{react}");
+
+        let preact = generate("preact", &component, "forward.lite.tsx", Options::MODERN).unwrap();
+        assert!(preact.contains("forwardRef(function ForwardInput(props, ref)"), "{preact}");
+        assert!(preact.contains("import { h, Fragment, forwardRef }"), "{preact}");
+
+        let svelte = generate("svelte", &component, "forward.lite.tsx", Options::MODERN).unwrap();
+        assert!(svelte.contains("export let ref;"), "{svelte}");
+        assert!(svelte.contains("bind:this={ref}"), "{svelte}");
+
+        let vue = generate("vue", &component, "forward.lite.tsx", Options::MODERN).unwrap();
+        assert!(vue.contains("ref=\"ref\""), "{vue}");
+
+        let solid = generate("solid", &component, "forward.lite.tsx", Options::MODERN).unwrap();
+        assert!(solid.contains("ref={props.ref}"), "{solid}");
+    }
+
+    #[test]
+    fn use_target_branch_with_regex_parenthesis_resolves_per_target() {
+        let source = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function RegexTarget() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({
+                react: /a\)b/.test('a)b') ? 'React regex' : 'React fallback',
+                vue: 'Vue branch',
+                default: 'Default branch',
+            });
+            return value;
+        },
+    });
+    return <div>{state.label}</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("React regex"), "{react}");
+        assert!(!react.contains("Vue branch"), "{react}");
+        assert!(!react.contains("Default branch"), "{react}");
+
+        let vue = render(source, "vue");
+        assert!(vue.contains("Vue branch"), "{vue}");
+        assert!(!vue.contains("React regex"), "{vue}");
+    }
+
+    #[test]
+    fn use_target_branch_with_regex_character_class_resolves_per_target() {
+        let source = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function RegexClassTarget() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({
+                react: /[)]/.test(')') ? 'React class regex' : 'React fallback',
+                vue: 'Vue class branch',
+                default: 'Default class branch',
+            });
+            return value;
+        },
+    });
+    return <div>{state.label}</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("React class regex"), "{react}");
+        assert!(!react.contains("Vue class branch"), "{react}");
+        assert!(!react.contains("Default class branch"), "{react}");
+
+        let html = render(source, "html");
+        assert!(html.contains("Default class branch"), "{html}");
+        assert!(!html.contains("React class regex"), "{html}");
+    }
+
+    #[test]
+    fn use_target_branch_with_regex_after_line_comment_resolves_per_target() {
+        let source = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function RegexCommentTarget() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({
+                react:
+                    // leading comment
+                    /a\)b/.test('a)b') ? 'React comment regex' : 'React fallback',
+                vue: 'Vue comment branch',
+                default: 'Default comment branch',
+            });
+            return value;
+        },
+    });
+    return <div>{state.label}</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("React comment regex"), "{react}");
+        assert!(!react.contains("Vue comment branch"), "{react}");
+        assert!(!react.contains("Default comment branch"), "{react}");
+
+        let svelte = render(source, "svelte");
+        assert!(svelte.contains("Default comment branch"), "{svelte}");
+        assert!(!svelte.contains("React comment regex"), "{svelte}");
     }
 
     #[test]

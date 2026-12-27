@@ -13,6 +13,23 @@ pub fn generate(
     path: &str,
     options: super::Options,
 ) -> Result<String, String> {
+    let refs = super::refs_of(component);
+    let forward_ref = super::is_forward_ref(component);
+    let mut transformed;
+    let component = if !refs.is_empty() || forward_ref {
+        transformed = component.clone();
+        let mut replacements: Vec<(String, String)> =
+            refs.iter().map(|r| (r.name.clone(), r.name.clone())).collect();
+        if forward_ref {
+            replacements.push(("ref".to_string(), "ref".to_string()));
+        }
+        super::walk_code_strings(&mut transformed, &mut |code| {
+            *code = super::rewrite_ref_members(code, &replacements);
+        });
+        &transformed
+    } else {
+        component
+    };
     if options.modern {
         Ok(generate_modern(component, path))
     } else {
@@ -1258,6 +1275,11 @@ fn generate_compat(component: &Value) -> String {
     let semi = if ts_ok { ";" } else { "" };
     for prop in &props {
         out.push_str(&format!("@property() {prop}: any{semi} "));
+    }
+    for ref_name in collect_refs(&comp) {
+        out.push_str(&format!(
+            "@query('[ref=\"{ref_name}\"]') {ref_name}!: HTMLElement; "
+        ));
     }
 
     let state = comp.get("state").and_then(Value::as_object);

@@ -1450,6 +1450,37 @@ pub fn generate_context(context: &Value) -> Result<String, String> {
 
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let mut comp = component.clone();
+    let refs = super::refs_of(component);
+    let forward_ref = super::is_forward_ref(component);
+    if !refs.is_empty() || forward_ref {
+        let mut script_replacements: Vec<(String, String)> =
+            refs.iter().map(|r| (r.name.clone(), format!("this.{}", r.name))).collect();
+        let mut template_replacements: Vec<(String, String)> =
+            refs.iter().map(|r| (r.name.clone(), r.name.clone())).collect();
+        if forward_ref {
+            script_replacements.push(("ref".to_string(), "this.$refs.ref".to_string()));
+            template_replacements.push(("ref".to_string(), "$refs.ref".to_string()));
+        }
+        if let Some(state) = comp.get_mut("state") {
+            super::walk_code_strings(state, &mut |code| {
+                *code = super::rewrite_ref_members(code, &script_replacements);
+            });
+        }
+        if let Some(hooks) = comp.get_mut("hooks") {
+            super::walk_code_strings(hooks, &mut |code| {
+                *code = super::rewrite_ref_members(code, &script_replacements);
+            });
+        }
+        if let Some(children) = comp.get_mut("children") {
+            super::rewrite_bindings(children, &mut |key, code| {
+                if key == "ref" {
+                    code.to_string()
+                } else {
+                    super::rewrite_ref_members(code, &template_replacements)
+                }
+            });
+        }
+    }
     let mut styles: Vec<(String, super::css::CssObject)> = Vec::new();
     let modern = options.modern;
     let explicit_ns = css_namespace(component);
@@ -1553,6 +1584,10 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     let mut has_any_import = false;
     if modern && !has_define_component_import(&comp) {
         lines.push("import { defineComponent } from \"vue\";".to_string());
+        has_any_import = true;
+    }
+    if !refs.is_empty() {
+        lines.push("import { ref } from \"vue\";".to_string());
         has_any_import = true;
     }
     for line in &user_imports {
@@ -1659,6 +1694,27 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             }
             section.push("  },".to_string());
         }
+        sections.push(section);
+    }
+
+    if !refs.is_empty() {
+        let mut section = vec!["  setup() {".to_string()];
+        for r in &refs {
+            let argument = r.argument.trim();
+            let argument = if argument.is_empty() { "null" } else { argument };
+            section.push(format!(
+                "    const {} = ref({});",
+                r.name,
+                normalize_quotes(argument)
+            ));
+        }
+        let names = refs
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        section.push(format!("    return {{ {names} }};"));
+        section.push("  },".to_string());
         sections.push(section);
     }
 

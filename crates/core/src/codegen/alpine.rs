@@ -779,6 +779,41 @@ pub fn generate(
     _options: super::Options,
 ) -> Result<String, String> {
     let mut comp = component.clone();
+    let refs = super::refs_of(component);
+    let forward_ref = super::is_forward_ref(component);
+    if !refs.is_empty() || forward_ref {
+        let mut script_replacements: Vec<(String, String)> = refs
+            .iter()
+            .map(|r| (r.name.clone(), format!("this.$refs.{}", r.name)))
+            .collect();
+        let mut template_replacements: Vec<(String, String)> = refs
+            .iter()
+            .map(|r| (r.name.clone(), format!("$refs.{}", r.name)))
+            .collect();
+        if forward_ref {
+            script_replacements.push(("ref".to_string(), "this.$refs.ref".to_string()));
+            template_replacements.push(("ref".to_string(), "$refs.ref".to_string()));
+        }
+        if let Some(state) = comp.get_mut("state") {
+            super::walk_code_strings(state, &mut |code| {
+                *code = super::rewrite_ref_members(code, &script_replacements);
+            });
+        }
+        if let Some(hooks) = comp.get_mut("hooks") {
+            super::walk_code_strings(hooks, &mut |code| {
+                *code = super::rewrite_ref_members(code, &script_replacements);
+            });
+        }
+        if let Some(children) = comp.get_mut("children") {
+            super::rewrite_bindings(children, &mut |key, code| {
+                if key == "ref" {
+                    code.to_string()
+                } else {
+                    super::rewrite_ref_members(code, &template_replacements)
+                }
+            });
+        }
+    }
     let mut styles: Vec<(String, super::css::CssObject)> = Vec::new();
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
