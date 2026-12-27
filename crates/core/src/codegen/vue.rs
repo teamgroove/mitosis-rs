@@ -1775,6 +1775,13 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     }
     let mut styles: Vec<(String, super::css::CssObject)> = Vec::new();
     let modern = options.modern;
+    let typed = options.types && options.modern;
+    let props_interface = if typed {
+        super::types::props_interface(component)
+    } else {
+        None
+    };
+    let has_declared_props = props_interface.is_some();
     let explicit_ns = css_namespace(component);
     let component_ns = component
         .get("name")
@@ -1882,7 +1889,11 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     lines.extend(template_lines);
     lines.push("</template>".to_string());
     lines.push(String::new());
-    lines.push("<script>".to_string());
+    if typed {
+        lines.push("<script lang=\"ts\">".to_string());
+    } else {
+        lines.push("<script>".to_string());
+    }
     let user_imports = render_user_imports(&comp, "vue", options.modern);
     let mut has_any_import = false;
     if modern && !has_define_component_import(&comp) {
@@ -1911,7 +1922,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         .filter(|p| !p.starts_with("slot"))
         .cloned()
         .collect();
-    if !element_props.is_empty() {
+    if !element_props.is_empty() && !has_declared_props {
         let filtered: Vec<String> = element_props
             .iter()
             .filter(|p| p.as_str() != "children" && p.as_str() != "class")
@@ -2157,6 +2168,40 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     }
     lines.push("});".to_string());
     lines.push("</script>".to_string());
+
+    if let Some(interface) = props_interface {
+        let mut default_entries: Vec<String> = Vec::new();
+        if let Some(defaults) = comp.get("defaultProps").and_then(Value::as_object) {
+            let prop_names: Vec<String> = super::types::types_of(component)
+                .map(|types| types.props.keys().cloned().collect())
+                .unwrap_or_default();
+            for prop in prop_names {
+                if let Some(code) = defaults
+                    .get(&prop)
+                    .and_then(|v| v.get("code"))
+                    .and_then(Value::as_str)
+                {
+                    default_entries.push(format!("{prop}: {}", normalize_quotes(code)));
+                }
+            }
+        }
+        let props_type = super::types::props_type_name(component);
+        lines.push(String::new());
+        lines.push("<script setup lang=\"ts\">".to_string());
+        for line in interface.lines() {
+            lines.push(line.to_string());
+        }
+        if default_entries.is_empty() {
+            lines.push(format!("defineProps<{props_type}>();"));
+        } else {
+            lines.push(format!("withDefaults(defineProps<{props_type}>(), {{"));
+            for entry in default_entries {
+                lines.push(format!("  {entry},"));
+            }
+            lines.push("});".to_string());
+        }
+        lines.push("</script>".to_string());
+    }
 
     if !css.trim().is_empty() {
         lines.push(String::new());

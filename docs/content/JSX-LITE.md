@@ -543,10 +543,22 @@ correct — a port that improves while porting can no longer tell an error from 
 | `scripts/compare.py` | all 21 targets against stored goldens |
 | `scripts/challenges.py` | the corpus in `testdata/challenges/`, compared live against the original binary |
 
-Type emission is opt-in and never touches compat: pass `--emit-types` with `-t react` and
-`--out-dir`, or set `types: true` / `options.<target>.types` in the project config. React
-emits a typed `.tsx` carrying its props interface, or a `<name>.d.ts` sidecar next to a
-`.jsx` component; untyped props fall back to `any` and say so in the declaration header.
+Type emission is opt-in and never touches compat: pass `--emit-types` with `--out-dir` and
+one of the five targets below, or set `types: true` / `options.<target>.types` in the
+project config. `--emit-types` is refused in `--compat`; compat bytes stay identical.
+
+| Target | Typed component output | Type artifact | Untyped props |
+|---|---|---|---|
+| React | `.tsx` carrying `interface NameProps` and `props: NameProps` when `types: true` and `options.react.typescript: true`; otherwise `.jsx` | `<name>.d.ts` with `export interface NameProps` and the component function signature | `NameProps = any` in the declaration (`props: any` in a typed `.tsx`); the header says so |
+| Solid | Same shape as React: `.tsx` with the inline interface when `options.solid.typescript: true`, `.jsx` otherwise | `<name>.d.ts` function signature | `NameProps = any`; the header says so |
+| Vue | `.vue` with `<script lang="ts">` and `<script setup lang="ts">` using `defineProps<NameProps>()` (`withDefaults(...)` when defaults exist); runtime `props` array only for untyped components | `<name>.d.ts` declaring `DefineComponent<NameProps>` | runtime props stay `any`; `NameProps = any` in the declaration and the header says so |
+| Svelte | `.svelte` with `<script lang="ts">` and typed `export let prop: T` (`T \| undefined = undefined` for optional props) | `<name>.d.ts` declaring the component class with `$$prop_def: NameProps` | `export let prop: any`; `NameProps = any` in the declaration and the header says so |
+| Angular | `.ts` class with typed `@Input()` fields (`title!: string`, `count?: number`); `@Output()` stays `EventEmitter<any>` | `<name>.d.ts` declaring `NameProps` and the class fields | `@Input() prop!: any`; `NameProps = any` in the declaration and the header says so |
+| every other target (`html`, `qwik`, `stencil`, `lit`, `preact`, `rsc`, `reactNative`, `webcomponent`, `customElement`, `alpine`, `liquid`, `marko`, `mitosis`, `template`, `swift`, `taro`) | unchanged untyped output | none: a types request fails with an error naming the target instead of emitting an empty file | not applicable |
+
+Limits of the type vocabulary (documented, not solved): generics, conditional and mapped
+types, event-handler signatures and polymorphic `as` props remain `Any` in the generated
+types. A consumer who needs one of those writes that target by hand.
 
 `<Context.Provider>` works per target: it is carried as JSX by React, React Native, Preact, RSC,
 Taro, Solid and Mitosis; translated to `setContext`/`getContext` in Svelte, `provide`/`inject` in

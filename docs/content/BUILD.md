@@ -60,10 +60,11 @@ therefore there is the JSON variant with the same fields:
 | Field | Meaning |
 |---|---|
 | `files` | Glob relative to the working directory (string or list); default `**/*.lite.tsx` and `**/*.lite.jsx` |
-| `targets` | Targets, e.g. `["react", "svelte"]` (supported: `react`, `svelte`, `vue`, `html`, `solid`) |
+| `targets` | Targets, e.g. `["react", "svelte"]` (supported: `react`, `svelte`, `vue`, `html`, `solid`, `angular`) |
 | `dest` | Output directory; default `dist`, overridable via `--out-dir` |
 | `exclude` | optional exclude globs (string or list) |
-| `options` | optional; `options.<target>.typescript: true` generates `.tsx` instead of `.jsx` for `react`/`solid` |
+| `types` | optional; write `<name>.d.ts` sidecars and typed component output for `react`, `solid`, `vue`, `svelte`, `angular`; asking any other target for types is an error |
+| `options` | optional; `options.<target>.typescript: true` generates `.tsx` instead of `.jsx` for `react`/`solid`; `options.<target>.types: true` requests types for one target |
 
 If there is only a `mitosis.config.js` (or `.ts`/`.mjs`/`.cjs`) and no
 `.json`, `build` aborts with an error message and points to
@@ -86,7 +87,11 @@ dist/svelte/src/nested/badge.svelte
 
 Subdirectories are preserved. Extensions per target: `react`/`solid` → `.jsx`
 (with `typescript: true` `.tsx`), `svelte` → `.svelte`, `vue` → `.vue`,
-`html` → `.html`.
+`html` → `.html`, `angular` → `.ts`. With `types: true` (or
+`options.<target>.types: true`) a `<name>.d.ts` sidecar is written next to each
+component for `react`, `solid`, `vue`, `svelte` and `angular`; `.tsx` / `.vue` /
+`.svelte` / `.ts` also carry the prop declarations inline as described in the
+JSX Lite guide's type-artifact table.
 
 `--targets` overrides the targets from the configuration,
 `--exclude-targets` removes targets. `--dry-run` writes nothing and only prints

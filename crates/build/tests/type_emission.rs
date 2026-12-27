@@ -152,7 +152,7 @@ fn a_target_that_cannot_emit_types_reports_it_instead_of_silence() {
     fs::create_dir_all(dir.join("src")).expect("create src");
     fs::write(
         dir.join("mitosis.config.json"),
-        r#"{"files":"src/**/*.lite.tsx","targets":["svelte"],"dest":"dist","options":{"svelte":{"types":true}}}"#,
+        r#"{"files":"src/**/*.lite.tsx","targets":["html"],"dest":"dist","options":{"html":{"types":true}}}"#,
     )
     .expect("write config");
     fs::write(
@@ -172,7 +172,7 @@ fn a_target_that_cannot_emit_types_reports_it_instead_of_silence() {
         stderr.contains("prop-type sidecars are not implemented"),
         "stderr: {stderr}"
     );
-    assert!(stderr.contains("svelte"), "stderr: {stderr}");
+    assert!(stderr.contains("html"), "stderr: {stderr}");
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -185,7 +185,7 @@ fn global_types_true_reports_a_target_that_cannot_emit_them() {
     fs::create_dir_all(dir.join("src")).expect("create src");
     fs::write(
         dir.join("mitosis.config.json"),
-        r#"{"files":"src/**/*.lite.tsx","targets":["react","svelte"],"dest":"dist","types":true}"#,
+        r#"{"files":"src/**/*.lite.tsx","targets":["react","html"],"dest":"dist","types":true}"#,
     )
     .expect("write config");
     fs::write(
@@ -201,7 +201,7 @@ fn global_types_true_reports_a_target_that_cannot_emit_them() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("comp.lite.tsx"), "stderr: {stderr}");
-    assert!(stderr.contains("svelte"), "stderr: {stderr}");
+    assert!(stderr.contains("html"), "stderr: {stderr}");
     assert!(
         stderr.contains("prop-type sidecars are not implemented"),
         "stderr: {stderr}"
@@ -210,4 +210,79 @@ fn global_types_true_reports_a_target_that_cannot_emit_them() {
     assert!(dir.join("dist/react/src/comp.d.ts").is_file());
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn all_five_targets_emit_typed_components_and_sidecars() {
+    let dir = temp_dir("all-five");
+    fs::create_dir_all(dir.join("src")).expect("create src");
+    fs::write(
+        dir.join("mitosis.config.json"),
+        r#"{
+            "files": "src/**/*.lite.tsx",
+            "targets": ["react", "solid", "vue", "svelte", "angular"],
+            "dest": "dist",
+            "types": true,
+            "options": {
+                "react": { "typescript": true },
+                "solid": { "typescript": true }
+            }
+        }"#,
+    )
+    .expect("write config");
+    fs::write(
+        dir.join("src/profile.lite.tsx"),
+        include_str!("../../../testdata/typed-targets/profile.lite.tsx"),
+    )
+    .expect("write component");
+    let out = temp_dir("all-five-out");
+    let output = run_project(&dir, &out);
+    assert!(
+        output.status.success(),
+        "status {:?}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    for target in ["react", "solid", "vue", "svelte", "angular"] {
+        let declaration = fs::read_to_string(out.join(target).join("src/profile.d.ts"))
+            .unwrap_or_else(|e| panic!("{target} sidecar: {e}"));
+        assert!(declaration.contains("export interface ProfileProps {"), "{target}: {declaration}");
+        assert!(declaration.contains("  name: string;"), "{target}: {declaration}");
+    }
+
+    let react = fs::read_to_string(out.join("react/src/profile.tsx")).expect("react tsx");
+    assert!(react.contains("interface ProfileProps {"), "{react}");
+    assert!(react.contains("function Profile(props: ProfileProps) {"), "{react}");
+    let solid = fs::read_to_string(out.join("solid/src/profile.tsx")).expect("solid tsx");
+    assert!(solid.contains("interface ProfileProps {"), "{solid}");
+    assert!(solid.contains("function Profile(props: ProfileProps) {"), "{solid}");
+
+    let vue = fs::read_to_string(out.join("vue/src/profile.vue")).expect("vue sfc");
+    assert!(vue.contains("<script lang=\"ts\">"), "{vue}");
+    assert!(vue.contains("<script setup lang=\"ts\">"), "{vue}");
+    assert!(vue.contains("interface ProfileProps {"), "{vue}");
+    assert!(vue.contains("defineProps<ProfileProps>();"), "{vue}");
+    let vue_dts = fs::read_to_string(out.join("vue/src/profile.d.ts")).expect("vue dts");
+    assert!(vue_dts.contains("DefineComponent<ProfileProps>"), "{vue_dts}");
+
+    let svelte = fs::read_to_string(out.join("svelte/src/profile.svelte")).expect("svelte");
+    assert!(svelte.contains("<script lang=\"ts\">"), "{svelte}");
+    assert!(svelte.contains("export let name: string;"), "{svelte}");
+    assert!(svelte.contains("export let age: number | undefined = undefined;"), "{svelte}");
+    assert!(svelte.contains("export let level: \"basic\" | \"pro\";"), "{svelte}");
+    let svelte_dts = fs::read_to_string(out.join("svelte/src/profile.d.ts")).expect("svelte dts");
+    assert!(svelte_dts.contains("export declare class Profile {"), "{svelte_dts}");
+
+    let angular = fs::read_to_string(out.join("angular/src/profile.ts")).expect("angular ts");
+    assert!(angular.contains("@Input() name!: string;"), "{angular}");
+    assert!(angular.contains("@Input() age?: number;"), "{angular}");
+    assert!(angular.contains("@Input() level!: \"basic\" | \"pro\";"), "{angular}");
+    assert!(angular.contains("@Output() onSave = new EventEmitter<any>();"), "{angular}");
+    let angular_dts = fs::read_to_string(out.join("angular/src/profile.d.ts")).expect("angular dts");
+    assert!(angular_dts.contains("export declare class Profile {"), "{angular_dts}");
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&out);
 }

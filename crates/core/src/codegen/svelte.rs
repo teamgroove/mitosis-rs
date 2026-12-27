@@ -1021,6 +1021,7 @@ pub fn generate_context(context: &Value) -> Result<String, String> {
 
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let modern = options.modern;
+    let typed = options.types && options.modern;
     let mut comp = component.clone();
     let mut styles: Vec<(String, super::css::CssObject)> = Vec::new();
     let mut counts: HashMap<String, usize> = HashMap::new();
@@ -1140,7 +1141,11 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
 
     let mut out = String::new();
     if has_state || !props.is_empty() || has_hooks || has_context || has_refs || !user_imports.is_empty() {
-        out.push_str("<script>\n");
+        if typed {
+            out.push_str("<script lang=\"ts\">\n");
+        } else {
+            out.push_str("<script>\n");
+        }
         let mut wrote = false;
         let mut context_names: Vec<&str> = Vec::new();
         if has_get {
@@ -1199,22 +1204,41 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         }
         if !props.is_empty() {
             for p in &props {
-                if let Some(code) = default_props
+                let default_code = default_props
                     .and_then(|d| d.get(p))
                     .and_then(|v| v.get("code"))
-                    .and_then(Value::as_str)
-                {
+                    .and_then(Value::as_str);
+                let mut optional_without_default = false;
+                let annotation = if typed {
+                    match super::types::declared_prop_type(component, p) {
+                        Some((ty, optional)) if default_code.is_none() && optional => {
+                            optional_without_default = true;
+                            format!(": {}", super::types::optional_prop_type(&ty))
+                        }
+                        Some((ty, _)) => format!(": {ty}"),
+                        None => ": any".to_string(),
+                    }
+                } else {
+                    String::new()
+                };
+                if let Some(code) = default_code {
                     out.push_str(&format!(
-                        "  export let {p} = {};\n",
+                        "  export let {p}{annotation} = {};\n",
                         normalize_quotes(code)
                     ));
+                } else if optional_without_default {
+                    out.push_str(&format!("  export let {p}{annotation} = undefined;\n"));
                 } else {
-                    out.push_str(&format!("  export let {p};\n"));
+                    out.push_str(&format!("  export let {p}{annotation};\n"));
                 }
             }
         }
         if forward_ref {
-            out.push_str("  export let ref;\n");
+            if typed {
+                out.push_str("  export let ref: any;\n");
+            } else {
+                out.push_str("  export let ref;\n");
+            }
         }
         if !refs.is_empty() {
             for r in &refs {

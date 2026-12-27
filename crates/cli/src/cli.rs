@@ -540,13 +540,14 @@ fn camel_case(input: &str) -> String {
 }
 
 
-fn target_extension(target: &str) -> &'static str {
+fn target_extension(target: &str, emit_types: bool) -> &'static str {
     match target {
         "react" => ".jsx",
         "svelte" => ".svelte",
         "vue" => ".vue",
         "html" => ".html",
         "solid" => ".jsx",
+        "angular" if emit_types => ".ts",
         _ => "",
     }
 }
@@ -585,7 +586,8 @@ fn usage() -> String {
          \x20     --to=<target>    same\n\
          \x20     --emit-ir        print Mitosis IR as JSON\n\
          \x20     --emit-types     write a <name>.d.ts prop-type sidecar next to the output\n\
-         \x20                      (requires -t react and --out-dir; standard mode only)\n\
+         \x20                      (requires --out-dir and one of react, solid, vue, svelte,\n\
+         \x20                      angular; standard mode only)\n\
          \x20     --out-dir <dir>  write one output file per input into <dir>\n\
          \x20     --list           list supported targets\n\
          \x20     --version        show version\n\
@@ -619,11 +621,13 @@ struct Options {
     version: bool,
 }
 
-fn gen_options() -> mitosis_rs_core::codegen::Options {
+fn gen_options(target: &str, emit_types: bool) -> mitosis_rs_core::codegen::Options {
     if compat_mode() {
         mitosis_rs_core::codegen::Options::COMPAT
     } else {
-        mitosis_rs_core::codegen::Options::MODERN
+        mitosis_rs_core::codegen::Options::MODERN.with_types(
+            emit_types && mitosis_rs_core::codegen::types_inline_in_target(target),
+        )
     }
 }
 
@@ -822,7 +826,7 @@ pub fn run() {
                 let to = camel_case(raw);
                 if !mitosis_rs_core::codegen::supports_type_sidecar(&to) {
                     usage_error(&format!(
-                        "--emit-types is not implemented for target {raw} (supported: react)"
+                        "--emit-types is not implemented for target {raw} (supported: react, solid, vue, svelte, angular)"
                     ));
                 }
             }
@@ -892,7 +896,7 @@ pub fn run() {
                             std::process::exit(1);
                         }
                     };
-                    let code = match mitosis_rs_core::codegen::generate(&t, &component, &source.name, gen_options()) {
+                    let code = match mitosis_rs_core::codegen::generate(&t, &component, &source.name, gen_options(&t, opts.emit_types)) {
                         Ok(code) => code,
                         Err(e) => {
                             eprintln!("{e}");
@@ -902,7 +906,7 @@ pub fn run() {
                     let out_path = out_dir.join(format!(
                         "{}{}",
                         output_stem(&source.name),
-                        target_extension(&t)
+                        target_extension(&t, opts.emit_types)
                     ));
                     std::fs::write(&out_path, code).unwrap_or_else(|e| {
                         eprintln!("cannot write {}: {e}", out_path.display());
@@ -937,7 +941,7 @@ pub fn run() {
                             std::process::exit(1);
                         }
                     };
-                    match mitosis_rs_core::codegen::generate(&t, &component, &source.name, gen_options()) {
+                    match mitosis_rs_core::codegen::generate(&t, &component, &source.name, gen_options(&t, false)) {
                         // The original CLI always appends exactly one newline when writing
                         // to stdout (its `print`), in addition to the generator's newline.
                         // A byte-exact replacement must reproduce that — otherwise every single

@@ -876,7 +876,19 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         }
         out.push('\n');
     }
-    out.push_str(&format!("function {name}(props) {{\n"));
+    let typed = options.types && options.modern;
+    if typed
+        && let Some(interface) = super::types::props_interface(component)
+    {
+        out.push_str(&interface);
+        out.push('\n');
+    }
+    let props_parameter = if typed {
+        format!("props: {}", super::types::props_parameter_type(component))
+    } else {
+        "props".to_string()
+    };
+    out.push_str(&format!("function {name}({props_parameter}) {{\n"));
     if forward_ref {
         out.push_str("  const ref = () => props.ref;\n\n");
     }
