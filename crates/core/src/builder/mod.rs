@@ -1746,7 +1746,13 @@ impl<'s> Ctx<'s> {
                 ));
             }
         };
-        self.style = Some(css);
+        match &mut self.style {
+            Some(existing) => {
+                existing.push('\n');
+                existing.push_str(&css);
+            }
+            None => self.style = Some(css),
+        }
         Ok(())
     }
 
@@ -3064,6 +3070,38 @@ useStyle('button { color: blue; }');"#,
         )
         .expect("valid component");
         assert_eq!(module_ir["style"], "button { color: blue; }");
+    }
+
+    #[test]
+    fn use_style_multiple_calls_are_concatenated_in_order() {
+        let ir = build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function StyledCombined() {
+  useStyle(`h1 { color: red; }`);
+  useStyle(`button { color: green; }`);
+  return <button type="button">Button</button>;
+}
+useStyle('body { margin: 0; }');"#,
+        )
+        .expect("valid component");
+        assert_eq!(
+            ir["style"],
+            "body { margin: 0; }\nh1 { color: red; }\nbutton { color: green; }"
+        );
+
+        let body_only = build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function StyledTwoBody() {
+  useStyle('p { color: red; }');
+  useStyle('span { color: blue; }');
+  return <p>Text</p>;
+}"#,
+        )
+        .expect("valid component");
+        assert_eq!(
+            body_only["style"],
+            "p { color: red; }\nspan { color: blue; }"
+        );
     }
 
     #[test]
