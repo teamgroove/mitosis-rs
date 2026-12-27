@@ -1297,6 +1297,12 @@ fn build_script(
     lines.join("\n")
 }
 
+/// HTML has no context primitive; emit the same no-op placeholder as the
+/// original build for unsupported targets.
+pub fn generate_context(_context: &Value) -> Result<String, String> {
+    Ok("// No op\nexport default {};\n".to_string())
+}
+
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let props_used = value_has_props(component);
     let mut comp = component.clone();

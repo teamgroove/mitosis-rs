@@ -39,6 +39,9 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     }
 
     let program = &ret.program;
+    if let Some(context) = parse_context_module(source, file, program)? {
+        return Ok(context);
+    }
     let function = find_component_function(program).map_err(|reason| {
         build_error(file, "component", &reason)
     })?;
@@ -156,6 +159,165 @@ fn find_component_function<'a>(program: &'a Program<'a>) -> Result<&'a Function<
 
 fn build_error(file: &str, field: &str, reason: &str) -> String {
     format!("{file}: {field}: {reason}")
+}
+
+fn context_name_from_file(file: &str) -> String {
+    if file == DEFAULT_FILE || file.starts_with('<') {
+        return "Context".to_string();
+    }
+    let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let stem = base.split('.').next().unwrap_or("");
+    let mut out = String::new();
+    let mut upper = true;
+    for c in stem.chars() {
+        if c.is_ascii_alphanumeric() {
+            if upper {
+                out.push(c.to_ascii_uppercase());
+                upper = false;
+            } else {
+                out.push(c);
+            }
+        } else {
+            upper = true;
+        }
+    }
+    if out.is_empty() {
+        "Context".to_string()
+    } else {
+        out
+    }
+}
+
+fn parse_context_module(
+    source: &str,
+    file: &str,
+    program: &Program,
+) -> Result<Option<Value>, String> {
+    let mut found: Option<&CallExpression> = None;
+    for stmt in &program.body {
+        let Statement::ExportDefaultDeclaration(decl) = stmt else {
+            continue;
+        };
+        let ExportDefaultDeclarationKind::CallExpression(call) = &decl.declaration else {
+            continue;
+        };
+        let Expression::Identifier(callee) = unwrap_paren(&call.callee) else {
+            continue;
+        };
+        if callee.name == "createContext" {
+            found = Some(call);
+            break;
+        }
+    }
+    let Some(call) = found else {
+        return Ok(None);
+    };
+    let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+        return Err(build_error(
+            file,
+            "context",
+            "createContext without an object argument is not supported",
+        ));
+    };
+    let Expression::ObjectExpression(obj) = unwrap_paren(arg) else {
+        return Err(build_error(
+            file,
+            "context",
+            "createContext without an object argument is not supported",
+        ));
+    };
+    let ctx = Ctx {
+        source,
+        file,
+        state: HashMap::new(),
+        setters: HashMap::new(),
+        state_json: BTreeMap::new(),
+        default_props: Map::new(),
+        imports: Vec::new(),
+        context_get: BTreeMap::new(),
+        context_set: BTreeMap::new(),
+        meta: Map::new(),
+        compat: false,
+        use_target_calls: Vec::new(),
+        target_blocks: BTreeMap::new(),
+    };
+    let mut value = Map::new();
+    for prop in &obj.properties {
+        match prop {
+            ObjectPropertyKind::ObjectProperty(p) => {
+                if matches!(p.key, PropertyKey::PrivateIdentifier(_)) {
+                    return Err(build_error(
+                        file,
+                        "context",
+                        "private keys in createContext object are not supported",
+                    ));
+                }
+                let key = match &p.key {
+                    PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                    PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+                    _ => ctx.print_property_key(&p.key)?,
+                };
+                let entry = if p.method || p.kind != PropertyKind::Init {
+                    let kind = match p.kind {
+                        PropertyKind::Get => "getter",
+                        PropertyKind::Set => "setter",
+                        _ => "method",
+                    };
+                    StateProperty {
+                        code: ctx.code_from_span(p.span)?.trim().to_string(),
+                        property_type: kind.to_string(),
+                        r#type: kind.to_string(),
+                        extra: Map::new(),
+                    }
+                } else {
+                    StateProperty {
+                        code: ctx.print_expr(&p.value)?,
+                        property_type: "normal".to_string(),
+                        r#type: "property".to_string(),
+                        extra: Map::new(),
+                    }
+                };
+                let serialized = serde_json::to_value(entry)
+                    .map_err(|e| build_error(file, "context", &format!("not serializable: {e}")))?;
+                value.insert(key, serialized);
+            }
+            ObjectPropertyKind::SpreadProperty(_) => {
+                return Err(build_error(
+                    file,
+                    "context",
+                    "spread properties in createContext object are not supported",
+                ));
+            }
+        }
+    }
+    let mut reactive = false;
+    if let Some(options) = call.arguments.get(1).and_then(|a| a.as_expression())
+        && let Expression::ObjectExpression(options) = unwrap_paren(options)
+    {
+        for prop in &options.properties {
+            if let ObjectPropertyKind::ObjectProperty(p) = prop
+                && let PropertyKey::StaticIdentifier(id) = &p.key
+                && id.name == "reactive"
+                && let Expression::BooleanLiteral(b) = unwrap_paren(&p.value)
+            {
+                reactive = b.value;
+            }
+        }
+    }
+    let mut root = Map::new();
+    root.insert(
+        "@type".to_string(),
+        Value::String("@builder.io/mitosis/context".to_string()),
+    );
+    root.insert(
+        "name".to_string(),
+        Value::String(context_name_from_file(file)),
+    );
+    root.insert("value".to_string(), Value::Object(value));
+    if reactive {
+        root.insert("type".to_string(), Value::String("reactive".to_string()));
+    }
+    Ok(Some(Value::Object(root)))
 }
 
 #[derive(Debug, Clone)]
