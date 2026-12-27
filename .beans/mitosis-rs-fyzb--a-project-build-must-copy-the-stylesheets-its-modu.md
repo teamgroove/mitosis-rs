@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-fyzb
 title: a project build must copy the stylesheets its modules import
-status: in-progress
+status: completed
 type: task
 priority: normal
 created_at: 2026-12-27T15:24:22Z
-updated_at: 2026-12-27T15:25:28Z
+updated_at: 2026-12-27T15:33:26Z
 parent: mitosis-rs-lnon
 ---
 
@@ -32,3 +32,7 @@ it at runtime, in the browser, as a 404.
 - A second component importing the same stylesheet does not produce a duplicate.
 - `docs/content/JSX-LITE.md` compatibility section loses the "imported CSS is not copied" limit.
 - Gate green.
+
+## Summary of Changes
+
+Closed in lane project-css-fyzb (merged into main as d7f2ada; verdict pass in reviews/fyzb-project-css-fyzb.md; gate 223 tests pass, clippy 0 warnings, 36/36 goldens identical). crates/build/src/build.rs collects relative stylesheet imports of components (css/scss/sass/less/styl) and copies them per target tree at exact relative path emitted imports use, deduplicated per target/output path; absolute/package imports left alone; missing relative stylesheet aborts; import specifiers not rewritten. Fixture testdata/project-css and four tests in crates/build/tests/project_css.rs added; existing tests/goldens unchanged. Docs compatibility/import-CSS sections updated; P3 follow-ups f80d/v5wk tracked for non-Mitosis JS/TS css copy and query/fragment specifier resolution.

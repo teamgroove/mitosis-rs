@@ -264,8 +264,10 @@ useStyle(`button { font-size: 12px; outline: 1px solid black; }`);
 ### Importing a `.css` file
 
 Imports inside a component are normally passed to the output, so a side-effect CSS
-import works. The CLI only moves `.ts` and `.js` files to the output directory; move the
-`.css` file yourself.
+import works. A project build copies each component's relative stylesheet imports
+(`./card.css`, `./styles/base.css`, `../shared.css`) into every target output tree at
+the same relative path the import uses, deduplicated per target; absolute paths and
+package imports (`@scope/pkg/style.css`) are left to the consumer's bundler.
 
 ```tsx
 import "./my-component.css";
@@ -539,10 +541,9 @@ correct — a port that improves while porting can no longer tell an error from 
 | `scripts/compare.py` | all 21 targets against stored goldens |
 | `scripts/challenges.py` | the corpus in `testdata/challenges/`, compared live against the original binary |
 
-Three limits that are not about a mode. `<Context.Provider>` is carried by React, React Native,
+Two limits that are not about a mode. `<Context.Provider>` is carried by React, React Native,
 Qwik, Solid and Swift; in the other targets it is emitted as a tag that means nothing there, so
-`setContext` stays the portable form. An imported `.css` file is referenced by the emitted module
-but not copied by a project build. And the standard mode deliberately accepts a few forms the
+`setContext` stays the portable form. And the standard mode deliberately accepts a few forms the
 original rejects — a rejection is not a feature.
 
 ## 12. Where to read the original
