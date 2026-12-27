@@ -391,6 +391,47 @@ fn parse_context_module(
     let Some(call) = found else {
         return Ok(None);
     };
+    for stmt in &program.body {
+        match stmt {
+            Statement::ImportDeclaration(decl) => {
+                let path = decl.source.value.as_str().unwrap_or("");
+                if !matches!(path, "@builder.io/mitosis" | "@builder.io/components") {
+                    return Err(build_error(
+                        file,
+                        "context",
+                        &format!(
+                            "top-level imports in createContext module are not supported (import \"{path}\")"
+                        ),
+                    ));
+                }
+            }
+            Statement::ExportDefaultDeclaration(decl) => {
+                let is_create_context = match &decl.declaration {
+                    ExportDefaultDeclarationKind::CallExpression(inner) => {
+                        matches!(
+                            unwrap_paren(&inner.callee),
+                            Expression::Identifier(callee) if callee.name == "createContext"
+                        )
+                    }
+                    _ => false,
+                };
+                if !is_create_context {
+                    return Err(build_error(
+                        file,
+                        "context",
+                        "top-level declarations in createContext module are not supported",
+                    ));
+                }
+            }
+            _ => {
+                return Err(build_error(
+                    file,
+                    "context",
+                    "top-level declarations in createContext module are not supported; only imports from @builder.io/mitosis and the default createContext call are allowed",
+                ));
+            }
+        }
+    }
     let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
         return Err(build_error(
             file,
@@ -436,7 +477,16 @@ fn parse_context_module(
                 let key = match &p.key {
                     PropertyKey::StaticIdentifier(id) => id.name.to_string(),
                     PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
-                    _ => ctx.print_property_key(&p.key)?,
+                    PropertyKey::NumericLiteral(_) | PropertyKey::BigIntLiteral(_) => {
+                        ctx.print_property_key(&p.key)?
+                    }
+                    _ => {
+                        return Err(build_error(
+                            file,
+                            "context",
+                            "computed keys in createContext object are not supported",
+                        ));
+                    }
                 };
                 let entry = if p.method || p.kind != PropertyKind::Init {
                     let kind = match p.kind {
@@ -481,17 +531,48 @@ fn parse_context_module(
             }
         }
     }
-    let mut reactive = false;
-    if let Some(options) = call.arguments.get(1).and_then(|a| a.as_expression())
-        && let Expression::ObjectExpression(options) = unwrap_paren(options)
-    {
+    if let Some(options) = call.arguments.get(1).and_then(|a| a.as_expression()) {
+        let Expression::ObjectExpression(options) = unwrap_paren(options) else {
+            return Err(build_error(
+                file,
+                "context",
+                "createContext options must be an object literal",
+            ));
+        };
         for prop in &options.properties {
-            if let ObjectPropertyKind::ObjectProperty(p) = prop
-                && let PropertyKey::StaticIdentifier(id) = &p.key
-                && id.name == "reactive"
-                && let Expression::BooleanLiteral(b) = unwrap_paren(&p.value)
-            {
-                reactive = b.value;
+            let ObjectPropertyKind::ObjectProperty(p) = prop else {
+                return Err(build_error(
+                    file,
+                    "context",
+                    "spread properties in createContext options are not supported",
+                ));
+            };
+            let key = match &p.key {
+                PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+                _ => {
+                    return Err(build_error(
+                        file,
+                        "context",
+                        "computed keys in createContext options are not supported",
+                    ));
+                }
+            };
+            if key == "reactive" {
+                let Expression::BooleanLiteral(b) = unwrap_paren(&p.value) else {
+                    return Err(build_error(
+                        file,
+                        "context",
+                        "createContext option reactive must be a boolean literal",
+                    ));
+                };
+                if b.value {
+                    return Err(build_error(
+                        file,
+                        "context",
+                        "createContext option reactive: true is not supported: reactive context stores are not emitted consistently across targets",
+                    ));
+                }
             }
         }
     }
@@ -505,9 +586,6 @@ fn parse_context_module(
         Value::String(context_name_from_file(file)),
     );
     root.insert("value".to_string(), Value::Object(value));
-    if reactive {
-        root.insert("type".to_string(), Value::String("reactive".to_string()));
-    }
     Ok(Some(Value::Object(root)))
 }
 
@@ -3168,5 +3246,66 @@ export default function KeyedList(props) {
         assert_eq!(for_node["name"], "For");
         assert!(for_node["bindings"].get("key").is_none());
         assert!(for_node["properties"].get("key").is_none());
+    }
+
+    #[test]
+    fn context_reactive_option_is_rejected_consistently() {
+        let err = build_with_file(
+            r#"import { createContext } from '@builder.io/mitosis';
+export default createContext({ foo: 'bar' }, { reactive: true });"#,
+            "src/theme.context.lite.ts",
+        )
+        .expect_err("reactive context must be rejected");
+        assert!(err.contains("src/theme.context.lite.ts"), "{err}");
+        assert!(err.contains("reactive: true"), "{err}");
+        assert!(err.contains("not supported"), "{err}");
+    }
+
+    #[test]
+    fn context_reactive_false_is_accepted_without_reactive_type() {
+        let ir = build(
+            r#"import { createContext } from '@builder.io/mitosis';
+export default createContext({ foo: 'bar' }, { reactive: false });"#,
+        )
+        .expect("non-reactive context is valid");
+        assert_eq!(ir["@type"], "@builder.io/mitosis/context");
+        assert!(ir.get("type").is_none(), "{ir}");
+    }
+
+    #[test]
+    fn context_top_level_declarations_are_rejected_clearly() {
+        let err = build_with_file(
+            r#"import { createContext } from '@builder.io/mitosis';
+const shared = 'bar';
+export default createContext({ foo: shared });"#,
+            "src/theme.context.lite.ts",
+        )
+        .expect_err("top-level declaration must be rejected");
+        assert!(err.contains("top-level declarations"), "{err}");
+        assert!(err.contains("createContext module"), "{err}");
+    }
+
+    #[test]
+    fn context_foreign_imports_are_rejected_clearly() {
+        let err = build_with_file(
+            r#"import { createContext } from '@builder.io/mitosis';
+import { shared } from './shared';
+export default createContext({ foo: shared });"#,
+            "src/theme.context.lite.ts",
+        )
+        .expect_err("foreign import must be rejected");
+        assert!(err.contains("top-level imports"), "{err}");
+        assert!(err.contains("./shared"), "{err}");
+    }
+
+    #[test]
+    fn context_computed_keys_are_rejected_clearly() {
+        let err = build_with_file(
+            r#"import { createContext } from '@builder.io/mitosis';
+export default createContext({ ['fo' + 'o']: 'bar' });"#,
+            "src/theme.context.lite.ts",
+        )
+        .expect_err("computed key must be rejected");
+        assert!(err.contains("computed keys"), "{err}");
     }
 }

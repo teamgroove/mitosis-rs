@@ -990,19 +990,8 @@ pub fn generate_context(context: &Value) -> Result<String, String> {
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or("Context");
-    let reactive = context.get("type").and_then(Value::as_str) == Some("reactive");
-    let import = if reactive {
-        "import { writable } from \"svelte/store\";\n\n"
-    } else {
-        ""
-    };
-    let value = if reactive {
-        format!("writable({object})")
-    } else {
-        object
-    };
     Ok(format!(
-        "{import}const key = Symbol();\n\nexport default {{\n  {name}: {value},\n  key,\n}};\n"
+        "const key = Symbol();\n\nexport default {{\n  {name}: {object},\n  key,\n}};\n"
     ))
 }
 
