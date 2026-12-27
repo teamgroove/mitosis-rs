@@ -1118,8 +1118,8 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
         } else {
             Some(
                 binding_code(node, "key")
-                    .unwrap_or(index_name)
-                    .to_string(),
+                    .map(modernize_key_expr)
+                    .unwrap_or_else(|| index_name.to_string()),
             )
         };
         let full = match &template_key {
@@ -2176,6 +2176,62 @@ export default function BasicForFragment(props) {
             !out.contains("<template :key="),
             "fragment key stayed on the template wrapper:\n{out}"
         );
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn fragment_keyed_fixture_has_no_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [crate::codegen::Options::COMPAT, crate::codegen::Options::MODERN] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options);
+            assert!(!out.contains("<Fragment"), "literal Fragment tag emitted:\n{out}");
+            assert!(out.contains("<span"), "{out}");
+        }
+        let compat = generate(
+            &ir,
+            "testdata/challenges/fragment-keyed.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            compat.contains("<template :key=\"`key-${option}`\" v-for=\"(option, index) in props.items\">"),
+            "compat keyed fragment lost its key:\n{compat}"
+        );
+    }
+
+    #[test]
+    fn compat_fragment_key_uses_template_expression() {
+        let ir = crate::build(
+            r#"import { For, Fragment, useStore } from '@builder.io/mitosis';
+export default function KeyedStateFragment(props) {
+    const state = useStore({ selected: 'a' });
+    return (
+        <For each={props.items}>
+            {(option) => (
+                <Fragment key={state.selected + option}>
+                    <span>{option}</span>
+                </Fragment>
+            )}
+        </For>
+    );
+}"#,
+        )
+        .expect("valid component");
+        let compat = generate(
+            &ir,
+            "testdata/challenges/fragment-keyed.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            compat.contains(":key=\"selected + option\""),
+            "compat fragment key kept an invalid original expression:\n{compat}"
+        );
+        assert!(
+            !compat.contains("state.selected + option"),
+            "compat fragment key kept the state prefix:\n{compat}"
+        );
+        assert!(!compat.contains("<Fragment"), "{compat}");
     }
 
     #[test]

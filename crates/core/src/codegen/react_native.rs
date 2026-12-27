@@ -1680,9 +1680,59 @@ fn render_node_ex(node: &Value, indent: usize, is_root: bool, modern: bool) -> S
         "Slot" => return render_slot(node, indent, modern),
         "Fragment" => {
             let children = children_of(node);
+            let key_binding = node
+                .get("bindings")
+                .and_then(Value::as_object)
+                .and_then(|b| b.get("key"))
+                .cloned()
+                .or_else(|| {
+                    prop_str(node, "key").map(|k| {
+                        serde_json::json!({
+                            "bindingType": "expression",
+                            "code": k,
+                            "type": "single"
+                        })
+                    })
+                });
+            if let Some(key_binding) = key_binding {
+                if children.len() == 1 && !native_is_text_node(&children[0]) {
+                    let mut child = children[0].clone();
+                    let has_own_key = child
+                        .get("bindings")
+                        .and_then(Value::as_object)
+                        .is_some_and(|b| b.contains_key("key"))
+                        || child
+                            .get("properties")
+                            .and_then(Value::as_object)
+                            .is_some_and(|p| p.contains_key("key"));
+                    if !has_own_key
+                        && let Some(obj) = child.as_object_mut()
+                    {
+                        let bindings = obj
+                            .entry("bindings".to_string())
+                            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                        if let Some(bindings) = bindings.as_object_mut() {
+                            bindings.insert("key".to_string(), key_binding);
+                        }
+                    }
+                    return render_node(&child, indent, modern);
+                }
+                let key_code = binding_code(node, "key")
+                    .map(str::to_string)
+                    .or_else(|| prop_str(node, "key").map(str::to_string))
+                    .unwrap_or_default();
+                let parts: Vec<String> = children
+                    .iter()
+                    .map(|child| render_node(child, indent + 2, modern))
+                    .collect();
+                return format!(
+                    "{pad}<React.Fragment key={{{}}}>\n{}\n{pad}</React.Fragment>",
+                    convert_quotes(key_code.trim()),
+                    parts.join("\n")
+                );
+            }
             let wrap = children.len() != 1
-                || (children.len() == 1 && native_is_text_node(&children[0]))
-                || binding_obj(node, "key").is_some();
+                || (children.len() == 1 && native_is_text_node(&children[0]));
             if !wrap && children.len() == 1 {
                 return render_node(&children[0], indent, modern);
             }
@@ -2157,4 +2207,56 @@ fn render_for(node: &Value, indent: usize, modern: bool) -> String {
         "{pad}{map_head}\n{}\n{pad}))}}",
         body
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_keeps_key_on_rendered_child() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(out.contains("<View key={`key-${option}`}>"), "{out}");
+            assert!(out.contains("<Text>{option}</Text>"), "{out}");
+            assert_eq!(out.matches("key={`key-${option}`}").count(), 1, "{out}");
+        }
+    }
+
+    #[test]
+    fn unkeyed_fragment_behavior_is_unchanged() {
+        let ir = crate::build(
+            r#"import { For, Fragment } from '@builder.io/mitosis';
+export default function UnkeyedFragment(props) {
+  return (
+    <For each={props.items}>
+      {(option) => (
+        <Fragment>
+          <div>{option}</div>
+        </Fragment>
+      )}
+    </For>
+  );
+}"#,
+        )
+        .expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "unkeyed-fragment.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(out.contains("<View>"), "{out}");
+            assert!(out.contains("<Text>{option}</Text>"), "{out}");
+            assert!(!out.contains("key="), "{out}");
+        }
+    }
 }

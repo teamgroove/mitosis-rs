@@ -341,6 +341,7 @@ fn event_handler_value(code: &str) -> String {
 #[derive(Clone)]
 enum Doc {
     Text(String),
+    Group(Vec<Doc>),
     El {
         name: String,
         attrs: Vec<(String, String)>,
@@ -397,6 +398,24 @@ fn build_doc(node: &Value) -> Option<Doc> {
             children,
             self_closing: false,
         });
+    }
+    if name == "Fragment" {
+        let mut docs: Vec<Doc> = node_children(node).iter().filter_map(build_doc).collect();
+        let key_attr = binding_code(node, "key")
+            .map(|code| normalize_arrow_parens(&strip_state_and_props_refs(code)))
+            .or_else(|| {
+                properties(node)
+                    .and_then(|p| p.get("key"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            });
+        if let Some(key) = key_attr
+            && let Some(Doc::El { attrs, .. }) =
+                docs.iter_mut().find(|d| matches!(d, Doc::El { .. }))
+        {
+            attrs.push(("x-bind:key".to_string(), key));
+        }
+        return Some(Doc::Group(docs));
     }
     let mut attrs: Vec<(String, String)> = Vec::new();
     if let Some(props) = properties(node) {
@@ -455,6 +474,13 @@ fn attrs_string(attrs: &[(String, String)]) -> String {
 fn inline_repr(doc: &Doc) -> Option<String> {
     match doc {
         Doc::Text(t) => Some(collapse_ws(t)),
+        Doc::Group(children) => {
+            let mut out = String::new();
+            for child in children {
+                out.push_str(&inline_repr(child)?);
+            }
+            Some(out)
+        }
         Doc::El {
             name,
             attrs,
@@ -544,6 +570,11 @@ fn render_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
             let text = collapse_ws(t);
             if !text.is_empty() {
                 out.push(format!("{prec}{text}"));
+            }
+        }
+        Doc::Group(children) => {
+            for child in children {
+                render_doc(child, indent, out);
             }
         }
         Doc::El {
@@ -893,5 +924,22 @@ mod tests {
         assert!(out.contains("<style>"), "{out}");
         assert!(out.contains("border: 1px solid black;"), "{out}");
         assert!(out.contains("padding: 4px;"), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_renders_child_without_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(out.contains("x-bind:key=\"`key-${option}`\""), "{out}");
+            assert!(out.contains("<span x-html=\"option\"></span>"), "{out}");
+        }
     }
 }

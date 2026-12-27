@@ -815,6 +815,13 @@ fn flat_node(node: &Value, ctx: &Ctx) -> String {
         return format!("{{{{{}}}}}", template_code(trimmed, ctx.outputs));
     }
     let name = node_name(node);
+    if name == "Fragment" {
+        return node_children(node)
+            .iter()
+            .map(|c| flat_node(c, ctx))
+            .collect::<Vec<_>>()
+            .join("");
+    }
     if name == "Show" {
         let when = template_code(binding_code(node, "when").unwrap_or(""), ctx.outputs);
         let content = text_content(node_children(node), ctx)
@@ -1019,7 +1026,7 @@ fn inline_piece_flat(node: &Value, ctx: &Ctx) -> Option<String> {
     if name == "Slot" {
         return Some(flat_node(node, ctx));
     }
-    if name == "Show" || name == "For" {
+    if name == "Show" || name == "For" || name == "Fragment" {
         return None;
     }
     if binding_code(node, "css").is_some() || is_inline_tag(name) {
@@ -1120,6 +1127,13 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         return vec![format!("{prec}{{{{{}}}}}", template_code(trimmed, ctx.outputs))];
     }
     let name = node_name(node);
+    if name == "Fragment" {
+        let mut lines = Vec::new();
+        for child in node_children(node) {
+            lines.extend(render_node(child, ctx, indent));
+        }
+        return lines;
+    }
     if name == "Show" {
         let when = template_code(binding_code(node, "when").unwrap_or(""), ctx.outputs);
         let mut lines = render_if_wrapper(&when, node_children(node), ctx, indent);
@@ -1566,5 +1580,35 @@ export default function EscapedBox() {
         .expect("valid component");
         let out = generate(&component, "escaped.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(out.contains("content: \"\\`\\${x}\\`\\\\2192\";"), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn fragment_keyed_fixture_renders_children_without_fragment_tag() {
+        let component = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [super::super::Options::COMPAT, super::super::Options::MODERN] {
+            let out = generate(&component, "testdata/challenges/fragment-keyed.lite.tsx", options)
+                .unwrap();
+            assert!(!out.contains("<Fragment"), "literal Fragment tag emitted:\n{out}");
+            assert!(out.contains("<span>{{option}}</span>"), "{out}");
+            assert!(out.contains("return `key-${option}`;"), "fragment key lost:\n{out}");
+        }
+    }
+
+    #[test]
+    fn inline_fragment_children_render_in_place() {
+        let component = crate::build(
+            r#"import { Fragment } from '@builder.io/mitosis';
+export default function InlineFrag(props) {
+    return <p><Fragment><span>{props.a}</span><b>{props.b}</b></Fragment></p>;
+}"#,
+        )
+        .expect("valid component");
+        let out = generate(&component, "inline-frag.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(!out.contains("<Fragment"), "{out}");
+        assert!(out.contains("<span>{{a}}</span>"), "{out}");
+        assert!(out.contains("<b>{{b}}</b>"), "{out}");
     }
 }

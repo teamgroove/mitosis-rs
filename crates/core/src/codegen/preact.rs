@@ -79,7 +79,9 @@ fn replace_fragments(code: &str) -> String {
             if line.trim_start().starts_with("<>{props.") && line.trim_end().ends_with("</>") {
                 line.to_string()
             } else {
-                line.replace("</>", "</Fragment>")
+                line.replace("</React.Fragment>", "</Fragment>")
+                    .replace("<React.Fragment", "<Fragment")
+                    .replace("</>", "</Fragment>")
                     .replace("<>", "<Fragment>")
             };
         out_lines.extend(reflow_long_inline_line(&replaced));
@@ -186,5 +188,24 @@ mod tests {
         .unwrap();
         assert!(out.contains("<Fragment>on</Fragment>"));
         assert!(out.contains("<Fragment>off</Fragment>"));
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_keeps_key_on_rendered_child() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(
+                out.contains("<span key={`key-${option}`}>{option}</span>"),
+                "{out}"
+            );
+        }
     }
 }

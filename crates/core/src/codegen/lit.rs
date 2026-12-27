@@ -1033,6 +1033,14 @@ fn render_node_compat(
         return render_binding_text(node, cfg, spaced);
     }
     let name = node_name(node);
+    if name == "Fragment" {
+        let children = filter_empty_children(node);
+        return children
+            .iter()
+            .map(|child| render_node_compat(child, cfg, None))
+            .collect::<Vec<_>>()
+            .join("");
+    }
     if name == "For" {
         return render_for_compat(node, cfg);
     }
@@ -2960,6 +2968,10 @@ fn render_inline(node: &Value, info: &ModernInfo, scope: &[String]) -> String {
         return render_text_binding_inline(node, info, scope);
     }
     let name = node_name(node);
+    if name == "Fragment" {
+        let children = filter_empty_children(node);
+        return render_fragment_inline(&children, info, scope);
+    }
     if name == "Show" {
         return render_show_inline(node, info, scope);
     }
@@ -3008,6 +3020,11 @@ fn node_should_block(node: &Value, info: &ModernInfo, scope: &[String]) -> bool 
     let name = node_name(node);
     if name == "Slot" {
         return false;
+    }
+    if name == "Fragment" {
+        return filter_empty_children(node)
+            .iter()
+            .any(|child| node_should_block(child, info, scope));
     }
     if name == "For" {
         return render_for_inline(node, info, scope).chars().count() > 100;
@@ -3177,6 +3194,14 @@ fn render_node_lines(
         return vec![format!("{}{}", sp, render_inline(node, info, scope))];
     }
     let name = node_name(node);
+    if name == "Fragment" {
+        let children = filter_empty_children(node);
+        let mut lines = Vec::new();
+        for child in children {
+            lines.extend(render_node_lines(child, info, scope, indent));
+        }
+        return lines;
+    }
     if name == "Show" {
         return render_show_block_lines(node, info, scope, indent);
     }
@@ -3935,5 +3960,43 @@ export default function MetaCard(props) {
         )
         .unwrap();
         assert!(out.contains("@customElement(\"x-meta-card\")"), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_renders_child_without_fragment_or_custom_wrapper() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(!out.contains("<my-fragment"), "{out}");
+            assert!(out.contains("<span>${option}</span>"), "{out}");
+        }
+    }
+
+    #[test]
+    fn all_targets_translate_keyed_fragment_without_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for target in crate::codegen::TARGETS {
+            for options in [
+                crate::codegen::Options::COMPAT,
+                crate::codegen::Options::MODERN,
+            ] {
+                let out = crate::codegen::generate(
+                    target,
+                    &ir,
+                    "testdata/challenges/fragment-keyed.lite.tsx",
+                    options,
+                )
+                .unwrap_or_else(|err| panic!("{target}: {err}"));
+                assert!(!out.contains("<Fragment"), "{target}: {out}");
+                assert!(!out.contains("<my-fragment"), "{target}: {out}");
+            }
+        }
     }
 }

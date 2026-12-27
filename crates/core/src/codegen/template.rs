@@ -366,6 +366,14 @@ fn render_block(node: &Value) -> String {
         return format!("${{{each}?.map(({item}) => `{inner}`).join(\"\")}}");
     }
 
+    if name == "Fragment" {
+        return node_children(node)
+            .iter()
+            .map(render_block)
+            .collect::<Vec<_>>()
+            .join("");
+    }
+
     let mut attrs = String::new();
     if let Some(props) = properties(node) {
         for (key, value) in props {
@@ -1067,5 +1075,21 @@ export default forwardRef(function ForwardInput(props, ref) {
         let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(out.contains("const ref = { current: null };"), "{out}");
         assert!(!out.contains("ref=\"${ref}\""), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_renders_child_without_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(out.contains("<span >${option}</span>"), "{out}");
+        }
     }
 }

@@ -207,6 +207,7 @@ fn collapse_ws(s: &str) -> String {
 enum Doc {
     Empty,
     Text(String),
+    Group(Vec<Doc>),
     El {
         name: String,
         attrs: Vec<(String, String)>,
@@ -271,6 +272,10 @@ fn build_doc(node: &Value) -> Option<Doc> {
             close: "{% endif %}".to_string(),
         });
     }
+    if name == "Fragment" {
+        let children = node_children(node).iter().filter_map(build_doc).collect();
+        return Some(Doc::Group(children));
+    }
     let mut attrs: Vec<(String, String)> = Vec::new();
     let mut static_class: Option<String> = None;
     if let Some(props) = properties(node) {
@@ -330,6 +335,7 @@ fn block_inline(doc: &Doc) -> bool {
     match doc {
         Doc::Empty => true,
         Doc::Text(_) => true,
+        Doc::Group(children) => children.iter().all(block_inline),
         Doc::Block { children, .. } => children.iter().all(|c| matches!(c, Doc::Text(_))),
         Doc::El { .. } => false,
     }
@@ -339,6 +345,13 @@ fn inline_repr(doc: &Doc) -> Option<String> {
     match doc {
         Doc::Empty => Some(String::new()),
         Doc::Text(t) => Some(collapse_ws(t)),
+        Doc::Group(children) => {
+            let mut out = String::new();
+            for child in children {
+                out.push_str(&inline_repr(child)?);
+            }
+            Some(out)
+        }
         Doc::El {
             name,
             attrs,
@@ -391,6 +404,11 @@ fn format_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
             let text = collapse_ws(t);
             if !text.is_empty() {
                 out.push(format!("{prec}{text}"));
+            }
+        }
+        Doc::Group(children) => {
+            for child in children {
+                format_doc(child, indent, out);
             }
         }
         Doc::El {
@@ -674,5 +692,21 @@ export default forwardRef(function ForwardInput(props, ref) {
         let component = crate::build(FORWARD_REF).expect("valid component");
         let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(!out.contains("ref"), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_renders_child_without_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(out.contains("<span>{{option}}</span>"), "{out}");
+        }
     }
 }

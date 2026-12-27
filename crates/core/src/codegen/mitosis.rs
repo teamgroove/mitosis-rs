@@ -451,6 +451,9 @@ enum Attr {
 fn render_element(node: &Value, indent: usize, allow_self_close: bool) -> String {
     let name = node_name(node);
     let children = node_children(node);
+    if name == "Fragment" {
+        return render_fragment(node, indent, allow_self_close);
+    }
     let custom_empty = name
         .chars()
         .next()
@@ -568,6 +571,28 @@ fn render_element(node: &Value, indent: usize, allow_self_close: bool) -> String
     } else {
         format!("{open_block}\n{child_block}\n{close_line}")
     }
+}
+
+fn render_fragment(node: &Value, indent: usize, allow_self_close: bool) -> String {
+    let children = node_children(node);
+    if children.len() == 1 && !is_text_node(&children[0]) {
+        let mut child = children[0].clone();
+        let has_own_key = bindings(&child).is_some_and(|b| b.contains_key("key"))
+            || properties(&child).is_some_and(|p| p.contains_key("key"));
+        if !has_own_key
+            && let Some(key_binding) = bindings(node).and_then(|b| b.get("key")).cloned()
+            && let Some(obj) = child.as_object_mut()
+        {
+            let binds = obj
+                .entry("bindings".to_string())
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            if let Some(binds) = binds.as_object_mut() {
+                binds.insert("key".to_string(), key_binding);
+            }
+        }
+        return render_element(&child, indent, allow_self_close);
+    }
+    render_multiline_children(children, indent)
 }
 
 fn render_multiline_children(children: &[Value], child_indent: usize) -> String {
@@ -869,6 +894,28 @@ mod tests {
         assert!(out.contains("padding: \"4px\""), "{out}");
         if let Err(err) = crate::build(&out) {
             panic!("generated mitosis output does not parse: {err}\n{out}");
+        }
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_renders_child_without_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(
+                out.contains("<span key={`key-${option}`}>{option}</span>"),
+                "{out}"
+            );
+            if let Err(err) = crate::build(&out) {
+                panic!("generated mitosis output does not parse: {err}\n{out}");
+            }
         }
     }
 }
