@@ -600,7 +600,7 @@ pub fn generate(
             strip_ref_bindings(child, &ref_names);
         }
     }
-    let css = css_to_string(&styles);
+    let css = super::css::merge_component_style(css_to_string(&styles), &comp);
     let mut lines = Vec::new();
     if let Some(children) = comp.get("children").and_then(Value::as_array) {
         for child in children {
@@ -646,6 +646,23 @@ export default function RefBox(props) {
 export default forwardRef(function ForwardInput(props, ref) {
     return <input ref={ref} value={props.value} />;
 });"#;
+
+    #[test]
+    fn use_style_preserves_static_css_and_skips_dynamic_values() {
+        const USE_STYLE: &str =
+            include_str!("../../../../testdata/challenges/use-style-combined.lite.tsx");
+        let component = crate::build(USE_STYLE).expect("styled fixture");
+        let out = generate(
+            &component,
+            "use-style-combined.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .unwrap();
+        assert!(out.contains("<style>"), "{out}");
+        assert!(out.contains("border: 1px solid black;"), "{out}");
+        assert!(out.contains("padding: 4px;"), "{out}");
+        assert!(!out.contains("color: props.color"), "{out}");
+    }
 
     #[test]
     fn use_ref_and_forward_ref_emit_no_refs() {

@@ -820,7 +820,7 @@ pub fn generate(
             collect_css_node(child, &mut styles);
         }
     }
-    let css = css_to_string(&styles);
+    let css = super::css::merge_component_style(css_to_string(&styles), &comp);
     let component_name = {
         let raw = comp.get("name").and_then(Value::as_str).unwrap_or("");
         let c = camel_case(raw);
@@ -873,4 +873,25 @@ pub fn generate(
     let mut out = lines.join("\n");
     out.push('\n');
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn use_style_emits_raw_css_in_style_block() {
+        const USE_STYLE: &str =
+            include_str!("../../../../testdata/challenges/use-style-combined.lite.tsx");
+        let component = crate::build(USE_STYLE).expect("styled fixture");
+        let out = generate(
+            &component,
+            "use-style-combined.lite.tsx",
+            super::super::Options::MODERN,
+        )
+        .unwrap();
+        assert!(out.contains("<style>"), "{out}");
+        assert!(out.contains("border: 1px solid black;"), "{out}");
+        assert!(out.contains("padding: 4px;"), "{out}");
+    }
 }
