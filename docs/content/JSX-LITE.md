@@ -548,7 +548,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `For` | supported | `build_for_children` (`builder/mod.rs:1104-1155`) reads item, index and collection names into scope; `key` on `<For>` is stored as a binding (`build_element`, `builder/mod.rs:936-1102`) and emitted **only in standard mode** as a key on React/Solid children, keyed `each` in Svelte, `:key` in Vue and `trackBy` in Angular (child key wins); `--compat` drops `key` in the IR and output like the original (`build_compat`), keeping existing goldens byte-identical; `for-key`, `loop-index-key-text`, `loop-nested-index`, `loop-filtered` challenges |
 | `Slot` | partial | `<Slot name>`, default slot and element fallback work (`slot-fallback`, `slot-named`); **plain-text fallback in React is emitted unquoted** (`{props.children \|\| Default child}`, invalid JS) |
 | `Fragment` | partial | `<Fragment>` and its `key` binding are in IR and handled by React/Svelte/Solid (Svelte uses the key for keyed each); **Angular emits a literal `<Fragment>` tag and Vue's key expression is malformed**, so keyed fragments are not portable |
-| `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser and rule renderer (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `codegen/css.rs:168-619`); media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro; React Native strips nested media blocks while keeping flat styles and Swift emits no CSS (pre-existing). Dynamic values stay inline JS style in React/Solid; other stylesheet targets still emit literal dynamic declarations (pre-existing) |
+| `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser, rule renderer and hoister (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `parse_level_with_dynamic`, `codegen/css.rs:168-760`); nested dynamic declarations are preserved via class-scoped `--<class>-dyn-N` inline custom properties referenced by the media/conditional block; media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro, with a `?? ""` guard on merged dynamic class bindings; non-React/Solid targets route dynamic declarations to inline style bindings/CSS strings (no duplicate `class` attrs), Angular declares `@Input` for dynamic-style-only props, and Alpine/Liquid recurse into child CSS nodes. React Native strips nested media blocks while keeping flat styles, Liquid omits dynamic style bindings, and Swift emits no CSS. Fixtures `media-query`, `media-query-dynamic`, `media-query-nested` cover all targets modern+compat |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:988-993`); **when both appear, the later overwrites the earlier instead of merging** |
 
 Counts: **14 supported**, **5 partial**, **1 missing** (20 features).
@@ -578,8 +578,8 @@ Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Sho
 `useStyle` or top-level `useDefaultProps`. `testdata/project-context/` adds a
 project fixture with a `theme.context.lite.ts` module and a consuming component.
 `testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata,
-`useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`),
-refs (`use-ref`, `forward-ref`) and
+`useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`,
+`media-query-nested`), refs (`use-ref`, `forward-ref`) and
 control-flow fallbacks, including `hook-oninit`,
 `meta-usemetadata`, `show-else` and `for-key`; original-matching challenges are compared
 live against the original by `scripts/challenges.py` (`hook-oninit` uses the shared
