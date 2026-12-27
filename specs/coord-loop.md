@@ -10,10 +10,20 @@ Repo `/home/agents/workspace/projects/mitosis-rs`, Branch **`main`**, Run **r5**
 
 1. **Bis zu 3 Lanes in Flug** (Worktree + Worker + Task). Ist eine Lane gemergt, rückt die nächste
    Bean nach.
-2. **Datei-Exklusivität.** Jede Lane-Spec nennt ihre Dateimenge. Zwei gleichzeitige Lanes dürfen
-   sich in keiner Datei überschneiden; überschneiden sich zwei Kandidaten, startet nur eine. Für
-   diese Epic gilt zusätzlich: `createContext`, `useRef`/`forwardRef` und `useStyle` schreiben
-   `ir.rs` groß um und laufen nie gleichzeitig.
+2. **Datei-Exklusivität, konkret.** Jede Lane-Spec nennt ihre Dateimenge. Zwei gleichzeitige Lanes
+   dürfen sich in keiner Datei überschneiden; Überschneidung heißt: nur eine startet.
+
+   Erlaubt parallel (drei Slots):
+   - **ein** `ir.rs`-schweres Feature (createContext, `useRef`/`forwardRef` oder `useStyle`) —
+     diese drei nie gleichzeitig, sie schreiben dieselben IR-Strukturen um;
+   - **ein** css-Cluster (Style-Emission in `codegen/*.rs`, css-Fixtures);
+   - **ein** useTarget-Cluster (Aufrufscan im Builder, Zweigwahl in `codegen`).
+
+   Nicht parallel: zwei `ir.rs`-Features, und `For key` (0r4n) läuft allein, weil es den
+   For-Pfad anfasst, den css und useTarget mitbenutzen.
+
+   Überschneiden sich zwei Kandidaten in derselben Datei, entscheidest du, wer startet, und die
+   andere Spec bekommt den Vermerk „wartet auf <lane>".
 3. **`.beans/` gehört dir.** Kein Worker ändert Bean-Dateien, Status oder Titel.
 4. **Merge seriell, Lane vorher heben.**
    ```bash
