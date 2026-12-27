@@ -140,15 +140,14 @@ fn unquote_key(key: &str) -> String {
     key.trim().trim_matches(|c| c == '\'' || c == '"').to_string()
 }
 
-pub fn parse_css_object(code: &str) -> CssObject {
+fn css_object_entries(code: &str) -> Vec<(String, &str)> {
     let trimmed = code.trim();
     let inner = if is_wrapped_braces(trimmed) {
         &trimmed[1..trimmed.len() - 1]
     } else {
         trimmed
     };
-    let mut decls = Vec::new();
-    let mut blocks = Vec::new();
+    let mut entries = Vec::new();
     for raw_part in split_top_level_commas(inner) {
         let part = raw_part.trim();
         if part.is_empty() {
@@ -161,7 +160,15 @@ pub fn parse_css_object(code: &str) -> CssObject {
         if key.is_empty() {
             continue;
         }
-        let raw_value = part[colon + 1..].trim();
+        entries.push((key, part[colon + 1..].trim()));
+    }
+    entries
+}
+
+pub fn parse_css_object(code: &str) -> CssObject {
+    let mut decls = Vec::new();
+    let mut blocks = Vec::new();
+    for (key, raw_value) in css_object_entries(code) {
         if is_wrapped_braces(raw_value) {
             let nested = parse_css_object(raw_value);
             blocks.push(CssBlock {
@@ -176,6 +183,236 @@ pub fn parse_css_object(code: &str) -> CssObject {
         }
     }
     CssObject { decls, blocks }
+}
+
+fn quoted_static_value(raw: &str) -> Option<String> {
+    let chars: Vec<char> = raw.chars().collect();
+    if chars.len() < 2 {
+        return None;
+    }
+    let quote = chars[0];
+    if quote != '\'' && quote != '"' && quote != '`' {
+        return None;
+    }
+    let mut escape = false;
+    let mut has_interpolation = false;
+    let mut end = None;
+    let mut i = 1usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if escape {
+            escape = false;
+            i += 1;
+            continue;
+        }
+        if c == '\\' {
+            escape = true;
+            i += 1;
+            continue;
+        }
+        if quote == '`' && c == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
+            has_interpolation = true;
+        }
+        if c == quote {
+            end = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    if end == Some(chars.len() - 1) && !has_interpolation {
+        Some(chars[1..chars.len() - 1].iter().collect())
+    } else {
+        None
+    }
+}
+
+fn is_number_literal(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let mut has_digit = false;
+    for c in trimmed.chars() {
+        match c {
+            '0'..='9' => has_digit = true,
+            '.' | '-' | '+' | 'e' | 'E' => {}
+            _ => return false,
+        }
+    }
+    has_digit
+}
+
+fn static_css_value(raw: &str) -> Option<String> {
+    quoted_static_value(raw).or_else(|| is_number_literal(raw).then(|| raw.trim().to_string()))
+}
+
+struct HoistStyle {
+    style: CssObject,
+    dynamic: Vec<(String, String)>,
+    had_block: bool,
+}
+
+fn parse_hoist_style(code: &str) -> HoistStyle {
+    fn parse_level(code: &str) -> (CssObject, Vec<(String, String)>, bool) {
+        let mut decls = Vec::new();
+        let mut blocks = Vec::new();
+        let mut dynamic = Vec::new();
+        let mut had_block = false;
+        for (key, raw_value) in css_object_entries(code) {
+            if is_wrapped_braces(raw_value) {
+                had_block = true;
+                let (nested, _nested_dynamic, _) = parse_level(raw_value);
+                if !nested.is_empty() {
+                    blocks.push(CssBlock {
+                        prelude: key,
+                        decls: nested.decls,
+                        blocks: nested.blocks,
+                    });
+                }
+            } else if raw_value.starts_with('[') {
+                continue;
+            } else if let Some(value) = static_css_value(raw_value) {
+                decls.push((key, value));
+            } else {
+                dynamic.push((key, raw_value.trim().to_string()));
+            }
+        }
+        (CssObject { decls, blocks }, dynamic, had_block)
+    }
+    let (style, dynamic, had_block) = parse_level(code);
+    HoistStyle {
+        style,
+        dynamic,
+        had_block,
+    }
+}
+
+fn js_string_literal(value: &str) -> String {
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n");
+    format!("\"{escaped}\"")
+}
+
+fn js_property_key(key: &str) -> String {
+    let mut chars = key.chars();
+    let starts_ident = matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_' || c == '$');
+    if starts_ident && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') {
+        key.to_string()
+    } else {
+        js_string_literal(key)
+    }
+}
+
+fn dynamic_style_object(dynamic: &[(String, String)]) -> String {
+    let entries: Vec<String> = dynamic
+        .iter()
+        .map(|(key, value)| format!("{}: {value}", js_property_key(key)))
+        .collect();
+    format!("{{ {} }}", entries.join(", "))
+}
+
+fn merge_style_object_code(existing: Option<&str>, dynamic: &[(String, String)]) -> String {
+    let new_object = dynamic_style_object(dynamic);
+    let Some(old) = existing.map(str::trim).filter(|s| !s.is_empty()) else {
+        return new_object;
+    };
+    if is_wrapped_braces(old) {
+        let inner = old[1..old.len() - 1].trim();
+        if inner.is_empty() {
+            new_object
+        } else {
+            let new_inner = new_object[1..new_object.len() - 1].trim();
+            format!("{{ {inner}, {new_inner} }}")
+        }
+    } else {
+        let new_inner = new_object[1..new_object.len() - 1].trim();
+        format!("{{ ...({old}), {new_inner} }}")
+    }
+}
+
+fn merge_generated_class(map: &mut serde_json::Map<String, Value>, class_name: &str) {
+    let dynamic_key = ["class", "className"]
+        .into_iter()
+        .find(|key| {
+            map.get("bindings")
+                .and_then(Value::as_object)
+                .is_some_and(|bindings| bindings.contains_key(*key))
+        });
+    let existing_static = map
+        .get("properties")
+        .and_then(Value::as_object)
+        .and_then(|props| props.get("class").or_else(|| props.get("className")))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let combined_static = format!("{existing_static} {class_name}")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if let Some(key) = dynamic_key {
+        if let Some(props) = map.get_mut("properties").and_then(Value::as_object_mut) {
+            props.remove("class");
+            props.remove("className");
+        }
+        if let Some(bindings) = map.get_mut("bindings").and_then(Value::as_object_mut)
+            && let Some(binding) = bindings.get_mut(key).and_then(Value::as_object_mut)
+        {
+            let old_code = binding
+                .get("code")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let new_code = if old_code.is_empty() {
+                js_string_literal(&combined_static)
+            } else {
+                format!(
+                    "{} + ({})",
+                    js_string_literal(&format!("{combined_static} ")),
+                    old_code
+                )
+            };
+            binding.insert("code".to_string(), Value::String(new_code));
+        }
+    } else {
+        let props_value = map
+            .entry("properties".to_string())
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if let Some(props) = props_value.as_object_mut() {
+            props.remove("className");
+            props.insert("class".to_string(), Value::String(combined_static));
+        }
+    }
+}
+
+fn merge_dynamic_style(map: &mut serde_json::Map<String, Value>, dynamic: &[(String, String)]) {
+    let existing = map
+        .get("bindings")
+        .and_then(Value::as_object)
+        .and_then(|bindings| bindings.get("style"))
+        .and_then(|binding| binding.get("code"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let new_code = merge_style_object_code(existing.as_deref(), dynamic);
+    if let Some(props) = map.get_mut("properties").and_then(Value::as_object_mut) {
+        props.remove("style");
+    }
+    let bindings_value = map
+        .entry("bindings".to_string())
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    if let Some(bindings) = bindings_value.as_object_mut() {
+        if let Some(binding) = bindings.get_mut("style").and_then(Value::as_object_mut) {
+            binding.insert("code".to_string(), Value::String(new_code));
+        } else {
+            bindings.insert(
+                "style".to_string(),
+                serde_json::json!({
+                    "bindingType": "expression",
+                    "code": new_code,
+                    "type": "single"
+                }),
+            );
+        }
+    }
 }
 
 fn render_object(
@@ -350,28 +587,20 @@ fn hoist_walk(
             .and_then(Value::as_str)
             .map(str::to_string);
         if let Some(code) = css_code {
-            let parsed = parse_css_object(&code);
-            if parsed.has_blocks() {
-                *counter += 1;
-                let class_name = format!("mitosis-{component_slug}-{}", *counter);
-                if let Some(props) = map.get_mut("properties").and_then(Value::as_object_mut) {
-                    let existing = props
-                        .get("class")
-                        .or_else(|| props.get("className"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let combined = format!("{existing} {class_name}")
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    props.remove("className");
-                    props.insert("class".to_string(), Value::String(combined));
+            let parsed = parse_hoist_style(&code);
+            if parsed.had_block {
+                if !parsed.style.is_empty() {
+                    *counter += 1;
+                    let class_name = format!("mitosis-{component_slug}-{}", *counter);
+                    merge_generated_class(map, &class_name);
+                    styles.push((class_name, parsed.style));
+                }
+                if !parsed.dynamic.is_empty() {
+                    merge_dynamic_style(map, &parsed.dynamic);
                 }
                 if let Some(bindings) = map.get_mut("bindings").and_then(Value::as_object_mut) {
                     bindings.remove("css");
                 }
-                styles.push((class_name, parsed));
             }
         }
         for child in map.values_mut() {
@@ -416,6 +645,65 @@ mod tests {
                     "css": {
                         "bindingType": "expression",
                         "code": MEDIA_CSS,
+                        "type": "single"
+                    }
+                },
+                "children": []
+            }]
+        })
+    }
+
+    fn media_dynamic_class_component() -> Value {
+        json!({
+            "name": "MediaBox",
+            "children": [{
+                "name": "div",
+                "properties": {},
+                "bindings": {
+                    "css": {
+                        "bindingType": "expression",
+                        "code": MEDIA_CSS,
+                        "type": "single"
+                    },
+                    "class": {
+                        "bindingType": "expression",
+                        "code": "props.cls",
+                        "type": "single"
+                    }
+                },
+                "children": []
+            }]
+        })
+    }
+
+    fn media_dynamic_value_component() -> Value {
+        json!({
+            "name": "MediaBox",
+            "children": [{
+                "name": "div",
+                "properties": {},
+                "bindings": {
+                    "css": {
+                        "bindingType": "expression",
+                        "code": "{ color: props.color, padding: '8px', '@media (max-width: 500px)': { color: 'blue', padding: '4px' } }",
+                        "type": "single"
+                    }
+                },
+                "children": []
+            }]
+        })
+    }
+
+    fn flat_dynamic_component() -> Value {
+        json!({
+            "name": "MediaBox",
+            "children": [{
+                "name": "div",
+                "properties": {},
+                "bindings": {
+                    "css": {
+                        "bindingType": "expression",
+                        "code": "{ color: props.color }",
                         "type": "single"
                     }
                 },
@@ -481,6 +769,123 @@ mod tests {
         let node = &component["children"][0];
         assert!(node["bindings"].get("css").is_none());
         assert_eq!(node["properties"]["class"], "mitosis-mediabox-1");
+    }
+
+    #[test]
+    fn dynamic_class_binding_merges_into_one_attribute() {
+        let mut component = media_dynamic_class_component();
+        let css = hoist_media_css(&mut component);
+        assert!(css.contains("@media (max-width: 500px)"));
+        let node = &component["children"][0];
+        assert!(node["properties"].get("class").is_none());
+        assert_eq!(
+            node["bindings"]["class"]["code"],
+            "\"mitosis-mediabox-1 \" + (props.cls)"
+        );
+
+        for options in [super::super::Options::MODERN, super::super::Options::COMPAT] {
+            let react = super::super::generate(
+                "react",
+                &media_dynamic_class_component(),
+                "media.lite.tsx",
+                options,
+            )
+            .expect("react");
+            assert_eq!(react.matches("className=").count(), 1, "{react}");
+            assert!(
+                react.contains("className={\"mitosis-mediabox-1 \" + (props.cls)}"),
+                "{react}"
+            );
+
+            let solid = super::super::generate(
+                "solid",
+                &media_dynamic_class_component(),
+                "media.lite.tsx",
+                options,
+            )
+            .expect("solid");
+            assert_eq!(solid.matches("class=").count(), 1, "{solid}");
+            assert!(
+                solid.contains("class={\"mitosis-mediabox-1 \" + (props.cls)}"),
+                "{solid}"
+            );
+        }
+    }
+
+    #[test]
+    fn static_class_merges_with_generated_class() {
+        let mut component = media_component();
+        component["children"][0]["properties"]["class"] = json!("existing");
+        hoist_media_css(&mut component);
+        assert_eq!(
+            component["children"][0]["properties"]["class"],
+            "existing mitosis-mediabox-1"
+        );
+    }
+
+    #[test]
+    fn media_query_keeps_dynamic_css_as_inline_style() {
+        let mut component = media_dynamic_value_component();
+        let css = hoist_media_css(&mut component);
+        assert!(css.contains("padding: 8px;"), "{css}");
+        assert!(css.contains("@media (max-width: 500px)"), "{css}");
+        assert!(css.contains("color: blue;"), "{css}");
+        assert!(!css.contains("props.color"), "{css}");
+        let node = &component["children"][0];
+        assert!(node["bindings"].get("css").is_none());
+        assert_eq!(
+            node["bindings"]["style"]["code"],
+            "{ color: props.color }"
+        );
+
+        for target in ["react", "solid"] {
+            for options in [super::super::Options::MODERN, super::super::Options::COMPAT] {
+                let out = super::super::generate(
+                    target,
+                    &media_dynamic_value_component(),
+                    "media.lite.tsx",
+                    options,
+                )
+                .expect("generate");
+                assert!(out.contains("@media (max-width: 500px)"), "{out}");
+                assert!(out.contains("style={{ color: props.color }}"), "{out}");
+                assert!(!out.contains("color: props.color;"), "{out}");
+                assert!(out.contains("color: blue;"), "{out}");
+            }
+        }
+    }
+
+    #[test]
+    fn flat_dynamic_css_stays_inline_expression() {
+        let mut hoisted = flat_dynamic_component();
+        assert!(hoist_media_css(&mut hoisted).is_empty());
+        assert!(
+            hoisted["children"][0]["bindings"]
+                .get("css")
+                .is_some()
+        );
+
+        for target in ["react", "solid"] {
+            let out = super::super::generate(
+                target,
+                &flat_dynamic_component(),
+                "media.lite.tsx",
+                super::super::Options::MODERN,
+            )
+            .expect("generate");
+            assert!(!out.contains("<style>"), "{out}");
+            assert!(!out.contains("mitosis-"), "{out}");
+            assert!(out.contains("color: props.color"), "{out}");
+        }
+        let react_compat = super::super::generate(
+            "react",
+            &flat_dynamic_component(),
+            "media.lite.tsx",
+            super::super::Options::COMPAT,
+        )
+        .expect("react compat");
+        assert!(!react_compat.contains("<style>"));
+        assert!(react_compat.contains("props.color"));
     }
 
     #[test]
