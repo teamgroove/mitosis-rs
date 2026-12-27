@@ -19,6 +19,8 @@ function applyTheme(theme) {
 
 function initTheme() {
   document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
+    if (button.dataset.themeBound === 'true') return;
+    button.dataset.themeBound = 'true';
     button.addEventListener('click', () => {
       const current = document.documentElement.dataset.theme;
       const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -31,6 +33,8 @@ function initTheme() {
 
 function initCopyButtons() {
   document.querySelectorAll('.prose pre, .terminal pre, .hero-code pre').forEach((pre) => {
+    if (pre.dataset.copyBound === 'true') return;
+    pre.dataset.copyBound = 'true';
     const button = document.createElement('button');
     button.className = 'copy-button';
     button.type = 'button';
@@ -56,6 +60,7 @@ function initCopyButtons() {
 
 function initHeadingAnchors() {
   document.querySelectorAll('.prose h2[id], .prose h3[id]').forEach((heading) => {
+    if (heading.querySelector('a.anchor')) return;
     const link = document.createElement('a');
     link.className = 'anchor';
     link.href = `#${heading.id}`;
@@ -67,7 +72,8 @@ function initHeadingAnchors() {
 
 function initMobileNav() {
   const toggle = document.querySelector('[data-menu-toggle]');
-  if (!toggle) return;
+  if (!toggle || toggle.dataset.menuBound === 'true') return;
+  toggle.dataset.menuBound = 'true';
   // The burger must work on every page: the header navigation collapses into a panel,
   // and on docs pages the sidebar opens with it. Toggling only `.sidebar` left the
   // button dead on the landing page, which has no sidebar at all.
@@ -80,7 +86,14 @@ function initMobileNav() {
   });
 }
 
+let tocScrollHandler = null;
+
 function initTocScrollspy() {
+  // The scroll listener lives on `document`, which survives a soft navigation - rebinding
+  // it on every page would stack listeners that all mark links of pages you already left.
+  if (tocScrollHandler) document.removeEventListener('scroll', tocScrollHandler);
+  tocScrollHandler = null;
+
   const links = [...document.querySelectorAll('.toc a[href^="#"]')];
   if (!links.length) return;
   const targets = links
@@ -107,9 +120,15 @@ function initTocScrollspy() {
   };
 
   document.addEventListener('scroll', onScroll, { passive: true });
+  tocScrollHandler = onScroll;
   update();
 }
 
+// Everything here builds DOM or binds listeners, so it has to run again after the client
+// router swaps a page into the same document - otherwise the copy buttons, the heading
+// anchors and the scrollspy work exactly once, on the first page you open. Each initialiser
+// is idempotent (it marks the nodes it touched), so running twice on the first load is
+// harmless.
 const start = () => {
   initTheme();
   initCopyButtons();
@@ -118,8 +137,5 @@ const start = () => {
   initTocScrollspy();
 };
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', start);
-} else {
-  start();
-}
+start();
+document.addEventListener('astro:page-load', start);

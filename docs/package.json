@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "node scripts/sync-playground.mjs && node scripts/generate-islands.mjs",
     "dev": "SITE_BASE=/ astro dev",
-    "prebuild": "node scripts/sync-playground.mjs && node scripts/generate-islands.mjs",
+    "prebuild": "node scripts/sync-playground.mjs && node scripts/generate-islands.mjs && python3 ../scripts/check-no-local-paths.py",
     "build": "astro build",
     "preview": "SITE_BASE=/ astro preview"
   },

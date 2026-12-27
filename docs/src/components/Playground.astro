@@ -60,5 +60,9 @@ const targets = ['react', 'svelte', 'vue', 'solid', 'preact', 'alpine', 'html', 
 
 <script>
   import { initPlayground } from '../lib/playground.js';
+  // The client router swaps this page into an existing document instead of loading it, so
+  // a module script runs once per session. Bind to `astro:page-load` (it also fires on the
+  // first load) and keep initPlayground idempotent per root element.
   initPlayground();
+  document.addEventListener('astro:page-load', () => initPlayground());
 </script>
