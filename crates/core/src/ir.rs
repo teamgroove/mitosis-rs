@@ -25,6 +25,11 @@ pub struct Component {
     pub children: Vec<Node>,
     pub sub_components: Vec<Value>,
 
+    /// `useTarget({...})` choices, keyed by block id. The code strings carry the
+    /// `"USE_TARGET_BLOCK_<id>"` marker that codegen resolves for the emitting target.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub target_blocks: BTreeMap<String, Value>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
