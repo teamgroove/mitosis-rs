@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-do8j
 title: '`class` and `className` on one element must merge, not overwrite'
-status: in-progress
+status: completed
 type: task
 priority: low
 created_at: 2026-12-27T03:04:37Z
-updated_at: 2026-12-27T03:19:54Z
+updated_at: 2026-12-27T03:44:17Z
 parent: mitosis-rs-71le
 ---
 
@@ -25,3 +25,7 @@ loses one of the two in every target.
 - `docs/content/JSX-LITE.md`: the `class`/`className` row moves to supported and the counts line
   says 20 supported, 0 partial, 0 missing.
 - Gate green.
+
+## Summary of Changes
+
+Closed in lane class-merge-do8j (merged into main as 223de3e; verdict pass in reviews/do8j-class-merge-do8j.md; gate 199 tests pass, clippy 0 warnings, 36/36 goldens identical). build_element joins class and className in source order into one class entry/property or binding; null/undefined guard, static/dynamic combinations, whitespace and insertion order preserved; fixture class-and-classname added; function-valued class rejected clearly; existing goldens byte-identical. Coordinator refreshed bundled wasm on main after merge.
