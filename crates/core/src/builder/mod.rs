@@ -942,8 +942,32 @@ impl<'s> Ctx<'s> {
                 }
                 continue;
             }
-            // Mitosis' For key is not stored as a binding in the IR.
             if tag == "For" && raw_name == "key" {
+                let binding = match &attr.value {
+                    Some(JSXAttributeValue::ExpressionContainer(container)) => {
+                        let Some(expr) = container.expression.as_expression() else {
+                            continue;
+                        };
+                        let expr = unwrap_paren(expr);
+                        if is_function_expr(expr) {
+                            self.function_binding(expr, "attr.key")?
+                        } else {
+                            let code = self.print_expr(expr)?;
+                            self.expression_binding(code)
+                        }
+                    }
+                    Some(JSXAttributeValue::StringLiteral(s)) => {
+                        let value = s.value.as_str().ok_or_else(|| {
+                            self.fail(
+                                "attr.key",
+                                "string attribute does not contain a valid string",
+                            )
+                        })?;
+                        self.expression_binding(Value::String(value.to_string()).to_string())
+                    }
+                    _ => continue,
+                };
+                bindings.insert("key".to_string(), binding);
                 continue;
             }
             let name = if raw_name == "className" {
@@ -1780,5 +1804,30 @@ export default function ShowElse(props) {
         assert!(show["bindings"].get("else").is_none());
         assert_eq!(show["meta"]["else"]["name"], "span");
         assert_eq!(show["meta"]["else"]["children"][0]["properties"]["_text"], "No");
+    }
+
+    #[test]
+    fn for_key_is_parsed_into_for_binding() {
+        let ir = build(
+            r#"import { For } from '@builder.io/mitosis';
+export default function KeyedList(props) {
+  return (
+    <ul>
+      <For each={props.items} key={(item) => item.id}>
+        {(item) => <li>{item.name}</li>}
+      </For>
+    </ul>
+  );
+}"#,
+        )
+        .expect("valid component");
+        let for_node = &ir["children"][0]["children"][0];
+        assert_eq!(for_node["name"], "For");
+        assert_eq!(for_node["bindings"]["key"]["code"], "item.id");
+        assert_eq!(for_node["bindings"]["key"]["bindingType"], "function");
+        assert_eq!(
+            for_node["bindings"]["key"]["arguments"],
+            serde_json::json!(["item"])
+        );
     }
 }

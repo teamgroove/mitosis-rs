@@ -1866,6 +1866,37 @@ fn break_react_chain(each: &str) -> String {
     out
 }
 
+fn with_loop_key(node: &Value, key_binding: Option<&Value>) -> Value {
+    let Some(_) = key_binding else {
+        return node.clone();
+    };
+    let name = node.get("name").and_then(Value::as_str).unwrap_or("div");
+    let is_text = node
+        .get("properties")
+        .and_then(Value::as_object)
+        .is_some_and(|p| p.contains_key("_text"))
+        || node
+            .get("bindings")
+            .and_then(Value::as_object)
+            .is_some_and(|b| b.contains_key("_text"));
+    let has_own_key = node
+        .get("bindings")
+        .and_then(Value::as_object)
+        .is_some_and(|b| b.contains_key("key"))
+        || node
+            .get("properties")
+            .and_then(Value::as_object)
+            .is_some_and(|p| p.contains_key("key"));
+    if matches!(name, "Show" | "For" | "Fragment") || is_text || has_own_key {
+        return node.clone();
+    }
+    let mut cloned = node.clone();
+    if let Some(bindings) = cloned.get_mut("bindings").and_then(Value::as_object_mut) {
+        bindings.insert("key".to_string(), key_binding.unwrap().clone());
+    }
+    cloned
+}
+
 fn render_for(node: &Value, indent: usize, modern: bool) -> String {
     let pad = " ".repeat(indent);
     let each = binding_code(node, "each")
@@ -1888,10 +1919,16 @@ fn render_for(node: &Value, indent: usize, modern: bool) -> String {
     }
     let args_str = args.join(", ");
 
+    let key_binding = node
+        .get("bindings")
+        .and_then(Value::as_object)
+        .and_then(|b| b.get("key"))
+        .cloned();
     let children = children_of(node);
     let mut parts = Vec::new();
     for child in children {
-        parts.push(render_node(child, indent + 2, modern));
+        let child = with_loop_key(child, key_binding.as_ref());
+        parts.push(render_node(&child, indent + 2, modern));
     }
     let map_head = format!("{{{}?.map(({}) => (", each, args_str);
     if indent + map_head.len() > 80 {
