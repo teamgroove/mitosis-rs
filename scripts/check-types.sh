@@ -43,7 +43,9 @@ else
     echo "BLOCKED: npx is not available, so typescript@5 cannot be fetched" >&2
     exit 77
   fi
-  tsc() { npx --yes --package typescript@5 tsc "$@"; }
+  # Exactly the command the spec names; npx caches outside the repo, so the
+  # worktree stays clean and no lockfile is needed.
+  tsc() { npx -y -p typescript@5 tsc "$@"; }
   if ! tsc --version >/dev/null 2>&1; then
     echo "BLOCKED: typescript@5 could not be fetched (no network?); the .d.ts acceptance did not run" >&2
     exit 77
@@ -171,21 +173,26 @@ cat >"$work/tsconfig.json" <<'JSON'
     "card.d.ts",
     "toggle.d.ts",
     "badge.d.ts",
-    "plain.d.ts"
+    "plain.d.ts",
+    "card.jsx",
+    "toggle.jsx",
+    "badge.jsx",
+    "plain.jsx"
   ]
 }
 JSON
 sed 's/"usage.tsx"/"usage-bad.tsx"/' "$work/tsconfig.json" >"$work/tsconfig-bad.json"
 
-# 3. Valid usage must type-check.
-if ! out=$(tsc -p "$work/tsconfig.json" 2>&1); then
+# 3. Valid usage must type-check. The emitted components are in the program too
+#    (allowJs, not type-checked) so the declaration is read alongside its component.
+if ! out=$(tsc --noEmit --strict -p "$work/tsconfig.json" 2>&1); then
   echo "a valid usage of the emitted components does not type-check:" >&2
   printf '%s\n' "$out" >&2
   status=1
 fi
 
 # 4. Wrong usage must fail — otherwise the declarations are `any` in disguise.
-if tsc -p "$work/tsconfig-bad.json" >"$work/bad.log" 2>&1; then
+if tsc --noEmit --strict -p "$work/tsconfig-bad.json" >"$work/bad.log" 2>&1; then
   echo "wrong prop usage type-checks: the declarations are not real types" >&2
   status=1
 else
