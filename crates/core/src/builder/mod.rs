@@ -628,7 +628,11 @@ impl<'s> Ctx<'s> {
                 continue;
             };
             let callee = callee.name.as_str();
-            if callee != "onMount" && callee != "onUpdate" && callee != "onUnMount" {
+            if callee != "onInit"
+                && callee != "onMount"
+                && callee != "onUpdate"
+                && callee != "onUnMount"
+            {
                 continue;
             }
             let Some(callback) = call.arguments.first().and_then(|a| a.as_expression()) else {
@@ -639,7 +643,7 @@ impl<'s> Ctx<'s> {
             };
             let code = self.hook_callback_code(callback)?;
             match callee {
-                "onMount" => {
+                "onInit" | "onMount" => {
                     let mut on_ssr = false;
                     if let Some(arg) = call.arguments.get(1).and_then(|a| a.as_expression())
                         && let Expression::ObjectExpression(obj) = unwrap_paren(arg)
@@ -1537,5 +1541,25 @@ fn jsx_attr_name(name: &JSXAttributeName) -> String {
     match name {
         JSXAttributeName::Identifier(id) => id.name.to_string(),
         JSXAttributeName::NamespacedName(n) => format!("{}:{}", n.namespace, n.name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn on_init_is_collected_like_on_mount() {
+        let ir = build(
+            r#"import { onInit } from '@builder.io/mitosis';
+export default function Demo(props) {
+  onInit(() => { console.log('init'); });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let hooks = &ir["hooks"];
+        assert_eq!(hooks["onMount"][0]["code"], "console.log('init')");
+        assert_eq!(hooks["onMount"][0]["onSSR"], false);
     }
 }

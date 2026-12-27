@@ -534,7 +534,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `useState` | supported | array destructuring and setter rewriting in `collect_state`; `counter`, `form` fixtures; gate t2/t9 |
 | `useRef` | missing | **accepted but dropped**: no builder handling, `refs` stays empty; `ref={inputRef}` emitted with a dangling identifier |
 | `useStyle` | missing | **accepted but dropped**: no builder handling and no emitted stylesheet (only Qwik's internal `useStylesScoped$`); calls vanish |
-| `onInit` | missing | **accepted but dropped**: `collect_hooks` (`612-693`) handles only `onMount`, `onUpdate`, `onUnMount` |
+| `onInit` | supported | `collect_hooks` (`builder/mod.rs:612-706`) treats `onInit(...)` like `onMount(...)` (same IR slot), so every target that emits `onMount` emits it; `hook-oninit` challenge |
 | `onMount` | supported | `collect_hooks` stores `{code, onSSR}`; `hook-onmount` challenge; React emits `useEffect(..., [])` |
 | `onUnMount` | supported | `hooks.onUnMount` in `collect_hooks`; `hook-onunmount` challenge; React emits cleanup |
 | `onUpdate` | partial | non-empty dependency array parsed into `{code, deps, depsArray}` (`hook-onupdate`); **no dependency array or an empty `[]` is silently dropped** by the `!deps_array.is_empty()` guard |
@@ -551,7 +551,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `css` | partial | flat `css={{...}}` works across targets (`counter`, `repro`; gate); **media-query keys are not compiled**: React leaves the `'@media ...'` key in its `style` object and CSS targets emit mangled rules such as `media-max-width: 500px)': {` |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `817-821`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **7 supported**, **7 partial**, **6 missing** (20 features).
+Counts: **8 supported**, **7 partial**, **5 missing** (20 features).
 
 ### Other checked points
 
