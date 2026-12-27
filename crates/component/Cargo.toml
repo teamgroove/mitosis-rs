@@ -1,6 +1,6 @@
 [package]
 name = "mitosis-rs-component"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 description = "WebAssembly component for mitosis-rs — Mitosis component compiler. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
 license = "MIT"
@@ -11,6 +11,6 @@ authors = ["René Seimann"]
 crate-type = ["cdylib"]
 
 [dependencies]
-mitosis-rs-core = { path = "../core", version = "0.0.3" }
+mitosis-rs-core = { path = "../core", version = "0.0.4" }
 serde_json = "1.0.157"
 wit-bindgen = "0.64.1"

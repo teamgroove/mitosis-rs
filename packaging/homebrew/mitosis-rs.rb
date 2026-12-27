@@ -1,7 +1,7 @@
 class MitosisRs < Formula
   desc "Mitosis component compiler written in Rust"
   homepage "https://github.com/teamgroove/mitosis-rs"
-  version "0.0.3"
+  version "0.0.4"
   license "MIT"
 
   on_macos do

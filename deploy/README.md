@@ -33,7 +33,7 @@ the repository variable `WASMER_EDGE_DEPLOY=true`) and also on `workflow_dispatc
 `deploy_edge: true` — that is the way to roll out without cutting a release.
 
 Verified end to end on 2026-12-25 (run 51795161642): tag pipeline green, app version `v8`,
-`/health` reporting `0.0.3`.
+`/health` reporting `0.0.4`.
 
 One environment quirk is baked into the job: the runner's gcc refuses to link the host build
 scripts (`collect2: fatal error: cannot find 'ld'`) although `binutils` is installed and the
