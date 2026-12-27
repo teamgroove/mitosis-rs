@@ -1,6 +1,6 @@
 [package]
 name = "mitosis-rs-core"
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
 description = "Core compiler library for mitosis-rs — Mitosis component compiler. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
 license = "MIT"

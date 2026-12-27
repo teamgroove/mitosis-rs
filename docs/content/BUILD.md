@@ -178,7 +178,7 @@ exit code 0 as well as non-empty output. `wasmer` is looked up under
 
 The manifest `wasmer.toml` defines the private package `wasmer-groove/mitosis-rs`
 (the Wasmer account is `wasmer-groove`; `teamgroove` is the GitHub org, not a registry namespace)
-(version `0.0.4`, MIT) with the module `mitosis` (WASI, source
+(version `0.0.5`, MIT) with the module `mitosis` (WASI, source
 `target/wasm32-wasip1/release/mitosis-rs.wasm`) and the command `mitosis`
 via the WASI runner `https://webc.org/runner/wasi`. The wasm must be built
 beforehand.

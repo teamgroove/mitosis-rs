@@ -1,6 +1,6 @@
 [package]
 name = "wasmer-groove/mitosis-rs"
-version = "0.0.4"
+version = "0.0.5"
 license = "MIT"
 entrypoint = "mitosis"
 private = true
