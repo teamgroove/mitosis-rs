@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-9i23
 title: 'Type information: the IR must carry prop types'
-status: in-progress
+status: completed
 type: epic
 priority: high
 created_at: 2026-12-27T17:44:07Z
-updated_at: 2026-12-27T17:45:30Z
+updated_at: 2026-12-27T18:41:01Z
 ---
 
 A design system without types is not shippable: consumers expect completion and checking as
@@ -21,3 +21,7 @@ Measured 2026-12-27:
 Two phases. Phase 1 proves the parser can see types at all, on one target. Phase 2 fans out.
 The hard constraint for both: `--compat` output stays byte-identical, so types are emitted as
 sidecar files or in a mode that compat never selects - never inline in a compat artifact.
+
+## Summary of Changes
+
+Epic complete: Phase 1 z4h4 (IR PropType/Types + shared codegen/types.rs + React typed .tsx/.d.ts, 253 tests) merged 1efe70d; Phase 2 qtk8 (Vue/Svelte/Solid/Angular typed output+artifacts, docs table, CI typecheck) merged aa61873. Gate on main 7/7 green; compat bytes and goldens unchanged.
