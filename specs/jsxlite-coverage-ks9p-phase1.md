@@ -33,24 +33,30 @@ Read each bean body before starting: `beans show <id>`.
 
 ## Rules
 
-1. **Only these files** (plus new fixtures and their registration):
+1. **Read with lean-ctx, not with raw shell.** `ctx_read` for files (never `cat`/`sed -n`),
+   `ctx_grep`/`ctx_find` for searches (never `grep -rn`/`find` over the tree), `ctx_shell` for
+   build and test output so only the summary enters your context, `ctx_diff` for large diffs.
+   Raw `grep` only when ctx cannot answer the question, and then with a bounded pattern.
+   A lane without this sentence reads raw: measured 30–68 shell reads per lane against
+   0–6 ctx calls.
+2. **Only these files** (plus new fixtures and their registration):
    `crates/core/src/builder/mod.rs`, `crates/core/src/ir.rs`,
    `crates/core/src/codegen/*.rs`, `testdata/components/*.lite.tsx`,
    `testdata/challenges/*`, `docs/content/JSX-LITE.md`.
    Do **not** touch `docs/src/**`, `docs/astro.config.mjs`, `.beans/**`, `scripts/check.sh`.
-2. **Byte parity must survive.** `python3 scripts/compare.py` compares against recorded
+3. **Byte parity must survive.** `python3 scripts/compare.py` compares against recorded
    goldens. Existing goldens must stay byte-identical — the four features only emit
    something when a component uses them, and no existing fixture does. If a golden
    changes, stop and report why instead of regenerating it.
-3. **Gate before you report:** `./scripts/check.sh` must be green (build, tests, clippy
+4. **Gate before you report:** `./scripts/check.sh` must be green (build, tests, clippy
    `-D warnings`, goldens). Paste the four step results in your report.
-4. **Update the doc with the code, not with hope.** For every bean you close, flip its row
+5. **Update the doc with the code, not with hope.** For every bean you close, flip its row
    in `docs/content/JSX-LITE.md` from missing/partial to supported, keep the evidence
    column pointing at the code (function + line), and recompute the sentence
    `Counts: **7 supported**, **7 partial**, **6 missing** (20 features).`
-5. **Commit** in English, one commit per feature, conventional prefix (`feat(core):`),
+6. **Commit** in English, one commit per feature, conventional prefix (`feat(core):`),
    and mention the bean id in the message. Do not push.
-6. **Do not invent fixtures to make a claim true.** If a form cannot be supported without
+7. **Do not invent fixtures to make a claim true.** If a form cannot be supported without
    touching a target you are not allowed to touch, say so in the report and leave the row
    at partial with a named reason.
 
