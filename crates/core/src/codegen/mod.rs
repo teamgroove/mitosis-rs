@@ -1141,9 +1141,15 @@ export default function RegexCommentTarget() {
                         out.contains(construct),
                         "{target} must emit {construct}:\n{out}"
                     );
+                    let consumer = match *target {
+                        "svelte" => "let theme = getContext(Context.key);",
+                        "vue" => "theme: Context.key",
+                        "qwik" => "const theme = useContext(Context);",
+                        other => panic!("{other} claims a translation without a consumer"),
+                    };
                     assert!(
-                        out.contains("theme"),
-                        "{target} dropped the consumer binding:\n{out}"
+                        out.contains(consumer),
+                        "{target} dropped the consumer binding {consumer}:\n{out}"
                     );
                 }
                 ProviderSupport::Unsupported(_) => {
