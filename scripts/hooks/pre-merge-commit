@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# No merge into main without a review artifact for the merged lane.
+#
+# The merge policy lives in specs/coord-loop.md and reviews/README.md, but a policy that only
+# exists in a prompt is a policy that drifts the moment someone writes a different prompt. This
+# hook makes it mechanical: git itself refuses the merge.
+#
+# Installed by scripts/install-hooks.sh (sets core.hooksPath); bypass in a real emergency with
+# `git merge --no-verify`, which then has to be named in the report.
+set -uo pipefail
+
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+[ "$branch" = "main" ] || exit 0
+
+# MERGE_HEAD exists for a real merge; the first line of MERGE_MSG names the branch.
+git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || exit 0
+msg=$(head -1 "$(git rev-parse --git-dir)/MERGE_MSG" 2>/dev/null || echo "")
+lane=$(printf '%s' "$msg" | sed -n "s/.*Merge branch 'feat\/\([^']*\)'.*/\1/p")
+if [ -z "$lane" ]; then
+  lane=$(printf '%s' "$msg" | sed -n "s/.*Merge branch '\([^']*\)'.*/\1/p" | sed 's|^feat/||')
+fi
+[ -n "$lane" ] || exit 0
+
+# The review file may already be committed on main or be part of this merge's index.
+review=$(ls reviews/*"$lane"*.md 2>/dev/null | head -1 || true)
+if [ -z "$review" ]; then
+  review=$(git diff --cached --name-only --diff-filter=A 2>/dev/null | grep -E "^reviews/.*${lane}.*\.md$" | head -1 || true)
+fi
+if [ -z "$review" ]; then
+  cat >&2 <<EOF
+pre-merge-commit: refusing to merge lane '$lane' — no review artifact.
+
+Expected: reviews/<bean-id>-$lane.md, written by a fresh reviewer agent, format in reviews/README.md.
+The review runs the gate itself and ends with "VERDICT: pass".
+
+Fix: start the reviewer, let it write the file, commit it on main, then merge again.
+EOF
+  exit 1
+fi
+
+if ! grep -q "VERDICT: pass" "$review" 2>/dev/null; then
+  if ! git show ":$review" 2>/dev/null | grep -q "VERDICT: pass"; then
+    echo "pre-merge-commit: $review exists but does not say 'VERDICT: pass'." >&2
+    echo "A verdict without the gate table is not a pass — see reviews/README.md." >&2
+    exit 1
+  fi
+fi
+
+exit 0
