@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-71le
 title: 'JSX-Lite: close the last five partials'
-status: todo
+status: in-progress
 type: epic
 priority: high
 created_at: 2026-12-27T03:04:36Z
-updated_at: 2026-12-27T03:04:36Z
+updated_at: 2026-12-27T03:05:35Z
 ---
 
 The JSX-Lite reference now reads 15 supported, 5 partial, 0 missing. This epic closes the five

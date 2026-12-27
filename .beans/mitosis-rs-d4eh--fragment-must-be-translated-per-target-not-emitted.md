@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-d4eh
 title: '`<Fragment>` must be translated per target, not emitted literally'
-status: todo
+status: in-progress
 type: task
 priority: normal
 created_at: 2026-12-27T03:04:39Z
-updated_at: 2026-12-27T03:04:39Z
+updated_at: 2026-12-27T03:05:35Z
 parent: mitosis-rs-71le
 ---
 

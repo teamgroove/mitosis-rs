@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-r9az
 title: plain-text `<Slot>` fallback must be emitted as a string
-status: todo
+status: in-progress
 type: task
 priority: low
 created_at: 2026-12-27T03:04:37Z
-updated_at: 2026-12-27T03:04:37Z
+updated_at: 2026-12-27T03:05:35Z
 parent: mitosis-rs-71le
 ---
 

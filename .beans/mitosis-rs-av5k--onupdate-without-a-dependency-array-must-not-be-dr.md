@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-av5k
 title: '`onUpdate` without a dependency array must not be dropped'
-status: todo
+status: in-progress
 type: task
 priority: normal
 created_at: 2026-12-27T03:04:39Z
-updated_at: 2026-12-27T03:04:39Z
+updated_at: 2026-12-27T03:05:35Z
 parent: mitosis-rs-71le
 ---
 

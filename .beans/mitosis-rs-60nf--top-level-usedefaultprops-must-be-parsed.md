@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-60nf
 title: top-level `useDefaultProps(...)` must be parsed
-status: todo
+status: in-progress
 type: task
 priority: normal
 created_at: 2026-12-27T03:04:39Z
-updated_at: 2026-12-27T03:04:39Z
+updated_at: 2026-12-27T03:05:35Z
 parent: mitosis-rs-71le
 ---
 
