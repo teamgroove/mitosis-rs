@@ -320,6 +320,118 @@ fn matches_any(path: &str, patterns: &[String]) -> bool {
     patterns.iter().any(|pattern| glob_match(pattern, path))
 }
 
+/// Extensions treated as imported stylesheets. The emitted module keeps the
+/// import specifier, so the file has to exist in the output tree; package and
+/// absolute specifiers are the consumer bundler's business and are never
+/// returned by `source_relative_imports` anyway.
+const STYLESHEET_EXTENSIONS: &[&str] = &["css", "scss", "sass", "less", "styl", "stylus"];
+
+fn is_stylesheet_import(spec: &str) -> bool {
+    let path = spec.split(['?', '#']).next().unwrap_or(spec);
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            STYLESHEET_EXTENSIONS
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+        })
+}
+
+/// Resolves a relative import specifier against the importing file's directory.
+///
+/// Returns `None` when the specifier climbs above the project root; such an
+/// import cannot be copied from inside the project.
+fn resolve_relative_import_path(importer: &str, spec: &str) -> Option<String> {
+    let mut parts: Vec<&str> = importer.split('/').collect();
+    parts.pop(); // importer file name
+    for segment in spec.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+/// Copies imported stylesheets into every target's output tree, once per
+/// output path.
+struct StylesheetCopies<'a> {
+    root: &'a Path,
+    out_root: &'a Path,
+    /// `<target>/<output path>` keys already handled in this build.
+    copied: HashSet<String>,
+    dry_run: bool,
+}
+
+impl StylesheetCopies<'_> {
+    /// Copies a component's relative stylesheet imports, preserving the relative
+    /// path the unchanged emitted import specifier points to.
+    ///
+    /// Deduplication is per `<target>/<output path>`, so two components importing
+    /// the same stylesheet share one copy per output tree — including the same
+    /// file reached through different specifiers (`./styles/base.css` vs
+    /// `../styles/base.css`).
+    fn copy_for_component(
+        &mut self,
+        rel: &str,
+        source: &str,
+        targets: &[String],
+        failures: &mut Vec<String>,
+    ) {
+        for spec in mitosis_rs_core::project::source_relative_imports(source, rel) {
+            if !is_stylesheet_import(&spec) {
+                continue;
+            }
+            let Some(output_rel) = resolve_relative_import_path(rel, &spec) else {
+                failures.push(format!(
+                    "{rel}: stylesheet import {spec} points outside the project root"
+                ));
+                continue;
+            };
+            let source_path = self.root.join(&output_rel);
+            if !source_path.is_file() {
+                failures.push(format!(
+                    "{rel}: imported stylesheet {spec} not found ({})",
+                    source_path.display()
+                ));
+                continue;
+            }
+            for target in targets {
+                if !self.copied.insert(format!("{target}/{output_rel}")) {
+                    continue;
+                }
+                let output_path = self.out_root.join(target).join(&output_rel);
+                if self.dry_run {
+                    println!("{}", output_path.display());
+                    continue;
+                }
+                if let Some(parent) = output_path.parent()
+                    && let Err(e) = fs::create_dir_all(parent)
+                {
+                    failures.push(format!(
+                        "{}: cannot create directory: {e}",
+                        output_path.display()
+                    ));
+                    continue;
+                }
+                if let Err(e) = fs::copy(&source_path, &output_path) {
+                    failures.push(format!(
+                        "{}: cannot copy stylesheet {spec}: {e}",
+                        output_path.display()
+                    ));
+                }
+            }
+        }
+    }
+}
+
 fn walk_files(
     dir: &Path,
     root: &Path,
@@ -466,6 +578,12 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         mitosis_rs_core::project::dependency_order(&sources, &all_file_set, &selected)?;
 
     let mut failures = Vec::new();
+    let mut stylesheets = StylesheetCopies {
+        root: &root,
+        out_root: &out_root,
+        copied: HashSet::new(),
+        dry_run: args.dry_run,
+    };
     for rel in &order {
         let source = sources
             .iter()
@@ -525,6 +643,10 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                     failures.push(format!("{}: {e}", output_path.display()));
                 }
             }
+
+            // The emitted module keeps `import "./card.css"`; the file must be
+            // there next to it, once per target tree.
+            stylesheets.copy_for_component(rel, source, &targets, &mut failures);
         } else {
             // Non-Mitosis JS/TS: through the same oxc chain as the parser (transpile.rs),
             // one file per target — like the original, which hands them to esbuild.
