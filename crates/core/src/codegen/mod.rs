@@ -526,6 +526,62 @@ export default function RegexTarget() {
     }
 
     #[test]
+    fn use_target_branch_with_regex_character_class_resolves_per_target() {
+        let source = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function RegexClassTarget() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({
+                react: /[)]/.test(')') ? 'React class regex' : 'React fallback',
+                vue: 'Vue class branch',
+                default: 'Default class branch',
+            });
+            return value;
+        },
+    });
+    return <div>{state.label}</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("React class regex"), "{react}");
+        assert!(!react.contains("Vue class branch"), "{react}");
+        assert!(!react.contains("Default class branch"), "{react}");
+
+        let html = render(source, "html");
+        assert!(html.contains("Default class branch"), "{html}");
+        assert!(!html.contains("React class regex"), "{html}");
+    }
+
+    #[test]
+    fn use_target_branch_with_regex_after_line_comment_resolves_per_target() {
+        let source = r#"import { useStore, useTarget } from '@builder.io/mitosis';
+
+export default function RegexCommentTarget() {
+    const state = useStore({
+        get label() {
+            const value = useTarget({
+                react:
+                    // leading comment
+                    /a\)b/.test('a)b') ? 'React comment regex' : 'React fallback',
+                vue: 'Vue comment branch',
+                default: 'Default comment branch',
+            });
+            return value;
+        },
+    });
+    return <div>{state.label}</div>;
+}"#;
+        let react = render(source, "react");
+        assert!(react.contains("React comment regex"), "{react}");
+        assert!(!react.contains("Vue comment branch"), "{react}");
+        assert!(!react.contains("Default comment branch"), "{react}");
+
+        let svelte = render(source, "svelte");
+        assert!(svelte.contains("Default comment branch"), "{svelte}");
+        assert!(!svelte.contains("React comment regex"), "{svelte}");
+    }
+
+    #[test]
     fn create_context_module_emits_target_primitives() {
         let source = r#"import { createContext } from '@builder.io/mitosis';
 

@@ -497,6 +497,46 @@ const REGEX_PREFIX_KEYWORDS: &[&str] = &[
     "do",
 ];
 
+/// Find a `//` comment start on the line before `pos`, ignoring strings,
+/// templates and block comments so a regex after a comment line is not
+/// mistaken for a division after the comment's last identifier character.
+fn line_comment_start(bytes: &[u8], min: usize, pos: usize) -> Option<usize> {
+    let line_start = bytes[min..pos]
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map(|offset| min + offset + 1)
+        .unwrap_or(min);
+    let mut i = line_start;
+    while i + 1 < pos {
+        match bytes[i] {
+            b'\'' | b'"' => i = skip_js_quote(bytes, i, pos),
+            b'`' => {
+                i += 1;
+                while i < pos {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                    } else if bytes[i] == b'`' {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'/' if bytes[i + 1] == b'/' => return Some(i),
+            b'/' if bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < pos && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(pos);
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
 /// Best-effort lexical check for whether `/` at `slash` starts a regex literal
 /// rather than a division operator. It looks backwards for the previous
 /// significant token and uses the usual JavaScript regex-vs-division heuristic.
@@ -526,6 +566,10 @@ fn slash_starts_regex(bytes: &[u8], slash: usize, min: usize) -> bool {
                 }
                 None => return true,
             }
+        }
+        if let Some(comment_start) = line_comment_start(bytes, min, i) {
+            i = comment_start;
+            continue;
         }
         if i >= min + 2 && bytes[i - 1] == b'/' && bytes[i - 2] == b'/' {
             let mut k = i - 2;
@@ -593,6 +637,63 @@ fn skip_js_regex(bytes: &[u8], start: usize, end: usize) -> Option<usize> {
     None
 }
 
+fn skip_js_template(bytes: &[u8], start: usize, end: usize) -> Option<usize> {
+    let mut i = start + 1;
+    while i < end {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'`' => return Some(i + 1),
+            b'$' if i + 1 < end && bytes[i + 1] == b'{' => {
+                let close = find_matching_brace(bytes, i + 1, end)?;
+                i = close + 1;
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+fn find_matching_brace(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < end {
+        match bytes[i] {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            b'\'' | b'"' => i = skip_js_quote(bytes, i, end).saturating_sub(1),
+            b'`' => i = skip_js_template(bytes, i, end)?.saturating_sub(1),
+            b'/' if i + 1 < end && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < end && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < end && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < end && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i += 1;
+            }
+            b'/' => {
+                if slash_starts_regex(bytes, i, open)
+                    && let Some(after) = skip_js_regex(bytes, i, end)
+                {
+                    i = after - 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 fn find_matching_paren(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
     let mut depth = 0usize;
     let mut i = open;
@@ -606,17 +707,7 @@ fn find_matching_paren(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
                 }
             }
             b'\'' | b'"' => i = skip_js_quote(bytes, i, end).saturating_sub(1),
-            b'`' => {
-                i += 1;
-                while i < end {
-                    if bytes[i] == b'\\' {
-                        i += 1;
-                    } else if bytes[i] == b'`' {
-                        break;
-                    }
-                    i += 1;
-                }
-            }
+            b'`' => i = skip_js_template(bytes, i, end)?.saturating_sub(1),
             b'/' if i + 1 < end && bytes[i + 1] == b'/' => {
                 i += 2;
                 while i < end && bytes[i] != b'\n' {
@@ -756,12 +847,23 @@ fn scan_use_targets(
     source: &str,
     region: Span,
 ) -> Result<(Vec<UseTargetCall>, BTreeMap<String, Value>), String> {
-    let bytes = source.as_bytes();
-    let end = (region.end as usize).min(bytes.len());
-    let mut i = region.start as usize;
     let mut calls = Vec::new();
     let mut blocks = BTreeMap::new();
     let mut next_id = 1usize;
+    scan_use_targets_into(source, region, &mut calls, &mut blocks, &mut next_id)?;
+    Ok((calls, blocks))
+}
+
+fn scan_use_targets_into(
+    source: &str,
+    region: Span,
+    calls: &mut Vec<UseTargetCall>,
+    blocks: &mut BTreeMap<String, Value>,
+    next_id: &mut usize,
+) -> Result<(), String> {
+    let bytes = source.as_bytes();
+    let end = (region.end as usize).min(bytes.len());
+    let mut i = region.start as usize;
     while i < end {
         let b = bytes[i];
         if b == b'/' && i + 1 < end && bytes[i + 1] == b'/' {
@@ -784,17 +886,31 @@ fn scan_use_targets(
             continue;
         }
         if b == b'`' {
-            i += 1;
-            while i < end {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                } else if bytes[i] == b'`' {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
+            let mut j = i + 1;
+            while j < end {
+                match bytes[j] {
+                    b'\\' => j = (j + 2).min(end),
+                    b'`' => {
+                        j += 1;
+                        break;
+                    }
+                    b'$' if j + 1 < end && bytes[j + 1] == b'{' => {
+                        let close = find_matching_brace(bytes, j + 1, end).ok_or_else(|| {
+                            "unterminated template literal interpolation".to_string()
+                        })?;
+                        scan_use_targets_into(
+                            source,
+                            Span::new((j + 2) as u32, close as u32),
+                            calls,
+                            blocks,
+                            next_id,
+                        )?;
+                        j = close + 1;
+                    }
+                    _ => j += 1,
                 }
             }
+            i = j;
             continue;
         }
         if b == b'/' {
@@ -844,15 +960,13 @@ fn scan_use_targets(
                     let (nested_calls, _) =
                         scan_use_targets(source, Span::new(open as u32 + 1, close as u32))?;
                     if !nested_calls.is_empty() {
-                        return Err(
-                            "nested useTarget calls are not supported".to_string()
-                        );
+                        return Err("nested useTarget calls are not supported".to_string());
                     }
                     let arg = &source[open + 1..close];
                     let statement = is_statement_call(source, start, close + 1);
                     let branches = parse_use_target_branches(arg, statement)?;
                     let id = next_id.to_string();
-                    next_id += 1;
+                    *next_id += 1;
                     let mut block = Map::new();
                     let mut settings = Map::new();
                     settings.insert("requiresDefault".to_string(), Value::Bool(!statement));
@@ -876,7 +990,7 @@ fn scan_use_targets(
         }
         i += 1;
     }
-    Ok((calls, blocks))
+    Ok(())
 }
 
 struct Ctx<'s> {
@@ -2661,6 +2775,27 @@ export default function NestedTarget() {
 }"#,
         )
         .expect_err("nested useTarget must be rejected");
+        assert!(err.contains("nested useTarget calls are not supported"), "{err}");
+    }
+
+    #[test]
+    fn nested_use_target_inside_template_literal_is_rejected_clearly() {
+        let err = build(
+            r#"import { useStore, useTarget } from '@builder.io/mitosis';
+export default function NestedTemplateTarget() {
+  const state = useStore({
+    get label() {
+      const value = useTarget({
+        react: `${useTarget({ react: 'inner', default: 'inner default' })}`,
+        default: 'outer',
+      });
+      return value;
+    },
+  });
+  return <div>{state.label}</div>;
+}"#,
+        )
+        .expect_err("nested useTarget in template interpolation must be rejected");
         assert!(err.contains("nested useTarget calls are not supported"), "{err}");
     }
 
