@@ -1,6 +1,6 @@
 [package]
 name = "mitosis-rs-validate"
-version = "0.0.5"
+version = "0.0.6"
 edition = "2024"
 description = "Golden-output validation tool for mitosis-rs. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
 license = "MIT"
@@ -16,7 +16,7 @@ name = "mitosis-rs-validate"
 path = "src/main.rs"
 
 [dependencies]
-mitosis-rs-core = { path = "../core", version = "0.0.5" }
+mitosis-rs-core = { path = "../core", version = "0.0.6" }
 oxc_allocator = "0.158.0"
 oxc_parser = "0.158.0"
 oxc_span = "0.158.0"

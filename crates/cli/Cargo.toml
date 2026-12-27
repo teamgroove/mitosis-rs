@@ -1,6 +1,6 @@
 [package]
 name = "mitosis-rs-cli"
-version = "0.0.5"
+version = "0.0.6"
 edition = "2024"
 description = "mitosis-rs — Mitosis component compiler CLI. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
 license = "MIT"
@@ -12,5 +12,5 @@ name = "mitosis-rs"
 path = "src/main.rs"
 
 [dependencies]
-mitosis-rs-core = { path = "../core", version = "0.0.5" }
+mitosis-rs-core = { path = "../core", version = "0.0.6" }
 serde_json = "1.0.157"

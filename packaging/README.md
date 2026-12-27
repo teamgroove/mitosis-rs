@@ -5,7 +5,7 @@ GitHub releases of `teamgroove/mitosis-rs`.
 
 ## Release workflow
 
-`.github/workflows/release.yml` runs on tag push (`v*`, e.g. `v0.0.5`) and
+`.github/workflows/release.yml` runs on tag push (`v*`, e.g. `v0.0.6`) and
 builds per target:
 
 | Target | Triple | Artifact |
@@ -41,7 +41,7 @@ workflow with both hashes and sizes, so drift cannot reach a release.
 arm64/x64 and Linux x64/arm64 (glibc) and installs `mitosis-rs` as well as
 `mitosis-rs-build`.
 
-The repo template tracks the current release (`0.0.5`) and keeps placeholder
+The repo template tracks the current release (`0.0.6`) and keeps placeholder
 hashes `__SHA256_*__` because they only exist after the tag build. The
 `homebrew-tap` job in the release workflow regenerates the formula on tag push
 and pushes it to `teamgroove/homebrew-tap` (`TAP_TOKEN` secret required).
@@ -49,8 +49,8 @@ and pushes it to `teamgroove/homebrew-tap` (`TAP_TOKEN` secret required).
 To generate it locally after a release:
 
 ```sh
-gh release download v0.0.5 --pattern SHA256SUMS --dir /tmp/mitosis-release
-node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.0.5
+gh release download v0.0.6 --pattern SHA256SUMS --dir /tmp/mitosis-release
+node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.0.6
 ```
 
 The script replaces version and all four `sha256` values, checks for 64-character
@@ -64,7 +64,7 @@ do it with `TAP_TOKEN`).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.0.5 --dir "$HOME/bin"
+curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.0.6 --dir "$HOME/bin"
 ```
 
 The installer detects Linux/macOS and x86_64/arm64 (Linux x64 additionally
@@ -77,25 +77,25 @@ allows tests against a local mirror.
 | Door | In-repo state | Availability / blocker |
 |---|---|---|
 | GitHub Releases + `install.sh` | Release workflow builds the six archives, wasm extras and `SHA256SUMS`; installer verifies and installs | Available for published `v*` tags; no package-manager account needed in this repo |
-| Homebrew | Formula template `packaging/homebrew/mitosis-rs.rb` (v0.0.5, placeholder hashes) and `scripts/brew-formula.mjs`; release workflow regenerates the formula | External blocker: the separate `teamgroove/homebrew-tap` repo must be updated (push needs `TAP_TOKEN`); the repo template alone does not update the tap |
-| npm | Main template `packaging/npm/mitosis-rs/` (v0.0.5) plus `scripts/npm-packages.mjs` for the six platform packages and `--pack` | Unpublished; no `mitosis-rs`/`@teamgroove/mitosis-rs-*` package is on npm. Blocker: npm account, scope/names and publish credentials |
-| crates.io | All six workspace crates have `description`, `license`, `repository`, `authors`; path dependencies carry `version = "0.0.5"` | Unpublished. `cargo publish --dry-run` for `mitosis-rs-core` packages locally; dependent crates wait for core on the registry. Blocker: crates.io token and publish order (core first, then cli/build) |
-| PyPI | Python adapter in `adapters/python/` with `pyproject.toml` (v0.0.5) and bundled component; source install via `pip install -e adapters/python` | Unpublished; no PyPI release or release job. Blocker: PyPI account/Trusted Publisher |
-| Wasmer registry | `wasmer.toml` (v0.0.5) and release workflow `publish-registry` job | Gated on the `WASMER_TOKEN` repository secret |
+| Homebrew | Formula template `packaging/homebrew/mitosis-rs.rb` (v0.0.6, placeholder hashes) and `scripts/brew-formula.mjs`; release workflow regenerates the formula | External blocker: the separate `teamgroove/homebrew-tap` repo must be updated (push needs `TAP_TOKEN`); the repo template alone does not update the tap |
+| npm | Main template `packaging/npm/mitosis-rs/` (v0.0.6) plus `scripts/npm-packages.mjs` for the six platform packages and `--pack` | Unpublished; no `mitosis-rs`/`@teamgroove/mitosis-rs-*` package is on npm. Blocker: npm account, scope/names and publish credentials |
+| crates.io | All six workspace crates have `description`, `license`, `repository`, `authors`; path dependencies carry `version = "0.0.6"` | Unpublished. `cargo publish --dry-run` for `mitosis-rs-core` packages locally; dependent crates wait for core on the registry. Blocker: crates.io token and publish order (core first, then cli/build) |
+| PyPI | Python adapter in `adapters/python/` with `pyproject.toml` (v0.0.6) and bundled component; source install via `pip install -e adapters/python` | Unpublished; no PyPI release or release job. Blocker: PyPI account/Trusted Publisher |
+| Wasmer registry | `wasmer.toml` (v0.0.6) and release workflow `publish-registry` job | Gated on the `WASMER_TOKEN` repository secret |
 
 ### npm — scaffold prepared, not published
 
 `packaging/npm/mitosis-rs/` is the thin main package (`mitosis-rs`,
 `bin` entries for `mitosis-rs` and `mitosis-rs-build`) that loads the matching
 platform binary as an optional dependency (pattern like esbuild). Its template
-version tracks the workspace release (currently `0.0.5`); the generator rewrites
+version tracks the workspace release (currently `0.0.6`); the generator rewrites
 the main package version and all optional dependency versions from `--version`.
 `scripts/npm-packages.mjs` generates the six platform packages
 `@teamgroove/mitosis-rs-<platform>` (with `os`/`cpu`/`libc` filters) from the
 release archives and can pack them directly:
 
 ```sh
-node scripts/npm-packages.mjs --version v0.0.5 --releases <release-assets> --out dist/npm --pack
+node scripts/npm-packages.mjs --version v0.0.6 --releases <release-assets> --out dist/npm --pack
 ```
 
 Not automatic in the release workflow because publication needs an npm account
@@ -107,8 +107,8 @@ supported door.
 ### crates.io — metadata prepared, publication pending
 
 Every workspace crate now carries `description`, `license`, `repository` and
-`authors`, `mitosis-rs-core` is versioned `0.0.5`, and all path dependencies on
-it include `version = "0.0.5"`. Locally,
+`authors`, `mitosis-rs-core` is versioned `0.0.6`, and all path dependencies on
+it include `version = "0.0.6"`. Locally,
 `cargo publish --dry-run -p mitosis-rs-core --allow-dirty --registry crates-io`
 packages successfully. Dependent packages (`mitosis-rs-cli`, `mitosis-rs-build`,
 `mitosis-rs-component`, `mitosis-rs-validate`, `mitosis-rs-edge`) cannot be
@@ -121,7 +121,7 @@ package name). Nothing is published yet.
 
 ### PyPI — adapter exists, publication pending
 
-`adapters/python/` contains the Python adapter package (`mitosis-rs` v0.0.5 in
+`adapters/python/` contains the Python adapter package (`mitosis-rs` v0.0.6 in
 `pyproject.toml`) and can be installed from a checkout with
 `pip install -e adapters/python` (or the `uv pip` equivalent in
 `adapters/python/README.md`). The adapter bundles
