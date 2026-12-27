@@ -1516,7 +1516,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             strip_unbacked_generated_classes(child, &styles);
         }
     }
-    let css = css_to_string(&styles);
+    let css = super::css::merge_component_style(css_to_string(&styles), &comp);
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             process_for_keys(child, modern);

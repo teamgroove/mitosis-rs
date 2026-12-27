@@ -72,6 +72,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         context_set: BTreeMap::new(),
         meta: Map::new(),
         refs: Map::new(),
+        style: None,
         compat,
         use_target_calls,
         target_blocks,
@@ -79,6 +80,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
 
     for stmt in &program.body {
         ctx.collect_metadata(stmt)?;
+        ctx.collect_style(stmt)?;
     }
     for stmt in statements {
         if is_standalone_use_target_statement(stmt) {
@@ -92,6 +94,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         ctx.collect_default_props(stmt)?;
         ctx.collect_context(stmt)?;
         ctx.collect_metadata(stmt)?;
+        ctx.collect_style(stmt)?;
     }
     let hooks = ctx.collect_hooks(statements)?;
 
@@ -138,7 +141,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         sub_components: Vec::new(),
         target_blocks: ctx.target_blocks,
         forward_ref,
-        style: None,
+        style: ctx.style.map(Value::String),
         default_props: if ctx.default_props.is_empty() {
             None
         } else {
@@ -414,6 +417,7 @@ fn parse_context_module(
         context_set: BTreeMap::new(),
         meta: Map::new(),
         refs: Map::new(),
+        style: None,
         compat: false,
         use_target_calls: Vec::new(),
         target_blocks: BTreeMap::new(),
@@ -1175,6 +1179,7 @@ struct Ctx<'s> {
     context_set: BTreeMap<String, Value>,
     meta: Map<String, Value>,
     refs: Map<String, Value>,
+    style: Option<String>,
     compat: bool,
     use_target_calls: Vec<UseTargetCall>,
     target_blocks: BTreeMap<String, Value>,
@@ -1622,6 +1627,48 @@ impl<'s> Ctx<'s> {
                 .map_err(|e| self.fail(&field, format!("not serializable: {e}")))?;
             self.default_props.insert(key, v);
         }
+        Ok(())
+    }
+
+    fn collect_style(&mut self, stmt: &Statement) -> Result<(), String> {
+        let Statement::ExpressionStatement(expr_stmt) = stmt else {
+            return Ok(());
+        };
+        let Expression::CallExpression(call) = unwrap_paren(&expr_stmt.expression) else {
+            return Ok(());
+        };
+        let Expression::Identifier(callee) = &call.callee else {
+            return Ok(());
+        };
+        if callee.name.as_str() != "useStyle" {
+            return Ok(());
+        }
+        let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+            return Err(self.fail("style", "useStyle without CSS argument is not supported"));
+        };
+        let css = match unwrap_paren(arg) {
+            Expression::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+            Expression::TemplateLiteral(t) => {
+                if !t.expressions.is_empty() {
+                    return Err(self.fail(
+                        "style",
+                        "useStyle template literal with interpolations is not supported",
+                    ));
+                }
+                let raw = self.src(t.span)?;
+                raw.strip_prefix('`')
+                    .and_then(|inner| inner.strip_suffix('`'))
+                    .unwrap_or(raw)
+                    .to_string()
+            }
+            _ => {
+                return Err(self.fail(
+                    "style",
+                    "useStyle argument must be a string literal or template literal",
+                ));
+            }
+        };
+        self.style = Some(css);
         Ok(())
     }
 
@@ -2916,6 +2963,29 @@ export default function MetaCard(props) {
             meta["tags"],
             serde_json::json!(["a", 1, true, null])
         );
+    }
+
+    #[test]
+    fn use_style_body_and_module_scope_populate_style() {
+        let ir = build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function StyledDemo() {
+  useStyle(`button { color: red; }`);
+  return <button type="button">Button</button>;
+}"#,
+        )
+        .expect("valid component");
+        assert_eq!(ir["style"], "button { color: red; }");
+
+        let module_ir = build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function StyledOutside() {
+  return <button type="button">Button</button>;
+}
+useStyle('button { color: blue; }');"#,
+        )
+        .expect("valid component");
+        assert_eq!(module_ir["style"], "button { color: blue; }");
     }
 
     #[test]
