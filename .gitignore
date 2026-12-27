@@ -27,3 +27,6 @@ uv.lock
 
 # gate report: rewritten on every scripts/gate.sh run
 testdata/gate/report.json
+
+# codegraph index (local cache, not source)
+.codegraph/
