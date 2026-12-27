@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-sedv
 title: '`useStyle` emits a stylesheet (missing -> supported)'
-status: todo
+status: in-progress
 type: feature
 priority: normal
 created_at: 2026-12-27T00:38:01Z
-updated_at: 2026-12-27T00:38:07Z
+updated_at: 2026-12-27T01:59:03Z
 parent: mitosis-rs-ks9p
 ---
 
