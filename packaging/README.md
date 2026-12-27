@@ -5,7 +5,7 @@ GitHub releases of `teamgroove/mitosis-rs`.
 
 ## Release workflow
 
-`.github/workflows/release.yml` runs on tag push (`v*`, e.g. `v0.0.2`) and
+`.github/workflows/release.yml` runs on tag push (`v*`, e.g. `v0.0.3`) and
 builds per target:
 
 | Target | Triple | Artifact |
@@ -36,18 +36,22 @@ all targets. The wasm component is produced in the separate `extras` job for
 arm64/x64 and Linux x64/arm64 (glibc) and installs `mitosis-rs` as well as
 `mitosis-rs-build`.
 
-Before the first release the hashes are intentionally placeholders
-`__SHA256_*__` in the formula because they only exist after the tag build.
-After the release:
+The repo template tracks the current release (`0.0.3`) and keeps placeholder
+hashes `__SHA256_*__` because they only exist after the tag build. The
+`homebrew-tap` job in the release workflow regenerates the formula on tag push
+and pushes it to `teamgroove/homebrew-tap` (`TAP_TOKEN` secret required).
+
+To generate it locally after a release:
 
 ```sh
-gh release download v0.0.2 --pattern SHA256SUMS --dir /tmp/mitosis-release
-node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.0.2
+gh release download v0.0.3 --pattern SHA256SUMS --dir /tmp/mitosis-release
+node scripts/brew-formula.mjs /tmp/mitosis-release/SHA256SUMS --version v0.0.3
 ```
 
 The script replaces version and all four `sha256` values, checks for 64-character
 hex values and aborts on missing entries. Then commit the generated file as
-`Formula/mitosis-rs.rb` in `teamgroove/homebrew-tap`.
+`Formula/mitosis-rs.rb` in `teamgroove/homebrew-tap` (or let the release workflow
+do it with `TAP_TOKEN`).
 
 ## Installer
 
@@ -55,7 +59,7 @@ hex values and aborts on missing entries. Then commit the generated file as
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.0.2 --dir "$HOME/bin"
+curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh -s -- --version v0.0.3 --dir "$HOME/bin"
 ```
 
 The installer detects Linux/macOS and x86_64/arm64 (Linux x64 additionally
@@ -75,7 +79,7 @@ platform binary as an optional dependency (pattern like esbuild).
 release archives and can pack them directly:
 
 ```sh
-node scripts/npm-packages.mjs --version v0.0.2 --releases <release-assets> --out dist/npm --pack
+node scripts/npm-packages.mjs --version v0.0.3 --releases <release-assets> --out dist/npm --pack
 ```
 
 Not automatic in the release workflow because publication needs an npm account
