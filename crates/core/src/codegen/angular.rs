@@ -1416,7 +1416,8 @@ pub fn generate(
         }
     }
     if let Some(style) = super::css::component_style(component) {
-        for line in style.lines() {
+        let escaped = super::css::escape_template_literal(&style);
+        for line in escaped.lines() {
             out.push_str("      ");
             out.push_str(line);
             out.push('\n');
@@ -1537,5 +1538,19 @@ export default forwardRef(function ForwardInput(props, ref) {
         assert!(out.contains("ref: any = { current: null };"), "{out}");
         assert!(!out.contains("[attr.ref]"), "{out}");
         assert!(!out.contains("data-ref"), "{out}");
+    }
+
+    #[test]
+    fn use_style_escapes_template_literal_specials() {
+        let component = crate::build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function EscapedBox() {
+    useStyle('button { content: "`${x}`"; }');
+    return <button type="button">Button</button>;
+}"#,
+        )
+        .expect("valid component");
+        let out = generate(&component, "escaped.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("content: \"\\`\\${x}\\`\";"), "{out}");
     }
 }
