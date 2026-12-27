@@ -150,3 +150,75 @@ fn prop_types_never_change_the_emitted_component() {
         }
     }
 }
+
+#[test]
+fn typed_tsx_component_carries_its_own_props_interface() {
+    // `types: true` + `options.react.typescript: true` emits a `.tsx`, and TypeScript
+    // resolves `.tsx` before the `.d.ts` next to it. The component therefore has to
+    // declare the props itself, or consumers get untyped props.
+    let component = ir(CARD);
+    let out = generate(
+        "react",
+        &component,
+        "card.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("generation");
+    assert!(out.contains("interface CardProps {"), "{out}");
+    assert!(out.contains("  title: string;"), "{out}");
+    assert!(out.contains("  count?: number;"), "{out}");
+    assert!(out.contains("function Card(props: CardProps) {"), "{out}");
+
+    // No declared props: the same honest `any` the sidecar uses.
+    let plain = ir(PLAIN);
+    let out = generate(
+        "react",
+        &plain,
+        "plain.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("generation");
+    assert!(out.contains("function Plain(props: any) {"), "{out}");
+    assert!(!out.contains("interface "), "{out}");
+}
+
+#[test]
+fn compatibility_mode_never_carries_types() {
+    // The build never combines the two, and the CLI refuses the combination, but the
+    // gate must not depend on that: compat bytes stay type-free whatever is asked.
+    let component = ir(CARD);
+    let compat = generate("react", &component, "card.lite.tsx", Options::COMPAT).expect("compat");
+    let compat_typed = generate(
+        "react",
+        &component,
+        "card.lite.tsx",
+        Options::COMPAT.with_types(true),
+    )
+    .expect("compat");
+    assert_eq!(compat, compat_typed);
+    assert!(!compat_typed.contains("interface "), "{compat_typed}");
+}
+
+#[test]
+fn null_in_a_union_is_not_silently_dropped() {
+    // `string | null` must not become a required `string`: null is not part of the
+    // vocabulary, so `any` is the honest answer. `undefined` still means optional.
+    let component = build(
+        r#"export default function N(props: {
+  label: string | null;
+  other: number | undefined;
+  plain: string;
+}) {
+  return <div>{props.plain}</div>;
+}"#,
+    )
+    .expect("valid component");
+    let props = &component["types"]["props"];
+    assert_eq!(props["label"]["type"]["kind"], "any");
+    assert!(
+        props["label"].get("optional").is_none(),
+        "null does not make a prop optional"
+    );
+    assert_eq!(props["other"]["type"]["kind"], "number");
+    assert_eq!(props["other"]["optional"], true);
+}

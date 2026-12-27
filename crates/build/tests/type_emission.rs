@@ -95,10 +95,19 @@ fn types_true_writes_a_declaration_next_to_every_component() {
         "{untyped}"
     );
 
-    // The sidecar is separate: the component itself stays plain TypeScript-free code.
+    // The .tsx carries the declaration itself: TypeScript resolves `.tsx` before the
+    // `.d.ts` next to it, so the sidecar alone would be shadowed.
     let component = fs::read_to_string(out.join("react/src/panel.tsx")).expect("panel.tsx");
-    assert!(!component.contains("interface "), "{component}");
-    assert!(!component.contains("PanelProps"), "{component}");
+    assert!(component.contains("interface PanelProps {"), "{component}");
+    assert!(
+        component.contains("function Panel(props: PanelProps) {"),
+        "{component}"
+    );
+    let untyped_component = fs::read_to_string(out.join("react/src/note.tsx")).expect("note.tsx");
+    assert!(
+        untyped_component.contains("function Note(props: any) {"),
+        "{untyped_component}"
+    );
 
     let _ = fs::remove_dir_all(&out);
 }
@@ -164,6 +173,41 @@ fn a_target_that_cannot_emit_types_reports_it_instead_of_silence() {
         "stderr: {stderr}"
     );
     assert!(stderr.contains("svelte"), "stderr: {stderr}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn global_types_true_reports_a_target_that_cannot_emit_them() {
+    // The global flag and the per-target one mean the same thing; neither may be
+    // silently skipped just because it was not spelled per target.
+    let dir = temp_dir("global-unsupported");
+    fs::create_dir_all(dir.join("src")).expect("create src");
+    fs::write(
+        dir.join("mitosis.config.json"),
+        r#"{"files":"src/**/*.lite.tsx","targets":["react","svelte"],"dest":"dist","types":true}"#,
+    )
+    .expect("write config");
+    fs::write(
+        dir.join("src/comp.lite.tsx"),
+        "export default function Comp(props: { x: string }) { return <div>{props.x}</div>; }\n",
+    )
+    .expect("write component");
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .output()
+        .expect("start build");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("comp.lite.tsx"), "stderr: {stderr}");
+    assert!(stderr.contains("svelte"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("prop-type sidecars are not implemented"),
+        "stderr: {stderr}"
+    );
+    // The react target still produced its sidecar; only the impossible request failed.
+    assert!(dir.join("dist/react/src/comp.d.ts").is_file());
 
     let _ = fs::remove_dir_all(&dir);
 }

@@ -660,26 +660,29 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
             };
 
             for target in &targets {
-                let code = match mitosis_rs_core::codegen::generate(
-                    target,
-                    &component,
-                    rel,
-                    mitosis_rs_core::codegen::Options::MODERN,
-                ) {
+                let typescript = target_is_typescript(&config.options, target);
+                // Global `types: true` and an exact `options.<target>.types` mean the
+                // same thing. A target that cannot emit a sidecar is reported for both,
+                // never silently skipped.
+                let wants_sidecar = config.types || target_wants_types(&config.options, target);
+                if wants_sidecar && !mitosis_rs_core::codegen::supports_type_sidecar(target) {
+                    failures.push(format!(
+                        "{rel} ({target}): prop-type sidecars are not implemented for this target (supported: react)"
+                    ));
+                    continue;
+                }
+                // A `.tsx` component shadows the `.d.ts` next to it, so when the output
+                // is TypeScript the component must carry the props declaration itself.
+                let options = mitosis_rs_core::codegen::Options::MODERN
+                    .with_types(wants_sidecar && typescript);
+                let code = match mitosis_rs_core::codegen::generate(target, &component, rel, options)
+                {
                     Ok(code) => code,
                     Err(e) => {
                         failures.push(format!("{rel} ({target}): {e}"));
                         continue;
                     }
                 };
-                let typescript = target_is_typescript(&config.options, target);
-                let sidecar_requested = target_wants_types(&config.options, target);
-                if sidecar_requested && !mitosis_rs_core::codegen::supports_type_sidecar(target) {
-                    failures.push(format!(
-                        "{rel} ({target}): prop-type sidecars are not implemented for this target (supported: react)"
-                    ));
-                    continue;
-                }
                 let output_rel =
                     mitosis_rs_core::project::replace_component_extension(rel, target, typescript);
                 let output_path = out_root.join(target).join(&output_rel);
@@ -695,7 +698,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
 
                 if args.dry_run {
                     println!("{}", output_path.display());
-                    if config.types || sidecar_requested {
+                    if wants_sidecar {
                         let sidecar = out_root
                             .join(target)
                             .join(mitosis_rs_core::codegen::type_sidecar_path(&output_rel));
@@ -718,9 +721,7 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
 
                 // The prop-type sidecar is a separate artifact: it never changes the
                 // emitted component, so compatibility output stays untouched.
-                if (config.types || sidecar_requested)
-                    && mitosis_rs_core::codegen::supports_type_sidecar(target)
-                {
+                if wants_sidecar && mitosis_rs_core::codegen::supports_type_sidecar(target) {
                     match mitosis_rs_core::codegen::generate_types(target, &component, rel) {
                         Ok(declaration) => {
                             let sidecar = out_root

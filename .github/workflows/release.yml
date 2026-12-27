@@ -59,9 +59,11 @@ jobs:
           node-version: "22"
 
       # The prop-type declarations are a product artifact: a release must not ship a
-      # `.d.ts` that does not type-check. Exit 77 means typescript@5 could not be
-      # fetched (no network) — reported as a warning, never silently skipped, and
-      # never a release failure caused by npm availability. A real type error is 1.
+      # `.d.ts` or `.tsx` whose props do not type-check. The script checks both layouts
+      # (emitted .tsx and .jsx + .d.ts) with the exact npx tsc command. Exit 77 means
+      # typescript@5 or @types/react could not be fetched (no network) — reported as a
+      # warning, never silently skipped, and never a release failure caused by npm
+      # availability. A real type error is 1.
       - name: Prop-type declarations type-check (tsc)
         shell: bash
         run: |
@@ -69,7 +71,7 @@ jobs:
           ./scripts/check-types.sh
           code=$?
           if [ "$code" -eq 77 ]; then
-            echo "::warning::check-types.sh is BLOCKED: typescript@5 could not be fetched, so the .d.ts acceptance did not run"
+            echo "::warning::check-types.sh is BLOCKED: typescript@5 or @types/react could not be fetched, so the .d.ts acceptance did not run"
             exit 0
           fi
           exit "$code"

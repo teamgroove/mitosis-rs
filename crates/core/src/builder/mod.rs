@@ -473,20 +473,27 @@ fn prop_type(ty: &TSType) -> PropType {
 }
 
 /// A union keeps only what it can express: literal unions become [`PropType::Literal`],
-/// `T | undefined` / `T | null` collapse to `T` (the optionality is carried on the
-/// prop itself), anything else is [`PropType::Any`].
+/// `T | undefined` / `T | void` collapse to `T` (the optionality is carried on the prop
+/// itself). `null` is not part of the vocabulary and dropping it would claim a narrower
+/// type than declared, so any union containing `null` is [`PropType::Any`]; so is every
+/// other shape the vocabulary cannot express.
 fn union_prop_type(union: &TSUnionType) -> PropType {
     let mut literals = Vec::new();
     let mut others = Vec::new();
+    let mut has_null = false;
     for member in &union.types {
         match unwrap_paren_type(member) {
             TSType::TSLiteralType(literal) => match literal_source(&literal.literal) {
                 Some(source) => literals.push(source),
                 None => return PropType::Any,
             },
-            TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) | TSType::TSVoidKeyword(_) => {}
+            TSType::TSNullKeyword(_) => has_null = true,
+            TSType::TSUndefinedKeyword(_) | TSType::TSVoidKeyword(_) => {}
             other => others.push(other),
         }
+    }
+    if has_null {
+        return PropType::Any;
     }
     if !others.is_empty() {
         if literals.is_empty() && others.len() == 1 {

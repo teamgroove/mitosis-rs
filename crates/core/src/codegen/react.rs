@@ -99,12 +99,32 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         );
     }
 
+    // Compatibility mode never carries types, whatever the caller asked for: its bytes
+    // are the gate.
+    let typed = options.types && options.modern;
+    if typed
+        && let Some(interface) = super::types::props_interface(component)
+    {
+        // The component is emitted as TypeScript: it must carry its own prop
+        // declaration, because a `.tsx` shadows the `.d.ts` next to it.
+        out.push_str(&interface);
+        out.push('\n');
+    }
+    let props_parameter = if typed {
+        format!(
+            "props: {}",
+            super::types::props_parameter_type(component)
+        )
+    } else {
+        "props".to_string()
+    };
+
     if super::is_forward_ref(component) {
         out.push_str(&format!(
-            "const {name} = React.forwardRef(function {name}(props, ref) {{\n"
+            "const {name} = React.forwardRef(function {name}({props_parameter}, ref) {{\n"
         ));
     } else {
-        out.push_str(&format!("function {name}(props) {{\n"));
+        out.push_str(&format!("function {name}({props_parameter}) {{\n"));
     }
 
     let refs = super::refs_of(component);

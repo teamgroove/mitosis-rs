@@ -43,11 +43,27 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub modern: bool,
+    /// TypeScript artifact requested: the emitted component is a `.tsx`/`.ts`, so it
+    /// must carry the prop declarations itself. Without this the component stays
+    /// type-free and the `.d.ts` sidecar is the typed surface (`.jsx` + `.d.ts`
+    /// resolves to the declaration, `.tsx` + `.d.ts` would not).
+    pub types: bool,
 }
 
 impl Options {
-    pub const MODERN: Self = Self { modern: true };
-    pub const COMPAT: Self = Self { modern: false };
+    pub const MODERN: Self = Self {
+        modern: true,
+        types: false,
+    };
+    pub const COMPAT: Self = Self {
+        modern: false,
+        types: false,
+    };
+
+    /// Same mode, emitting a typed component (`props: <Name>Props`).
+    pub fn with_types(self, types: bool) -> Self {
+        Self { types, ..self }
+    }
 }
 
 impl Default for Options {
