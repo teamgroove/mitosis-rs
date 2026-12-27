@@ -8,22 +8,18 @@ Repo `/home/agents/workspace/projects/mitosis-rs`, Branch **`main`**, Run **r5**
 
 ## Regeln der Parallelität
 
-1. **Bis zu 3 Lanes in Flug** (Worktree + Worker + Task). Ist eine Lane gemergt, rückt die nächste
+1. **Bis zu 4 Lanes in Flug** (Worktree + Worker + Task). Ist eine Lane gemergt, rückt die nächste
    Bean nach.
-2. **Datei-Exklusivität, konkret.** Jede Lane-Spec nennt ihre Dateimenge. Zwei gleichzeitige Lanes
-   dürfen sich in keiner Datei überschneiden; Überschneidung heißt: nur eine startet.
+2. **Parallelisieren, nicht serialisieren.** Halte vier Slots gefüllt: sobald eine Lane gemergt ist,
+   startet in derselben Runde die nächste Bean. Keine künstlichen Datei-Sperren — alle Lanes arbeiten
+   im selben Baum (`builder/mod.rs`, `ir.rs`, `codegen/*.rs`) und das ist in Ordnung.
 
-   Erlaubt parallel (drei Slots):
-   - **ein** `ir.rs`-schweres Feature (createContext, `useRef`/`forwardRef` oder `useStyle`) —
-     diese drei nie gleichzeitig, sie schreiben dieselben IR-Strukturen um;
-   - **ein** css-Cluster (Style-Emission in `codegen/*.rs`, css-Fixtures);
-   - **ein** useTarget-Cluster (Aufrufscan im Builder, Zweigwahl in `codegen`).
+   Konflikte werden beim Heben gelöst, nicht vorher vermieden: `git -C <lane> merge main`, im
+   Konflikt **beide** Features behalten (kein Feature fallenlassen), Gate in der Lane erneut, dann
+   mergen. Ist ein Konflikt inhaltlich nicht auflösbar, geht er mit Datei, Funktion und beiden
+   Absichten zurück an den Autor.
 
-   Nicht parallel: zwei `ir.rs`-Features, und `For key` (0r4n) läuft allein, weil es den
-   For-Pfad anfasst, den css und useTarget mitbenutzen.
-
-   Überschneiden sich zwei Kandidaten in derselben Datei, entscheidest du, wer startet, und die
-   andere Spec bekommt den Vermerk „wartet auf <lane>".
+   Einzige harte Regel bleibt: kein Merge ohne Review-Datei mit `VERDICT: pass`.
 3. **`.beans/` gehört dir.** Kein Worker ändert Bean-Dateien, Status oder Titel.
 4. **Merge seriell, Lane vorher heben.**
    ```bash
@@ -50,7 +46,7 @@ Repo `/home/agents/workspace/projects/mitosis-rs`, Branch **`main`**, Run **r5**
 
 1. **Board lesen:** `beans list --json`; frei ist `status == "todo"`.
 2. **Wählen:** Kandidaten nach prüfbarer Abnahme (Zahl, Datei, Exit-Code) und disjunkter Dateimenge,
-   bis 3 Lanes in Flug sind.
+   bis 4 Lanes in Flug sind.
 3. **Pro Lane:** Worktree auf `feat/<thema>-<beanid>` von `main`, Workspace, `herdr agent start`,
    `interactive_ready == true` prüfen, `horch worker register`, `horch task create --spec-file`,
    `horch dispatch`. Reihenfolge ist Pflicht — ohne die Prüfung landet der Prompt in einer nackten
