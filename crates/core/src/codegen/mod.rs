@@ -2,6 +2,7 @@
 //!
 //! Seam: `generate(target, &component, path, options) -> Result<String, String>`
 mod alpine;
+mod css;
 mod liquid;
 mod marko;
 mod mitosis;

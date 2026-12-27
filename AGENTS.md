@@ -34,18 +34,35 @@ Everything else in lean-ctx follows the same shape: `ctx_symbol`, `ctx_callees`,
 - Builds and tests: `ctx_shell`, so only the summary enters the context.
 - Structural questions ("who calls this", "where does this type flow"): `ctx_callers`,
   `ctx_impact`, then `codegraph_explore`, then grep.
-- `codegraph_explore` only works with an index. It exists since 2026-12-27 (192 files, 2 696
-  nodes) and lives in `.codegraph/` (gitignored, local cache). A query like *"who calls
-  collect_hooks and where is the IR meta map written"* returns the blast radius with caller
-  counts plus the verbatim numbered source — cheaper and more complete than three
-  `ctx_search` calls. After a merge that touched `crates/`, run `codegraph sync` first; a
-  stale index answers with stale callers.
+- `codegraph_explore` only works with an index, and the index is **per directory**: the main
+  checkout and every lane worktree each have their own `.codegraph/`. Indexed 2026-12-27 for the
+  main repo, `mitosis-rs-wt/css-media-ulv4` and `mitosis-rs-wt/create-context-7c6o`. A new lane
+  worktree runs `codegraph init -y` once before its first structural question; `.codegraph/` is
+  excluded via `.git/info/exclude` so `git status` stays clean for the lane teardown.
+- A query like *"who calls collect_hooks and where is the IR meta map written"* returns the blast
+  radius with caller counts plus the verbatim numbered source — cheaper and more complete than
+  three `ctx_search` calls. After edits or a merge that touched `crates/`, run `codegraph sync`;
+  a stale index answers with stale callers.
+- If the answer is *"no .codegraph found"*, the `projectPath` was a directory that was never
+  indexed. Use the lane's own worktree path (or the main repo for untouched files) and report it
+  rather than falling back to grep for the rest of the run.
 - Raw `grep` only when ctx cannot answer, and then with a bounded pattern and a `timeout`.
 
 Measured on 2026-12-27: one lane without this rule made 109 raw shell calls and zero ctx calls;
 two sibling lanes with it made 43 and 35 ctx calls out of 44 and 53 tool calls.
 
 If `ctx_*` is missing in a session, that is a broken lane — report it instead of reading raw.
+
+## Reviews are files, not reasoning
+
+A merge needs a review, and a review needs an artifact: `reviews/<bean-id>-<lane>.md`, format in
+`reviews/README.md`. Written by a **fresh agent** with read-only intent — not by the author, not by
+the coordinator that merges. The reviewer runs the gate itself and records the four numbers; a
+verdict without that table is not a verdict. Findings become beans before the merge.
+
+A review that lives in the coordinator's own thinking is invisible to everyone and gone at the
+next turn: nobody can check afterwards what was actually verified, and no one can read it weeks
+later.
 
 ## Before you claim anything
 

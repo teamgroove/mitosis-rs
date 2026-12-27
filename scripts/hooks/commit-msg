@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# No merge into main without a review artifact for the merged lane.
+#
+# Why commit-msg and not pre-merge-commit: git 2.43 runs pre-merge-commit *before* it writes
+# MERGE_HEAD and MERGE_MSG, so that hook cannot tell which branch is being merged (measured
+# 2026-12-27). commit-msg receives the message file, and for a merge commit its first line names
+# the branch - that is the earliest point where the lane is knowable and the commit can still be
+# refused.
+#
+# Policy lives in specs/coord-loop.md and reviews/README.md. This hook is what makes it
+# independent of whoever writes the prompt. Emergency bypass: git merge --no-verify, and then it
+# has to be named in the report.
+set -uo pipefail
+
+msgfile="${1:-}"
+[ -n "$msgfile" ] && [ -f "$msgfile" ] || exit 0
+first=$(head -1 "$msgfile")
+
+case "$first" in
+  Merge\ branch*) ;;
+  *) exit 0 ;;                      # ordinary commit, nothing to check
+esac
+
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+[ "$branch" = "main" ] || exit 0
+
+lane=$(printf '%s' "$first" | sed -n "s/.*Merge branch 'feat\/\([^']*\)'.*/\1/p")
+[ -n "$lane" ] || lane=$(printf '%s' "$first" | sed -n "s/.*Merge branch '\([^']*\)'.*/\1/p")
+[ -n "$lane" ] || exit 0
+
+review=$(ls reviews/*"$lane"*.md 2>/dev/null | head -1 || true)
+if [ -z "$review" ]; then
+  review=$(git diff --cached --name-only --diff-filter=A 2>/dev/null | grep -E "^reviews/.*${lane}.*\.md$" | head -1 || true)
+fi
+
+if [ -z "$review" ]; then
+  cat >&2 <<EOF
+commit-msg: refusing to merge lane '$lane' into main — no review artifact.
+
+Expected: reviews/<bean-id>-$lane.md, written by a fresh reviewer agent (format: reviews/README.md).
+The reviewer runs the gate itself and ends the file with "VERDICT: pass"; findings become beans.
+
+Fix: start the reviewer, let it write the file, commit it, then merge again.
+EOF
+  exit 1
+fi
+
+if ! grep -q "VERDICT: pass" "$review" 2>/dev/null && ! git show ":$review" 2>/dev/null | grep -q "VERDICT: pass"; then
+  echo "commit-msg: $review exists but does not say 'VERDICT: pass' — a verdict without the gate table is not a pass." >&2
+  exit 1
+fi
+
+exit 0
