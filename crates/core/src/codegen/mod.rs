@@ -74,10 +74,17 @@ impl Default for Options {
 
 /// Targets that can write a `.d.ts` prop-type sidecar today.
 ///
-/// Phase 1 proves the information survives the trip for one target; a caller asking
+/// React, Solid, Vue, Svelte and Angular carry the prop declaration; a caller asking
 /// for types on any other target gets an error naming it instead of silence.
 pub fn supports_type_sidecar(target: &str) -> bool {
-    target == "react"
+    matches!(target, "react" | "solid" | "vue" | "svelte" | "angular")
+}
+
+/// Whether a target can carry prop types inline in its component file whenever
+/// types are requested (the SFC/template targets). React and Solid need
+/// `typescript: true` to switch from `.jsx` to `.tsx` first.
+pub fn types_inline_in_target(target: &str) -> bool {
+    matches!(target, "vue" | "svelte" | "angular")
 }
 
 /// The `.d.ts` declaration for one component and target.
@@ -93,15 +100,18 @@ pub fn generate_types(target: &str, component: &Value, path: &str) -> Result<Str
     }
     if !supports_type_sidecar(target) {
         return Err(format!(
-            "prop-type sidecars are not implemented for target \"{target}\" (supported: react)"
+            "prop-type sidecars are not implemented for target \"{target}\" (supported: react, solid, vue, svelte, angular)"
         ));
     }
-    Ok(types::emit_declaration(component, path))
+    Ok(types::emit_declaration_for(target, component, path))
 }
 
 /// The sidecar path for a component output: `src/card.lite.tsx` → `src/card.d.ts`.
 pub fn type_sidecar_path(rel: &str) -> String {
-    for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite", ".tsx", ".jsx", ".ts", ".js"] {
+    for suffix in [
+        ".lite.tsx", ".lite.jsx", ".lite.ts", ".lite", ".tsx", ".jsx", ".ts", ".js", ".vue",
+        ".svelte",
+    ] {
         if let Some(stem) = rel.strip_suffix(suffix) {
             return format!("{stem}.d.ts");
         }
@@ -117,6 +127,7 @@ pub(crate) fn component_extension(target: &str) -> &'static str {
         "svelte" => ".svelte",
         "vue" => ".vue",
         "html" => ".html",
+        "angular" => ".ts",
         _ => ".js",
     }
 }

@@ -112,14 +112,42 @@ fn untyped_component_declares_any_and_says_so() {
 }
 
 #[test]
-fn sidecar_is_a_react_only_artifact_in_phase_one() {
+fn sidecars_are_emitted_for_the_five_typed_targets() {
     let component = ir(CARD);
-    assert!(supports_type_sidecar("react"));
-    for target in ["svelte", "vue", "solid", "html"] {
+    for (target, label) in [
+        ("react", "React"),
+        ("solid", "Solid"),
+        ("vue", "Vue"),
+        ("svelte", "Svelte"),
+        ("angular", "Angular"),
+    ] {
+        assert!(supports_type_sidecar(target), "{target}");
+        let declaration = generate_types(target, &component, "card.lite.tsx")
+            .unwrap_or_else(|err| panic!("{target}: {err}"));
+        assert!(declaration.contains("export interface CardProps {"), "{target}: {declaration}");
+        assert!(
+            declaration.contains(&format!("for the {label} target.")),
+            "{target}: {declaration}"
+        );
+    }
+
+    // Vue, Svelte and Angular get target-shaped declarations.
+    let vue = generate_types("vue", &component, "card.lite.tsx").expect("vue");
+    assert!(vue.contains("import type { DefineComponent } from \"vue\";"), "{vue}");
+    assert!(vue.contains("declare const Card: DefineComponent<CardProps>;"), "{vue}");
+    let svelte = generate_types("svelte", &component, "card.lite.tsx").expect("svelte");
+    assert!(svelte.contains("export declare class Card {"), "{svelte}");
+    assert!(svelte.contains("$$prop_def: CardProps;"), "{svelte}");
+    let angular = generate_types("angular", &component, "card.lite.tsx").expect("angular");
+    assert!(angular.contains("export declare class Card {"), "{angular}");
+    assert!(angular.contains("  title: string;"), "{angular}");
+
+    for target in ["html", "qwik", "lit", "alpine", "mitosis"] {
         assert!(!supports_type_sidecar(target), "{target}");
         let err = generate_types(target, &component, "card.lite.tsx")
-            .expect_err("only react emits a sidecar in phase 1");
+            .expect_err("other targets have no type sidecar");
         assert!(err.contains(target), "{err}");
+        assert!(err.contains("supported: react, solid, vue, svelte, angular"), "{err}");
     }
 }
 
@@ -141,12 +169,32 @@ fn prop_types_never_change_the_emitted_component() {
         let mut without_types = typed.clone();
         without_types.as_object_mut().expect("object").remove("types");
 
-        for options in [Options::COMPAT, Options::MODERN] {
-            let out = generate("react", &typed, path, options).expect("generation");
-            let out_without = generate("react", &without_types, path, options).expect("generation");
-            assert_eq!(out, out_without, "types leaked into the output of {path}");
-            assert!(!out.contains("Props"), "types leaked into {path}:\n{out}");
-            assert!(!out.contains("interface "), "types leaked into {path}:\n{out}");
+        for target in ["react", "solid", "vue", "svelte", "angular"] {
+            for options in [
+                Options::COMPAT,
+                Options::MODERN,
+                Options::COMPAT.with_types(true),
+            ] {
+                let out = generate(target, &typed, path, options).expect("generation");
+                let out_without =
+                    generate(target, &without_types, path, options).expect("generation");
+                assert_eq!(
+                    out, out_without,
+                    "types leaked into the {target} output of {path}"
+                );
+                assert!(
+                    !out.contains("Props"),
+                    "types leaked into {target} {path}:\n{out}"
+                );
+                assert!(
+                    !out.contains("interface "),
+                    "types leaked into {target} {path}:\n{out}"
+                );
+                assert!(
+                    !out.contains("lang=\"ts\""),
+                    "types leaked into {target} {path}:\n{out}"
+                );
+            }
         }
     }
 }
@@ -187,16 +235,118 @@ fn compatibility_mode_never_carries_types() {
     // The build never combines the two, and the CLI refuses the combination, but the
     // gate must not depend on that: compat bytes stay type-free whatever is asked.
     let component = ir(CARD);
-    let compat = generate("react", &component, "card.lite.tsx", Options::COMPAT).expect("compat");
-    let compat_typed = generate(
-        "react",
-        &component,
+    for target in ["react", "solid", "vue", "svelte", "angular"] {
+        let compat =
+            generate(target, &component, "card.lite.tsx", Options::COMPAT).expect("compat");
+        let compat_typed = generate(
+            target,
+            &component,
+            "card.lite.tsx",
+            Options::COMPAT.with_types(true),
+        )
+        .expect("compat");
+        assert_eq!(compat, compat_typed, "{target}");
+        assert!(!compat_typed.contains("interface "), "{target}: {compat_typed}");
+    }
+}
+
+#[test]
+fn typed_inline_targets_carry_their_prop_annotations() {
+    let card = ir(CARD);
+    let plain = ir(PLAIN);
+
+    // Solid: same shape as React, typed `props` parameter + inline interface.
+    let solid = generate(
+        "solid",
+        &card,
         "card.lite.tsx",
-        Options::COMPAT.with_types(true),
+        Options::MODERN.with_types(true),
     )
-    .expect("compat");
-    assert_eq!(compat, compat_typed);
-    assert!(!compat_typed.contains("interface "), "{compat_typed}");
+    .expect("solid");
+    assert!(solid.contains("interface CardProps {"), "{solid}");
+    assert!(solid.contains("function Card(props: CardProps) {"), "{solid}");
+    let solid_plain = generate(
+        "solid",
+        &plain,
+        "plain.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("solid");
+    assert!(solid_plain.contains("function Plain(props: any) {"), "{solid_plain}");
+    assert!(!solid_plain.contains("interface "), "{solid_plain}");
+
+    // Vue: defineProps in <script setup lang="ts">, no runtime props array when
+    // a declared prop surface exists; untyped props stay any via the runtime array.
+    let vue = generate(
+        "vue",
+        &card,
+        "card.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("vue");
+    assert!(vue.contains("<script lang=\"ts\">"), "{vue}");
+    assert!(vue.contains("<script setup lang=\"ts\">"), "{vue}");
+    assert!(vue.contains("interface CardProps {"), "{vue}");
+    assert!(vue.contains("defineProps<CardProps>();"), "{vue}");
+    assert!(vue.contains("  status: \"on\" | \"off\";"), "{vue}");
+    assert!(!vue.contains("props: ["), "{vue}");
+    let vue_plain = generate(
+        "vue",
+        &plain,
+        "plain.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("vue");
+    assert!(vue_plain.contains("<script lang=\"ts\">"), "{vue_plain}");
+    assert!(!vue_plain.contains("script setup"), "{vue_plain}");
+    assert!(!vue_plain.contains("interface "), "{vue_plain}");
+
+    // Svelte: lang="ts" + typed `export let` annotations; optional props get
+    // `= undefined` so a consumer may omit them.
+    let svelte = generate(
+        "svelte",
+        &card,
+        "card.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("svelte");
+    assert!(svelte.contains("<script lang=\"ts\">"), "{svelte}");
+    assert!(svelte.contains("export let title: string;"), "{svelte}");
+    assert!(svelte.contains("export let count: number | undefined = undefined;"), "{svelte}");
+    assert!(svelte.contains("export let status: \"on\" | \"off\";"), "{svelte}");
+    assert!(svelte.contains("export let onSelect: (...args: any[]) => any;"), "{svelte}");
+    let svelte_plain = generate(
+        "svelte",
+        &plain,
+        "plain.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("svelte");
+    assert!(svelte_plain.contains("<script lang=\"ts\">"), "{svelte_plain}");
+    assert!(svelte_plain.contains("export let anything: any;"), "{svelte_plain}");
+
+    // Angular: typed @Input() fields on the generated class; @Output stays
+    // EventEmitter<any> because event-handler signatures remain Any.
+    let angular = generate(
+        "angular",
+        &card,
+        "card.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("angular");
+    assert!(angular.contains("@Input() title!: string;"), "{angular}");
+    assert!(angular.contains("@Input() count?: number;"), "{angular}");
+    assert!(angular.contains("@Input() status!: \"on\" | \"off\";"), "{angular}");
+    assert!(angular.contains("@Input() tags!: string[];"), "{angular}");
+    assert!(angular.contains("@Output() onSelect = new EventEmitter<any>();"), "{angular}");
+    let angular_plain = generate(
+        "angular",
+        &plain,
+        "plain.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("angular");
+    assert!(angular_plain.contains("@Input() anything!: any;"), "{angular_plain}");
 }
 
 #[test]

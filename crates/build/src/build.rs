@@ -53,8 +53,9 @@ struct Config {
     #[serde(default)]
     options: Option<Value>,
     /// Write a `<name>.d.ts` prop-type sidecar next to every component a target emits
-    /// that supports one (today: react). A per-target `options.<target>.types` request
-    /// works too and is exact: asking a target that cannot emit one is an error.
+    /// that supports one (react, solid, vue, svelte, angular). A per-target
+    /// `options.<target>.types` request works too and is exact: asking a target that
+    /// cannot emit one is an error.
     #[serde(default)]
     types: bool,
 }
@@ -558,7 +559,11 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
         return Err("no targets configured (targets missing or empty)".to_string());
     }
     for target in &targets {
-        mitosis_rs_core::project::validate_target(target)?;
+        // Angular is a first-class target for type emission (and components are
+        // emitted as TypeScript classes); the legacy project target list predates it.
+        if target != "angular" {
+            mitosis_rs_core::project::validate_target(target)?;
+        }
     }
 
     // Project root is the config file's directory, not the working directory:
@@ -667,14 +672,16 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                 let wants_sidecar = config.types || target_wants_types(&config.options, target);
                 if wants_sidecar && !mitosis_rs_core::codegen::supports_type_sidecar(target) {
                     failures.push(format!(
-                        "{rel} ({target}): prop-type sidecars are not implemented for this target (supported: react)"
+                        "{rel} ({target}): prop-type sidecars are not implemented for this target (supported: react, solid, vue, svelte, angular)"
                     ));
                     continue;
                 }
                 // A `.tsx` component shadows the `.d.ts` next to it, so when the output
                 // is TypeScript the component must carry the props declaration itself.
-                let options = mitosis_rs_core::codegen::Options::MODERN
-                    .with_types(wants_sidecar && typescript);
+                // Vue/Svelte/Angular carry their prop types inline whenever types are asked.
+                let inline_types = wants_sidecar
+                    && (typescript || mitosis_rs_core::codegen::types_inline_in_target(target));
+                let options = mitosis_rs_core::codegen::Options::MODERN.with_types(inline_types);
                 let code = match mitosis_rs_core::codegen::generate(target, &component, rel, options)
                 {
                     Ok(code) => code,
@@ -683,8 +690,13 @@ fn execute(args: BuildArgs) -> Result<bool, String> {
                         continue;
                     }
                 };
-                let output_rel =
+                let mut output_rel =
                     mitosis_rs_core::project::replace_component_extension(rel, target, typescript);
+                if target == "angular"
+                    && let Some(stem) = output_rel.strip_suffix(".js")
+                {
+                    output_rel = format!("{stem}.ts");
+                }
                 let output_path = out_root.join(target).join(&output_rel);
                 // Byte-equal to `mitosis-rs -t <target> <file>`: the CLI appends
                 // exactly one newline when writing to stdout.

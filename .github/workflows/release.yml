@@ -59,19 +59,20 @@ jobs:
           node-version: "22"
 
       # The prop-type declarations are a product artifact: a release must not ship a
-      # `.d.ts` or `.tsx` whose props do not type-check. The script checks both layouts
-      # (emitted .tsx and .jsx + .d.ts) with the exact npx tsc command. Exit 77 means
-      # typescript@5 or @types/react could not be fetched (no network) — reported as a
-      # warning, never silently skipped, and never a release failure caused by npm
-      # availability. A real type error is 1.
-      - name: Prop-type declarations type-check (tsc)
+      # component or `.d.ts` whose props do not type-check. The script checks all five
+      # typed targets with the real toolchains: tsc for React/Solid/Angular, vue-tsc
+      # for Vue, svelte-check for Svelte, including a wrong-usage negative consumer.
+      # Exit 77 means typescript@5 or a toolchain package could not be fetched (no
+      # network) — reported as a warning, never silently skipped, and never a release
+      # failure caused by npm availability. A real type error is 1.
+      - name: Prop-type declarations type-check (React, Solid, Vue, Svelte, Angular)
         shell: bash
         run: |
           set +e
           ./scripts/check-types.sh
           code=$?
           if [ "$code" -eq 77 ]; then
-            echo "::warning::check-types.sh is BLOCKED: typescript@5 or @types/react could not be fetched, so the .d.ts acceptance did not run"
+            echo "::warning::check-types.sh is BLOCKED: typescript@5 or a typed-target toolchain package could not be fetched, so the five-target type acceptance did not run"
             exit 0
           fi
           exit "$code"

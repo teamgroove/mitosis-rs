@@ -1335,6 +1335,7 @@ pub fn generate(
         }
     }
     let component = &comp;
+    let typed = options.types && options.modern;
     let (inputs, outputs) = collect_props(component);
     let mut ctx = Ctx {
         outputs: &outputs,
@@ -1462,10 +1463,25 @@ pub fn generate(
         fields.push(format!("  constructor({params}) {{}}"));
     }
     for input in &inputs {
+        let declared = super::types::declared_prop_type(component, input);
         if default_map.contains_key(input) {
+            let annotation = if typed {
+                match &declared {
+                    Some((ty, _)) => format!(": {ty}"),
+                    None => ": any".to_string(),
+                }
+            } else {
+                String::new()
+            };
             fields.push(format!(
-                "  @Input() {input} = defaultProps[\"{input}\"];"
+                "  @Input() {input}{annotation} = defaultProps[\"{input}\"];"
             ));
+        } else if typed {
+            match declared {
+                Some((ty, true)) => fields.push(format!("  @Input() {input}?: {ty};")),
+                Some((ty, false)) => fields.push(format!("  @Input() {input}!: {ty};")),
+                None => fields.push(format!("  @Input() {input}!: any;")),
+            }
         } else {
             fields.push(format!("  @Input() {input};"));
         }
