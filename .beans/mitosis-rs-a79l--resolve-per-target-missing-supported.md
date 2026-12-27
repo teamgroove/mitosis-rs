@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-a79l
 title: resolve `useTarget` per target (missing -> supported)
-status: todo
+status: in-progress
 type: feature
 priority: normal
 created_at: 2026-12-27T00:38:00Z
-updated_at: 2026-12-27T00:38:07Z
+updated_at: 2026-12-27T00:43:08Z
 parent: mitosis-rs-ks9p
 ---
 
