@@ -34,6 +34,12 @@ Everything else in lean-ctx follows the same shape: `ctx_symbol`, `ctx_callees`,
 - Builds and tests: `ctx_shell`, so only the summary enters the context.
 - Structural questions ("who calls this", "where does this type flow"): `ctx_callers`,
   `ctx_impact`, then `codegraph_explore`, then grep.
+- `codegraph_explore` only works with an index. It exists since 2026-12-27 (192 files, 2 696
+  nodes) and lives in `.codegraph/` (gitignored, local cache). A query like *"who calls
+  collect_hooks and where is the IR meta map written"* returns the blast radius with caller
+  counts plus the verbatim numbered source — cheaper and more complete than three
+  `ctx_search` calls. After a merge that touched `crates/`, run `codegraph sync` first; a
+  stale index answers with stale callers.
 - Raw `grep` only when ctx cannot answer, and then with a bounded pattern and a `timeout`.
 
 Measured on 2026-12-27: one lane without this rule made 109 raw shell calls and zero ctx calls;
