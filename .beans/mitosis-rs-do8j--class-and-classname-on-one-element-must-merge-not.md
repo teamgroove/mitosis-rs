@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-do8j
 title: '`class` and `className` on one element must merge, not overwrite'
-status: todo
+status: in-progress
 type: task
 priority: low
 created_at: 2026-12-27T03:04:37Z
-updated_at: 2026-12-27T03:04:37Z
+updated_at: 2026-12-27T03:19:54Z
 parent: mitosis-rs-71le
 ---
 

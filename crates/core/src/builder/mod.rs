@@ -81,6 +81,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     for stmt in &program.body {
         ctx.collect_metadata(stmt)?;
         ctx.collect_style(stmt)?;
+        ctx.collect_default_props(stmt)?;
     }
     for stmt in statements {
         if is_standalone_use_target_statement(stmt) {
@@ -3108,6 +3109,58 @@ export default function StyledTwoBody() {
             body_only["style"],
             "p { color: red; }\nspan { color: blue; }"
         );
+    }
+
+    #[test]
+    fn default_props_body_only() {
+        let ir = build(
+            r#"import { useDefaultProps } from '@builder.io/mitosis';
+export default function Defaults(props) {
+  useDefaultProps({ title: 'Hello', count: 3 });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let defaults = &ir["defaultProps"];
+        assert_eq!(defaults["title"]["code"], "'Hello'");
+        assert_eq!(defaults["title"]["type"], "property");
+        assert_eq!(defaults["title"]["propertyType"], "normal");
+        assert_eq!(defaults["count"]["code"], "3");
+    }
+
+    #[test]
+    fn default_props_toplevel_only() {
+        let ir = build(
+            r#"import { useDefaultProps } from '@builder.io/mitosis';
+useDefaultProps({ title: 'Hello', count: 3 });
+export default function Defaults(props) {
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let defaults = &ir["defaultProps"];
+        assert_eq!(defaults["title"]["code"], "'Hello'");
+        assert_eq!(defaults["count"]["code"], "3");
+        let imports = ir["imports"].as_array().expect("imports array");
+        assert!(imports.is_empty(), "mitosis import must be dropped: {imports:?}");
+    }
+
+    #[test]
+    fn default_props_toplevel_and_body_merge_with_body_winning() {
+        let ir = build(
+            r#"import { useDefaultProps } from '@builder.io/mitosis';
+useDefaultProps({ title: 'Module', count: 3, shared: 'module' });
+export default function Defaults(props) {
+  useDefaultProps({ count: 5, shared: 'body', active: true });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let defaults = &ir["defaultProps"];
+        assert_eq!(defaults["title"]["code"], "'Module'");
+        assert_eq!(defaults["count"]["code"], "5");
+        assert_eq!(defaults["shared"]["code"], "'body'");
+        assert_eq!(defaults["active"]["code"], "true");
     }
 
     #[test]
