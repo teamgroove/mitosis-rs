@@ -27,7 +27,8 @@ function escapeHtml(value) {
 
 export async function initPlayground() {
   const root = document.getElementById('pg-app');
-  if (!root) return;
+  if (!root || root.dataset.pgInit === 'true') return;
+  root.dataset.pgInit = 'true';
 
   const sourceEl = root.querySelector('#pg-source');
   const previewEl = root.querySelector('#pg-preview');

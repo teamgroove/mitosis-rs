@@ -1166,4 +1166,18 @@ export default function EscapedBox() {
         let out = generate(&component, "escaped.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(out.contains("content: \"\\`\\${x}\\`\";"), "{out}");
     }
+
+    #[test]
+    fn use_style_escapes_backslash_alongside_template_specials() {
+        let component = crate::build(
+            r#"import { useStyle } from '@builder.io/mitosis';
+export default function EscapedBox() {
+    useStyle('button { content: "`${x}`\\2192"; }');
+    return <button type="button">Button</button>;
+}"#,
+        )
+        .expect("valid component");
+        let out = generate(&component, "escaped.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("content: \"\\`\\${x}\\`\\\\2192\";"), "{out}");
+    }
 }

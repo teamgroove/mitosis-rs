@@ -59,18 +59,14 @@ const facts = [
         <p>
           <a href={withBase('/docs')} role="button">Read the docs</a>
           <a href={withBase('/targets')} role="button" class="secondary outline">Browse the 21 targets</a>
+          <a href={withBase('/examples')} role="button" class="secondary outline">Live</a>
         </p>
       </div>
       <figure class="hero-code">
-        <pre data-language="bash"><code>brew install teamgroove/tap/mitosis-rs
-
-mitosis-rs -t svelte counter.lite.tsx
-
+        <figcaption>Install once, compile to any target.</figcaption>
+        <pre data-language="bash"><code>brew install teamgroove/tap/mitosis-rs</code></pre>
+        <pre data-language="bash"><code>mitosis-rs -t svelte counter.lite.tsx
 cat counter.lite.tsx | mitosis-rs -t react</code></pre>
-        <figcaption>
-          Install once, compile to any target. The same binary backs the wasm component and the
-          HTTP API.
-        </figcaption>
       </figure>
     </div>
   </section>

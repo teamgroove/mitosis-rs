@@ -143,9 +143,10 @@ python3 scripts/bench-compare.py --quiet
 python3 scripts/bench-compare.py --quiet --runs 15 --json /tmp/bench.json
 ```
 
-The original CLI defaults to
-`/home/agents/workspace/projects/mitosis-wasm/node_modules/.bin/mitosis`; override
-with `--orig PATH` or `MITOSIS_ORIG`, and override the Rust binary with `--ours
-PATH` or `MITOSIS_RS`. The script prints the host (`nproc`-equivalent core
-count, CPU model, total RAM) at the top, reports any component/target that
-fails instead of skipping it, and exits non-zero if neither binary is found.
+The original CLI is resolved in this order: `--orig PATH`, `MITOSIS_ORIG`,
+`node_modules/.bin/mitosis` in the working directory (or at the repository root),
+then `mitosis` on `PATH`. The Rust binary is found through `target/release` or
+`cargo metadata`, or passed with `--ours PATH` / `MITOSIS_RS`. The script prints
+the host (`nproc`-equivalent core count, CPU model, total RAM) at the top, reports
+any component/target that fails instead of skipping it, and exits non-zero if
+either binary is missing.
