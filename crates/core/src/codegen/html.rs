@@ -1103,6 +1103,15 @@ fn build_script(
         lines.push(String::new());
     }
     lines.push("    let context = null;".to_string());
+    if let Some(get) = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object)
+    {
+        for var in get.keys() {
+            lines.push(format!("    let {var} = {{}};"));
+        }
+    }
     lines.push("    let nodesToDestroy = [];".to_string());
     lines.push("    let pendingUpdate = false;".to_string());
     lines.push(String::new());

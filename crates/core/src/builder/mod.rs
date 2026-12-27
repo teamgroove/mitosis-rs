@@ -263,15 +263,25 @@ fn parse_context_module(
                         PropertyKind::Set => "setter",
                         _ => "method",
                     };
+                    let raw = ctx.code_from_span(p.span)?;
+                    let code = strip_context_function_types(source, &raw, p.span.start, &p.value);
                     StateProperty {
-                        code: ctx.code_from_span(p.span)?.trim().to_string(),
+                        code: code.trim().to_string(),
                         property_type: kind.to_string(),
                         r#type: kind.to_string(),
                         extra: Map::new(),
                     }
                 } else {
+                    let code = match unwrap_paren(&p.value) {
+                        Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => {
+                            let span = p.value.span();
+                            let raw = ctx.code_from_span(span)?;
+                            strip_context_function_types(source, &raw, span.start, &p.value)
+                        }
+                        _ => ctx.print_expr(&p.value)?,
+                    };
                     StateProperty {
-                        code: ctx.print_expr(&p.value)?,
+                        code,
                         property_type: "normal".to_string(),
                         r#type: "property".to_string(),
                         extra: Map::new(),
@@ -318,6 +328,94 @@ fn parse_context_module(
         root.insert("type".to_string(), Value::String("reactive".to_string()));
     }
     Ok(Some(Value::Object(root)))
+}
+
+fn collect_formal_param_spans(source: &str, params: &FormalParameters, spans: &mut Vec<Span>) {
+    for item in &params.items {
+        if let Some(type_annotation) = &item.type_annotation {
+            spans.push(type_annotation.span);
+        }
+        if item.optional {
+            let start = item.pattern.span().end as usize;
+            let end = item
+                .type_annotation
+                .as_ref()
+                .map(|t| t.span.start as usize)
+                .or_else(|| item.initializer.as_ref().map(|i| i.span().start as usize))
+                .unwrap_or(item.span.end as usize);
+            if let Some(offset) = source
+                .get(start..end)
+                .and_then(|slice| slice.find('?'))
+            {
+                let pos = (start + offset) as u32;
+                spans.push(Span::new(pos, pos + 1));
+            }
+        }
+    }
+    if let Some(rest) = &params.rest
+        && let Some(type_annotation) = &rest.type_annotation
+    {
+        spans.push(type_annotation.span);
+    }
+}
+
+fn strip_context_function_types(
+    source: &str,
+    raw: &str,
+    base: u32,
+    expr: &Expression,
+) -> String {
+    let mut spans = Vec::new();
+    match unwrap_paren(expr) {
+        Expression::FunctionExpression(f) => {
+            if let Some(type_params) = &f.type_parameters {
+                spans.push(type_params.span);
+            }
+            if let Some(this_param) = &f.this_param {
+                spans.push(this_param.span);
+            }
+            collect_formal_param_spans(source, &f.params, &mut spans);
+            if let Some(return_type) = &f.return_type {
+                spans.push(return_type.span);
+            }
+        }
+        Expression::ArrowFunctionExpression(a) => {
+            if let Some(type_params) = &a.type_parameters {
+                spans.push(type_params.span);
+            }
+            collect_formal_param_spans(source, &a.params, &mut spans);
+            if let Some(return_type) = &a.return_type {
+                spans.push(return_type.span);
+            }
+        }
+        _ => return raw.to_string(),
+    }
+    let base_usize = base as usize;
+    let mut relative: Vec<(usize, usize)> = spans
+        .iter()
+        .filter_map(|span| {
+            let start = (span.start as usize).checked_sub(base_usize)?;
+            let end = (span.end as usize).checked_sub(base_usize)?;
+            (start < end && end <= raw.len()).then_some((start, end))
+        })
+        .collect();
+    relative.sort_unstable();
+    let mut out = String::with_capacity(raw.len());
+    let mut cursor = 0usize;
+    for (start, end) in relative {
+        let start = start.max(cursor);
+        if start >= end {
+            continue;
+        }
+        if start > cursor {
+            out.push_str(&raw[cursor..start]);
+        }
+        cursor = end;
+    }
+    if cursor < raw.len() {
+        out.push_str(&raw[cursor..]);
+    }
+    out
 }
 
 #[derive(Debug, Clone)]

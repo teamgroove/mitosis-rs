@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 /// Emits a Mitosis context module (`*.context.lite.ts`) as a React context.
 pub fn generate_context(context: &Value) -> Result<String, String> {
-    let object = super::render_context_object(context, convert_quotes)?;
+    let object = super::render_context_object(context)?;
     Ok(format!(
         "import {{ createContext }} from \"react\";\n\nexport default createContext({object});\n"
     ))

@@ -678,7 +678,7 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
 
 /// Emits a Mitosis context module (`*.context.lite.ts`) as a Solid context.
 pub fn generate_context(context: &Value) -> Result<String, String> {
-    let object = super::render_context_object(context, normalize_quotes)?;
+    let object = super::render_context_object(context)?;
     Ok(format!(
         "import {{ createContext }} from \"solid-js\";\n\nexport default createContext({object});\n"
     ))

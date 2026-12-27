@@ -73,6 +73,14 @@ pub(crate) fn rewrite_import_path(path: &str, target: &str, modern: bool) -> Str
     if !modern || !(path.starts_with("./") || path.starts_with("../")) {
         return path.to_string();
     }
+    // Context modules are emitted as plain JS modules for every target.
+    if path.contains(".context.lite") {
+        for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
+            if let Some(stem) = path.strip_suffix(suffix) {
+                return format!("{stem}.js");
+            }
+        }
+    }
     for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
         if let Some(stem) = path.strip_suffix(suffix) {
             return format!("{stem}{}", component_extension(target));
@@ -253,10 +261,7 @@ fn render_context_key(key: &str) -> String {
     }
 }
 
-pub(crate) fn render_context_object(
-    context: &Value,
-    normalize: impl Fn(&str) -> String,
-) -> Result<String, String> {
+pub(crate) fn render_context_object(context: &Value) -> Result<String, String> {
     let value = context
         .get("value")
         .and_then(Value::as_object)
@@ -274,10 +279,10 @@ pub(crate) fn render_context_object(
             .get("code")
             .and_then(Value::as_str)
             .unwrap_or("undefined");
-        let code = normalize(&dedent_context_code(code));
+        let rendered = dedent_context_code(code);
         let rendered = match kind {
-            "getter" | "method" | "setter" => code,
-            _ => format!("{}: {}", render_context_key(key), code),
+            "getter" | "method" | "setter" => rendered,
+            _ => format!("{}: {}", render_context_key(key), rendered),
         };
         entries.push(rendered);
     }
@@ -498,11 +503,14 @@ export default function TargetOnly() {
 
 export default createContext({
     foo: 'bar',
-    get fooUpperCase() {
+    get fooUpperCase(): string {
         return this.foo.toUpperCase();
     },
-    someMethod() {
-        return this.fooUpperCase.toLowerCase();
+    someMethod(prefix: string): string {
+        return prefix + this.fooUpperCase.toLowerCase();
+    },
+    label(): string {
+        return "it's fine";
     },
 });"#;
         let context = build(source).expect("valid context module");
@@ -510,13 +518,22 @@ export default createContext({
         assert_eq!(context["name"], "Context");
         assert_eq!(context["value"]["foo"]["code"], "'bar'");
         assert_eq!(context["value"]["fooUpperCase"]["type"], "getter");
+        assert!(
+            !context["value"]["fooUpperCase"]["code"]
+                .as_str()
+                .unwrap()
+                .contains(": string")
+        );
         assert_eq!(context["value"]["someMethod"]["type"], "method");
 
         let path = "src/theme.context.lite.ts";
         let react = generate("react", &context, path, Options::MODERN).expect("react context");
         assert!(react.contains("import { createContext } from \"react\";"), "{react}");
-        assert!(react.contains("foo: \"bar\""), "{react}");
+        assert!(react.contains("foo: 'bar'"), "{react}");
         assert!(react.contains("get fooUpperCase()"), "{react}");
+        assert!(react.contains("someMethod(prefix)"), "{react}");
+        assert!(react.contains("\"it's fine\""), "{react}");
+        assert!(!react.contains(": string"), "{react}");
 
         let solid = generate("solid", &context, path, Options::MODERN).expect("solid context");
         assert!(solid.contains("from \"solid-js\""), "{solid}");

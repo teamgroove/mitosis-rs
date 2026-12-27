@@ -1043,7 +1043,7 @@ fn state_kind(val: &Value) -> &str {
 
 /// Emits a Mitosis context module (`*.context.lite.ts`) as a Svelte context key.
 pub fn generate_context(context: &Value) -> Result<String, String> {
-    let object = super::render_context_object(context, normalize_quotes)?;
+    let object = super::render_context_object(context)?;
     let name = context
         .get("name")
         .and_then(Value::as_str)

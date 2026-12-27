@@ -40,6 +40,12 @@ pub fn component_extension(target: &str, typescript: bool) -> &'static str {
 }
 
 pub fn replace_component_extension(rel: &str, target: &str, typescript: bool) -> String {
+    // Context modules are plain JS modules for every target (never SFC files).
+    if is_context_path(rel)
+        && let Some(stem) = rel.strip_suffix(".lite.ts")
+    {
+        return format!("{stem}.js");
+    }
     let extension = component_extension(target, typescript);
     for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
         if let Some(stem) = rel.strip_suffix(suffix) {
