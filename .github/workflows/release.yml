@@ -1,6 +1,9 @@
 name: Build, release, registry
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     tags:
       - "v*"
@@ -46,6 +49,10 @@ jobs:
 
       - name: clippy -D warnings
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Check bundled Python component is up to date
+        shell: bash
+        run: ./scripts/check-python-component.sh
 
   build:
     name: build (${{ matrix.target }})
@@ -293,6 +300,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: wasm32-wasip2
+
+      - name: Check bundled Python component is up to date
+        shell: bash
+        run: ./scripts/check-python-component.sh
 
       - uses: actions/setup-node@v4
         with:

@@ -31,6 +31,6 @@ scripts/check-python-component.sh
 scripts/check-python-component.sh --refresh
 ```
 
-The check fails with both hashes and sizes when the bundled component is stale or mismatched.
+The check fails with both hashes and sizes when the bundled component is stale or mismatched. It runs automatically in the `test` and `extras` jobs of `.github/workflows/release.yml` (both install the `wasm32-wasip2` target) on pull requests, pushes to `main` and tag releases, so drift fails CI; hosts without the target must skip it explicitly because the script exits non-zero.
 
 Boundary: **`build` does not belong in the Component** (glob/config, filesystem); it exports only `compile`, `emit-ir`, and `targets` (purely text-based). Project build stays with the WASI CLI/binary (`mitosis-rs-build`).
