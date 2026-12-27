@@ -252,6 +252,17 @@ fn collect_css(node: &mut Value, styles: &mut Vec<(String, super::css::CssObject
     }
 }
 
+fn ref_stubs(component: &Value) -> Vec<(String, String)> {
+    let mut refs: Vec<(String, String)> = super::refs_of(component)
+        .into_iter()
+        .map(|entry| (entry.name, convert_quotes(&entry.argument)))
+        .collect();
+    if super::is_forward_ref(component) && !refs.iter().any(|(name, _)| name == "ref") {
+        refs.push(("ref".to_string(), "null".to_string()));
+    }
+    refs
+}
+
 fn generate_impl(component: &Value) -> String {
     let mut comp = component.clone();
     let mut styles = Vec::new();
@@ -286,8 +297,14 @@ fn generate_impl(component: &Value) -> String {
     let body = collapse_ws_keep_edges(&body);
     let state = render_state(&comp);
     let ret = format_template_return(&body);
+    let mut ref_lines = String::new();
+    for (name, argument) in ref_stubs(&comp) {
+        ref_lines.push_str(&format!(
+            "  const {name} = {{ current: {argument} }};\n"
+        ));
+    }
     format!(
-        "export default function template(props) {{\n  let state = {state};\n\n{ret}\n}}\n"
+        "export default function template(props) {{\n{ref_lines}  let state = {state};\n\n{ret}\n}}\n"
     )
 }
 
@@ -362,7 +379,7 @@ fn render_block(node: &Value) -> String {
     }
     if let Some(binds) = bindings(node) {
         for (key, binding) in binds {
-            if key == "_text" || key == "css" || is_event_key(key) {
+            if key == "_text" || key == "css" || key == "ref" || is_event_key(key) {
                 continue;
             }
             let Some(code) = binding.get("code").and_then(Value::as_str) else {
@@ -999,4 +1016,38 @@ fn expr_doc_inner(code: &str) -> Doc {
         return chain_doc(&head, &segments);
     }
     Doc::Text(code.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USE_REF: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        focus() {
+            inputRef.current?.focus();
+        },
+    });
+    return <input ref={inputRef} onBlur={() => state.focus()} value={props.value} />;
+}"#;
+
+    const FORWARD_REF: &str = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+
+    #[test]
+    fn use_ref_and_forward_ref_emit_safe_no_op() {
+        let component = crate::build(USE_REF).expect("valid component");
+        let out = generate(&component, "ref.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("const inputRef = { current: null };"), "{out}");
+        assert!(!out.contains("ref=\"${inputRef}\""), "{out}");
+
+        let component = crate::build(FORWARD_REF).expect("valid component");
+        let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("const ref = { current: null };"), "{out}");
+        assert!(!out.contains("ref=\"${ref}\""), "{out}");
+    }
 }

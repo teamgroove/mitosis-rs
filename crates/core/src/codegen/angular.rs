@@ -131,10 +131,73 @@ fn replace_namespace_refs(code: &str, namespace: &str, prefix: &str) -> String {
     out
 }
 
-fn class_code(code: &str) -> String {
+fn ref_stubs(component: &Value) -> Vec<(String, String)> {
+    let mut refs: Vec<(String, String)> = super::refs_of(component)
+        .into_iter()
+        .map(|entry| (entry.name, entry.argument))
+        .collect();
+    if super::is_forward_ref(component) && !refs.iter().any(|(name, _)| name == "ref") {
+        refs.push(("ref".to_string(), "null".to_string()));
+    }
+    refs
+}
+
+fn rewrite_ref_identifiers(code: &str, ref_names: &[String]) -> String {
+    if ref_names.is_empty() {
+        return code.to_string();
+    }
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len() + 16);
+    let mut i = 0usize;
+    let mut prev_sig: Option<char> = None;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' || c == '`' {
+            let quote = c;
+            out.push(c);
+            i += 1;
+            while i < chars.len() {
+                let ch = chars[i];
+                out.push(ch);
+                i += 1;
+                if ch == '\\' && i < chars.len() {
+                    out.push(chars[i]);
+                    i += 1;
+                } else if ch == quote {
+                    break;
+                }
+            }
+            prev_sig = Some(quote);
+            continue;
+        }
+        if is_ident_start(c) && (i == 0 || !is_ident_char(chars[i - 1])) {
+            let start = i;
+            i += 1;
+            while i < chars.len() && is_ident_char(chars[i]) {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect();
+            if prev_sig != Some('.') && ref_names.iter().any(|name| name == &ident) {
+                out.push_str("this.");
+            }
+            out.push_str(&ident);
+            prev_sig = Some('a');
+            continue;
+        }
+        if !c.is_whitespace() {
+            prev_sig = Some(c);
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn class_code(code: &str, ref_names: &[String]) -> String {
     let code = replace_namespace_refs(code, "state", "this.");
     let code = replace_namespace_refs(&code, "props", "this.");
-    normalize_quotes(&code)
+    let code = normalize_quotes(&code);
+    rewrite_ref_identifiers(&code, ref_names)
 }
 
 fn template_code(code: &str, outputs: &[String]) -> String {
@@ -201,6 +264,7 @@ fn state_lines(component: &Value) -> Vec<String> {
     let Some(state) = component.get("state").and_then(Value::as_object) else {
         return Vec::new();
     };
+    let ref_names: Vec<String> = ref_stubs(component).into_iter().map(|(name, _)| name).collect();
     let mut properties = Vec::new();
     let mut getters = Vec::new();
     let mut methods = Vec::new();
@@ -209,7 +273,7 @@ fn state_lines(component: &Value) -> Vec<String> {
         let code = val.get("code").and_then(Value::as_str).unwrap_or("0");
         match kind {
             "getter" => {
-                let transformed = class_code(code);
+                let transformed = class_code(code, &ref_names);
                 let mut lines = indent_block(&transformed, 2);
                 if lines.is_empty() {
                     lines.push(format!("  get {key}() {{}}"));
@@ -217,14 +281,14 @@ fn state_lines(component: &Value) -> Vec<String> {
                 getters.extend(lines);
             }
             "method" | "setter" => {
-                let transformed = class_code(code);
+                let transformed = class_code(code, &ref_names);
                 methods.extend(indent_block(&transformed, 2));
             }
             "function" => {
-                methods.push(format!("  {key} = {};", class_code(code)));
+                methods.push(format!("  {key} = {};", class_code(code, &ref_names)));
             }
             _ => {
-                properties.push(format!("  {key} = {};", class_code(code)));
+                properties.push(format!("  {key} = {};", class_code(code, &ref_names)));
             }
         }
     }
@@ -577,7 +641,7 @@ fn render_attrs(node: &Value, ctx: &Ctx) -> Vec<String> {
     let mut events: Vec<String> = Vec::new();
     if let Some(b) = bindings(node) {
         for (key, val) in b {
-            if matches!(key.as_str(), "_text" | "css" | "when" | "each" | "key") {
+            if matches!(key.as_str(), "_text" | "css" | "when" | "each" | "key" | "ref") {
                 continue;
             }
             if val.get("type").and_then(Value::as_str) == Some("spread") {
@@ -1158,8 +1222,8 @@ fn default_props_lines(component: &Value) -> Vec<String> {
 }
 
 
-fn transform_hook_lines(code: &str, base: usize) -> Vec<String> {
-    let normalized = class_code(code);
+fn transform_hook_lines(code: &str, base: usize, ref_names: &[String]) -> Vec<String> {
+    let normalized = class_code(code, ref_names);
     let mut out = Vec::new();
     let mut depth = 0usize;
     for raw in normalized.lines() {
@@ -1205,6 +1269,7 @@ fn hook_entries<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
 }
 
 fn hook_methods(component: &Value) -> Vec<Vec<String>> {
+    let ref_names: Vec<String> = ref_stubs(component).into_iter().map(|(name, _)| name).collect();
     let mut methods = Vec::new();
     let on_mount = hook_entries(component, "onMount");
     if !on_mount.is_empty() {
@@ -1212,7 +1277,7 @@ fn hook_methods(component: &Value) -> Vec<Vec<String>> {
         lines.push("    if (typeof window !== \"undefined\") {".to_string());
         for hook in on_mount {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-            lines.extend(transform_hook_lines(code, 6));
+            lines.extend(transform_hook_lines(code, 6, &ref_names));
         }
         lines.push("    }".to_string());
         lines.push("  }".to_string());
@@ -1223,7 +1288,7 @@ fn hook_methods(component: &Value) -> Vec<Vec<String>> {
         let mut lines = vec!["  ngOnDestroy() {".to_string()];
         for hook in on_unmount {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-            lines.extend(transform_hook_lines(code, 4));
+            lines.extend(transform_hook_lines(code, 4, &ref_names));
         }
         lines.push("  }".to_string());
         methods.push(lines);
@@ -1234,7 +1299,7 @@ fn hook_methods(component: &Value) -> Vec<Vec<String>> {
         lines.push("    if (typeof window !== \"undefined\") {".to_string());
         for hook in on_update {
             let code = hook.get("code").and_then(Value::as_str).unwrap_or("");
-            lines.extend(transform_hook_lines(code, 6));
+            lines.extend(transform_hook_lines(code, 6, &ref_names));
         }
         lines.push("    }".to_string());
         lines.push("  }".to_string());
@@ -1393,6 +1458,12 @@ pub fn generate(
     for output in &outputs {
         fields.push(format!("  @Output() {output} = new EventEmitter<any>();"));
     }
+    for (name, argument) in ref_stubs(component) {
+        fields.push(format!(
+            "  {name}: any = {{ current: {} }};",
+            normalize_quotes(&argument)
+        ));
+    }
     if !fields.is_empty() {
         groups.push(fields);
     }
@@ -1430,4 +1501,41 @@ pub fn generate(
         out.push_str(&format!("export class {name}Module {{}}\n"));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USE_REF: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        focus() {
+            inputRef.current?.focus();
+        },
+    });
+    return <input ref={inputRef} onBlur={() => state.focus()} value={props.value} />;
+}"#;
+
+    const FORWARD_REF: &str = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+
+    #[test]
+    fn use_ref_and_forward_ref_emit_safe_no_op() {
+        let component = crate::build(USE_REF).expect("valid component");
+        let out = generate(&component, "ref.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("inputRef: any = { current: null };"), "{out}");
+        assert!(out.contains("this.inputRef.current?.focus();"), "{out}");
+        assert!(!out.contains("[attr.ref]"), "{out}");
+        assert!(!out.contains("data-ref"), "{out}");
+
+        let component = crate::build(FORWARD_REF).expect("valid component");
+        let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("ref: any = { current: null };"), "{out}");
+        assert!(!out.contains("[attr.ref]"), "{out}");
+        assert!(!out.contains("data-ref"), "{out}");
+    }
 }

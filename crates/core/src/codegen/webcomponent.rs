@@ -171,6 +171,17 @@ fn rewrite_refs(code: &str, prefix: &str, context_vars: &[String]) -> String {
     out
 }
 
+fn ref_stubs(component: &Value) -> Vec<(String, String)> {
+    let mut refs: Vec<(String, String)> = super::refs_of(component)
+        .into_iter()
+        .map(|entry| (entry.name, normalize_quotes(&entry.argument)))
+        .collect();
+    if super::is_forward_ref(component) && !refs.iter().any(|(name, _)| name == "ref") {
+        refs.push(("ref".to_string(), "null".to_string()));
+    }
+    refs
+}
+
 fn split_line_statements(line: &str) -> Vec<String> {
     let mut res = Vec::new();
     let mut cur = String::new();
@@ -1078,7 +1089,7 @@ fn render_node(
     keys.sort_by_key(|k| is_event_key(k) as u8);
 
     for key in keys {
-        if key == "css" || key == "_text" {
+        if key == "css" || key == "_text" || key == "ref" {
             continue;
         }
         let binding = match binding_value(node, &key) {
@@ -1129,8 +1140,6 @@ fn render_node(
                     event, fn_name, event, fn_name
                 ),
             );
-        } else if key == "ref" {
-            extra_attrs.push(("data-ref".to_string(), format!("undefined-{raw_code}")));
         } else if key == "style" {
             let normalized = normalize_quotes(raw_code);
             let use_value = rewrite_refs(&normalized, "this", &opts.context_vars);
@@ -1499,6 +1508,13 @@ fn generate_impl(component: &Value, modern: bool) -> String {
         lines.extend(imports);
         lines.push(String::new());
     }
+    let ref_stubs = ref_stubs(component);
+    if !ref_stubs.is_empty() {
+        for (ref_name, argument) in &ref_stubs {
+            lines.push(format!("const {ref_name} = {{ current: {argument} }};"));
+        }
+        lines.push(String::new());
+    }
 
     lines.push("/**".to_string());
     lines.push(" * Usage:".to_string());
@@ -1773,4 +1789,40 @@ fn generate_impl(component: &Value, modern: bool) -> String {
         "customElements.define(\"{define_tag}\", {class_name});"
     ));
     lines.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USE_REF: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        focus() {
+            inputRef.current?.focus();
+        },
+    });
+    return <input ref={inputRef} onBlur={() => state.focus()} value={props.value} />;
+}"#;
+
+    const FORWARD_REF: &str = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+
+    #[test]
+    fn use_ref_and_forward_ref_emit_safe_no_op() {
+        let component = crate::build(USE_REF).expect("valid component");
+        let out = generate(&component, "ref.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("const inputRef = { current: null };"), "{out}");
+        assert!(!out.contains("data-ref"), "{out}");
+        assert!(!out.contains("undefined-inputRef"), "{out}");
+
+        let component = crate::build(FORWARD_REF).expect("valid component");
+        let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(out.contains("const ref = { current: null };"), "{out}");
+        assert!(!out.contains("data-ref"), "{out}");
+        assert!(!out.contains("undefined-ref"), "{out}");
+    }
 }

@@ -13,6 +13,21 @@ pub fn generate(
         .and_then(Value::as_str)
         .unwrap_or("MitosisComponent");
 
+    let mut ref_names: Vec<String> = super::refs_of(component)
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    if super::is_forward_ref(component) && !ref_names.iter().any(|name| name == "ref") {
+        ref_names.push("ref".to_string());
+    }
+    let mut comp = component.clone();
+    if !ref_names.is_empty() {
+        super::walk_code_strings(&mut comp, &mut |code| {
+            *code = rewrite_swift_refs(code, &ref_names);
+        });
+    }
+    let component = &comp;
+
     let props = collect_props(component);
     let state = component.get("state").and_then(Value::as_object);
 
@@ -563,6 +578,84 @@ fn remove_single_arrow_parens(code: &str) -> String {
     out
 }
 
+fn rewrite_swift_refs(code: &str, ref_names: &[String]) -> String {
+    if ref_names.is_empty() {
+        return code.to_string();
+    }
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len() + 16);
+    let mut i = 0usize;
+    let mut prev_sig: Option<char> = None;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' || c == '`' {
+            let quote = c;
+            out.push(c);
+            i += 1;
+            while i < chars.len() {
+                let ch = chars[i];
+                out.push(ch);
+                i += 1;
+                if ch == '\\' && i < chars.len() {
+                    out.push(chars[i]);
+                    i += 1;
+                } else if ch == quote {
+                    break;
+                }
+            }
+            prev_sig = Some(quote);
+            continue;
+        }
+        if is_ident_part(c) && (i == 0 || !is_ident_part(chars[i - 1])) {
+            let start = i;
+            while i < chars.len() && is_ident_part(chars[i]) {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect();
+            let preceded_by_dot = prev_sig == Some('.');
+            if !preceded_by_dot && ref_names.iter().any(|name| name == &ident) {
+                let mut j = i;
+                while j < chars.len() && chars[j].is_whitespace() {
+                    j += 1;
+                }
+                let mut k = j;
+                if chars.get(k) == Some(&'?') {
+                    k += 1;
+                    while k < chars.len() && chars[k].is_whitespace() {
+                        k += 1;
+                    }
+                }
+                if chars.get(k) == Some(&'.') {
+                    let mut m = k + 1;
+                    while m < chars.len() && chars[m].is_whitespace() {
+                        m += 1;
+                    }
+                    let member_start = m;
+                    while m < chars.len() && is_ident_part(chars[m]) {
+                        m += 1;
+                    }
+                    let member: String = chars[member_start..m].iter().collect();
+                    if member == "current" {
+                        i = m;
+                    }
+                }
+                out.push_str("Optional<Any>.none");
+                prev_sig = Some('e');
+                continue;
+            }
+            out.push_str(&ident);
+            prev_sig = Some('a');
+            continue;
+        }
+        if !c.is_whitespace() {
+            prev_sig = Some(c);
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 fn process_code(code: &str, _state: Option<&serde_json::Map<String, Value>>) -> String {
     let converted = single_to_double_quotes(code);
     let refs = replace_state_props_refs(&converted);
@@ -983,4 +1076,38 @@ fn replace_self_with_dollar(code: &str) -> String {
         i += 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USE_REF: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        focus() {
+            inputRef.current?.focus();
+        },
+    });
+    return <input ref={inputRef} onBlur={() => state.focus()} value={props.value} />;
+}"#;
+
+    const FORWARD_REF: &str = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+
+    #[test]
+    fn use_ref_and_forward_ref_emit_no_dangling_refs() {
+        let component = crate::build(USE_REF).expect("valid component");
+        let out = generate(&component, "ref.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(!out.contains("inputRef"), "{out}");
+        assert!(out.contains("Optional<Any>.none"), "{out}");
+
+        let component = crate::build(FORWARD_REF).expect("valid component");
+        let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(!out.contains("ref.current"), "{out}");
+        assert!(!out.contains("ref="), "{out}");
+    }
 }

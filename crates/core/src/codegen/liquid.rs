@@ -496,6 +496,90 @@ fn format_doc(doc: &Doc, indent: usize, out: &mut Vec<String>) {
     }
 }
 
+fn ref_names(component: &Value) -> Vec<String> {
+    let mut names: Vec<String> = super::refs_of(component)
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    if super::is_forward_ref(component) && !names.iter().any(|name| name == "ref") {
+        names.push("ref".to_string());
+    }
+    names
+}
+
+fn code_mentions_ref(code: &str, names: &[String]) -> bool {
+    if names.is_empty() {
+        return false;
+    }
+    let chars: Vec<char> = code.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' || c == '"' || c == '`' {
+            let quote = c;
+            i += 1;
+            while i < chars.len() {
+                let ch = chars[i];
+                i += 1;
+                if ch == '\\' && i < chars.len() {
+                    i += 1;
+                } else if ch == quote {
+                    break;
+                }
+            }
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == '_' || c == '$' {
+            let start = i;
+            i += 1;
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '$')
+            {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if names.iter().any(|name| name == &word) {
+                return true;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn strip_ref_bindings(node: &mut Value, names: &[String]) {
+    if let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut) {
+        for (key, binding) in bindings.iter_mut() {
+            let mentions = binding
+                .get("code")
+                .and_then(Value::as_str)
+                .is_some_and(|code| code_mentions_ref(code, names));
+            if (key == "ref" || mentions)
+                && let Some(obj) = binding.as_object_mut()
+            {
+                obj.insert("code".to_string(), Value::String("(".to_string()));
+            }
+        }
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children.iter_mut() {
+            strip_ref_bindings(child, names);
+        }
+    }
+    if let Some(else_val) = node.get_mut("meta").and_then(|m| m.get_mut("else")) {
+        match else_val {
+            Value::Array(items) => {
+                for item in items.iter_mut() {
+                    strip_ref_bindings(item, names);
+                }
+            }
+            Value::Object(_) => strip_ref_bindings(else_val, names),
+            _ => {}
+        }
+    }
+}
+
 pub fn generate(
     component: &Value,
     _path: &str,
@@ -506,6 +590,14 @@ pub fn generate(
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             collect_css_node(child, &mut styles);
+        }
+    }
+    let ref_names = ref_names(&comp);
+    if !ref_names.is_empty()
+        && let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut)
+    {
+        for child in children.iter_mut() {
+            strip_ref_bindings(child, &ref_names);
         }
     }
     let css = css_to_string(&styles);
@@ -533,4 +625,37 @@ pub fn generate(
         out.push('\n');
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USE_REF: &str = r#"import { useRef, useStore } from '@builder.io/mitosis';
+export default function RefBox(props) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const state = useStore({
+        focus() {
+            inputRef.current?.focus();
+        },
+    });
+    return <div><input ref={inputRef} onBlur={() => state.focus()} /><span>{inputRef.current.value}</span></div>;
+}"#;
+
+    const FORWARD_REF: &str = r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef(function ForwardInput(props, ref) {
+    return <input ref={ref} value={props.value} />;
+});"#;
+
+    #[test]
+    fn use_ref_and_forward_ref_emit_no_refs() {
+        let component = crate::build(USE_REF).expect("valid component");
+        let out = generate(&component, "ref.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(!out.contains("inputRef"), "{out}");
+        assert!(!out.contains("ref="), "{out}");
+
+        let component = crate::build(FORWARD_REF).expect("valid component");
+        let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
+        assert!(!out.contains("ref"), "{out}");
+    }
 }
