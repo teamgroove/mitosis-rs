@@ -74,6 +74,14 @@ pub(crate) fn rewrite_import_path(path: &str, target: &str, modern: bool) -> Str
     if !modern || !(path.starts_with("./") || path.starts_with("../")) {
         return path.to_string();
     }
+    // Context modules are emitted as plain JS modules for every target.
+    if path.contains(".context.lite") {
+        for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
+            if let Some(stem) = path.strip_suffix(suffix) {
+                return format!("{stem}.js");
+            }
+        }
+    }
     for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
         if let Some(stem) = path.strip_suffix(suffix) {
             return format!("{stem}{}", component_extension(target));
@@ -208,12 +216,139 @@ fn resolve_target_blocks(target: &str, component: &Value) -> Result<Value, Strin
         }
     }
 
+fn is_context_module(component: &Value) -> bool {
+    component.get("@type").and_then(Value::as_str) == Some("@builder.io/mitosis/context")
+}
+
+fn dedent_context_code(code: &str) -> String {
+    let trimmed = code.trim();
+    let lines: Vec<&str> = trimmed.lines().collect();
+    if lines.len() <= 1 {
+        return trimmed.to_string();
+    }
+    let indent = lines
+        .iter()
+        .skip(1)
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.chars().take_while(|c| c.is_whitespace()).count())
+        .min()
+        .unwrap_or(0);
+    lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            if index == 0 {
+                line.trim_end().to_string()
+            } else if line.trim().is_empty() {
+                String::new()
+            } else {
+                line.get(indent..).unwrap_or(line).trim_end().to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn render_context_key(key: &str) -> String {
+    let mut chars = key.chars();
+    let valid = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    if valid {
+        key.to_string()
+    } else {
+        format!("\"{}\"", key.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+}
+
+pub(crate) fn render_context_object(context: &Value) -> Result<String, String> {
+    let value = context
+        .get("value")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "context module has no value object".to_string())?;
+    if value.is_empty() {
+        return Ok("{}".to_string());
+    }
+    let mut entries = Vec::new();
+    for (key, entry) in value {
+        let kind = entry
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("property");
+        let code = entry
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("undefined");
+        let rendered = dedent_context_code(code);
+        let rendered = match kind {
+            "getter" | "method" | "setter" => rendered,
+            _ => format!("{}: {}", render_context_key(key), rendered),
+        };
+        entries.push(rendered);
+    }
+    let body = entries
+        .iter()
+        .map(|entry| {
+            entry
+                .lines()
+                .map(|line| format!("  {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect::<Vec<_>>()
+        .join(",\n");
+    Ok(format!("{{\n{body},\n}}"))
+}
+
+fn context_name_from_path(path: &str) -> Option<String> {
+    let base = path.rsplit(['/', '\\']).next()?;
+    if !base.contains(".context.") {
+        return None;
+    }
+    let stem = base.split('.').next()?;
+    let mut out = String::new();
+    let mut upper = true;
+    for c in stem.chars() {
+        if c.is_ascii_alphanumeric() {
+            if upper {
+                out.push(c.to_ascii_uppercase());
+                upper = false;
+            } else {
+                out.push(c);
+            }
+        } else {
+            upper = true;
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 pub fn generate(
     target: &str,
     component: &Value,
     path: &str,
     options: Options,
 ) -> Result<String, String> {
+    if is_context_module(component) {
+        let mut effective = component.clone();
+        if let Some(name) = context_name_from_path(path)
+            && let Some(map) = effective.as_object_mut()
+        {
+            map.insert("name".to_string(), Value::String(name));
+        }
+        let context = &effective;
+        return match target {
+            "react" => react::generate_context(context),
+            "solid" => solid::generate_context(context),
+            "svelte" => svelte::generate_context(context),
+            "vue" => vue::generate_context(context),
+            "html" => html::generate_context(context),
+            other => Err(format!(
+                "context modules are not supported for target \"{other}\" (supported: react, solid, svelte, vue; html emits a no-op placeholder)"
+            )),
+        };
+    }
     let resolved = resolve_target_blocks(target, component)?;
     let component = &resolved;
     match target {
@@ -361,5 +496,63 @@ export default function TargetOnly() {
         let err = generate("svelte", &component, "only.lite.tsx", Options::COMPAT)
             .expect_err("missing default must be reported");
         assert!(err.contains("useTarget"), "{err}");
+    }
+
+    #[test]
+    fn create_context_module_emits_target_primitives() {
+        let source = r#"import { createContext } from '@builder.io/mitosis';
+
+export default createContext({
+    foo: 'bar',
+    get fooUpperCase(): string {
+        return this.foo.toUpperCase();
+    },
+    someMethod(prefix: string): string {
+        return prefix + this.fooUpperCase.toLowerCase();
+    },
+    label(): string {
+        return "it's fine";
+    },
+});"#;
+        let context = build(source).expect("valid context module");
+        assert_eq!(context["@type"], "@builder.io/mitosis/context");
+        assert_eq!(context["name"], "Context");
+        assert_eq!(context["value"]["foo"]["code"], "'bar'");
+        assert_eq!(context["value"]["fooUpperCase"]["type"], "getter");
+        assert!(
+            !context["value"]["fooUpperCase"]["code"]
+                .as_str()
+                .unwrap()
+                .contains(": string")
+        );
+        assert_eq!(context["value"]["someMethod"]["type"], "method");
+
+        let path = "src/theme.context.lite.ts";
+        let react = generate("react", &context, path, Options::MODERN).expect("react context");
+        assert!(react.contains("import { createContext } from \"react\";"), "{react}");
+        assert!(react.contains("foo: 'bar'"), "{react}");
+        assert!(react.contains("get fooUpperCase()"), "{react}");
+        assert!(react.contains("someMethod(prefix)"), "{react}");
+        assert!(react.contains("\"it's fine\""), "{react}");
+        assert!(!react.contains(": string"), "{react}");
+
+        let solid = generate("solid", &context, path, Options::MODERN).expect("solid context");
+        assert!(solid.contains("from \"solid-js\""), "{solid}");
+        assert!(solid.contains("createContext("), "{solid}");
+
+        let svelte = generate("svelte", &context, path, Options::MODERN).expect("svelte context");
+        assert!(svelte.contains("Theme:"), "{svelte}");
+        assert!(svelte.contains("key"), "{svelte}");
+
+        let vue = generate("vue", &context, path, Options::MODERN).expect("vue context");
+        assert!(vue.contains("Theme:"), "{vue}");
+        assert!(vue.contains("Symbol()"), "{vue}");
+
+        let html = generate("html", &context, path, Options::MODERN).expect("html placeholder");
+        assert!(html.contains("export default {};"), "{html}");
+
+        let err = generate("qwik", &context, path, Options::MODERN)
+            .expect_err("unsupported target must be reported");
+        assert!(err.contains("not supported"), "{err}");
     }
 }

@@ -974,6 +974,29 @@ fn state_kind(val: &Value) -> &str {
     val.get("type").and_then(Value::as_str).unwrap_or("property")
 }
 
+/// Emits a Mitosis context module (`*.context.lite.ts`) as a Svelte context key.
+pub fn generate_context(context: &Value) -> Result<String, String> {
+    let object = super::render_context_object(context)?;
+    let name = context
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("Context");
+    let reactive = context.get("type").and_then(Value::as_str) == Some("reactive");
+    let import = if reactive {
+        "import { writable } from \"svelte/store\";\n\n"
+    } else {
+        ""
+    };
+    let value = if reactive {
+        format!("writable({object})")
+    } else {
+        object
+    };
+    Ok(format!(
+        "{import}const key = Symbol();\n\nexport default {{\n  {name}: {value},\n  key,\n}};\n"
+    ))
+}
+
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let modern = options.modern;
     let mut comp = component.clone();

@@ -1453,6 +1453,18 @@ fn render_context_value(value: &Value) -> Option<String> {
     }
 }
 
+/// Emits a Mitosis context module (`*.context.lite.ts`) as a Vue injection key.
+pub fn generate_context(context: &Value) -> Result<String, String> {
+    let object = super::render_context_object(context)?;
+    let name = context
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("Context");
+    Ok(format!(
+        "const key = Symbol();\n\nexport default {{\n  {name}: {object},\n  key,\n}};\n"
+    ))
+}
+
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let mut comp = component.clone();
     let mut styles: Vec<(String, super::css::CssObject)> = Vec::new();

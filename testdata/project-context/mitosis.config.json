@@ -1,0 +1,5 @@
+{
+  "files": ["src/**/*.lite.tsx", "src/**/*.context.lite.ts"],
+  "targets": ["react", "svelte", "vue", "solid", "html"],
+  "dest": "dist"
+}

@@ -39,6 +39,9 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     }
 
     let program = &ret.program;
+    if let Some(context) = parse_context_module(source, file, program)? {
+        return Ok(context);
+    }
     let function = find_component_function(program).map_err(|reason| {
         build_error(file, "component", &reason)
     })?;
@@ -156,6 +159,263 @@ fn find_component_function<'a>(program: &'a Program<'a>) -> Result<&'a Function<
 
 fn build_error(file: &str, field: &str, reason: &str) -> String {
     format!("{file}: {field}: {reason}")
+}
+
+fn context_name_from_file(file: &str) -> String {
+    if file == DEFAULT_FILE || file.starts_with('<') {
+        return "Context".to_string();
+    }
+    let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let stem = base.split('.').next().unwrap_or("");
+    let mut out = String::new();
+    let mut upper = true;
+    for c in stem.chars() {
+        if c.is_ascii_alphanumeric() {
+            if upper {
+                out.push(c.to_ascii_uppercase());
+                upper = false;
+            } else {
+                out.push(c);
+            }
+        } else {
+            upper = true;
+        }
+    }
+    if out.is_empty() {
+        "Context".to_string()
+    } else {
+        out
+    }
+}
+
+fn parse_context_module(
+    source: &str,
+    file: &str,
+    program: &Program,
+) -> Result<Option<Value>, String> {
+    let mut found: Option<&CallExpression> = None;
+    for stmt in &program.body {
+        let Statement::ExportDefaultDeclaration(decl) = stmt else {
+            continue;
+        };
+        let ExportDefaultDeclarationKind::CallExpression(call) = &decl.declaration else {
+            continue;
+        };
+        let Expression::Identifier(callee) = unwrap_paren(&call.callee) else {
+            continue;
+        };
+        if callee.name == "createContext" {
+            found = Some(call);
+            break;
+        }
+    }
+    let Some(call) = found else {
+        return Ok(None);
+    };
+    let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+        return Err(build_error(
+            file,
+            "context",
+            "createContext without an object argument is not supported",
+        ));
+    };
+    let Expression::ObjectExpression(obj) = unwrap_paren(arg) else {
+        return Err(build_error(
+            file,
+            "context",
+            "createContext without an object argument is not supported",
+        ));
+    };
+    let ctx = Ctx {
+        source,
+        file,
+        state: HashMap::new(),
+        setters: HashMap::new(),
+        state_json: BTreeMap::new(),
+        default_props: Map::new(),
+        imports: Vec::new(),
+        context_get: BTreeMap::new(),
+        context_set: BTreeMap::new(),
+        meta: Map::new(),
+        compat: false,
+        use_target_calls: Vec::new(),
+        target_blocks: BTreeMap::new(),
+    };
+    let mut value = Map::new();
+    for prop in &obj.properties {
+        match prop {
+            ObjectPropertyKind::ObjectProperty(p) => {
+                if matches!(p.key, PropertyKey::PrivateIdentifier(_)) {
+                    return Err(build_error(
+                        file,
+                        "context",
+                        "private keys in createContext object are not supported",
+                    ));
+                }
+                let key = match &p.key {
+                    PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                    PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+                    _ => ctx.print_property_key(&p.key)?,
+                };
+                let entry = if p.method || p.kind != PropertyKind::Init {
+                    let kind = match p.kind {
+                        PropertyKind::Get => "getter",
+                        PropertyKind::Set => "setter",
+                        _ => "method",
+                    };
+                    let raw = ctx.code_from_span(p.span)?;
+                    let code = strip_context_function_types(source, &raw, p.span.start, &p.value);
+                    StateProperty {
+                        code: code.trim().to_string(),
+                        property_type: kind.to_string(),
+                        r#type: kind.to_string(),
+                        extra: Map::new(),
+                    }
+                } else {
+                    let code = match unwrap_paren(&p.value) {
+                        Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => {
+                            let span = p.value.span();
+                            let raw = ctx.code_from_span(span)?;
+                            strip_context_function_types(source, &raw, span.start, &p.value)
+                        }
+                        _ => ctx.print_expr(&p.value)?,
+                    };
+                    StateProperty {
+                        code,
+                        property_type: "normal".to_string(),
+                        r#type: "property".to_string(),
+                        extra: Map::new(),
+                    }
+                };
+                let serialized = serde_json::to_value(entry)
+                    .map_err(|e| build_error(file, "context", &format!("not serializable: {e}")))?;
+                value.insert(key, serialized);
+            }
+            ObjectPropertyKind::SpreadProperty(_) => {
+                return Err(build_error(
+                    file,
+                    "context",
+                    "spread properties in createContext object are not supported",
+                ));
+            }
+        }
+    }
+    let mut reactive = false;
+    if let Some(options) = call.arguments.get(1).and_then(|a| a.as_expression())
+        && let Expression::ObjectExpression(options) = unwrap_paren(options)
+    {
+        for prop in &options.properties {
+            if let ObjectPropertyKind::ObjectProperty(p) = prop
+                && let PropertyKey::StaticIdentifier(id) = &p.key
+                && id.name == "reactive"
+                && let Expression::BooleanLiteral(b) = unwrap_paren(&p.value)
+            {
+                reactive = b.value;
+            }
+        }
+    }
+    let mut root = Map::new();
+    root.insert(
+        "@type".to_string(),
+        Value::String("@builder.io/mitosis/context".to_string()),
+    );
+    root.insert(
+        "name".to_string(),
+        Value::String(context_name_from_file(file)),
+    );
+    root.insert("value".to_string(), Value::Object(value));
+    if reactive {
+        root.insert("type".to_string(), Value::String("reactive".to_string()));
+    }
+    Ok(Some(Value::Object(root)))
+}
+
+fn collect_formal_param_spans(source: &str, params: &FormalParameters, spans: &mut Vec<Span>) {
+    for item in &params.items {
+        if let Some(type_annotation) = &item.type_annotation {
+            spans.push(type_annotation.span);
+        }
+        if item.optional {
+            let start = item.pattern.span().end as usize;
+            let end = item
+                .type_annotation
+                .as_ref()
+                .map(|t| t.span.start as usize)
+                .or_else(|| item.initializer.as_ref().map(|i| i.span().start as usize))
+                .unwrap_or(item.span.end as usize);
+            if let Some(offset) = source
+                .get(start..end)
+                .and_then(|slice| slice.find('?'))
+            {
+                let pos = (start + offset) as u32;
+                spans.push(Span::new(pos, pos + 1));
+            }
+        }
+    }
+    if let Some(rest) = &params.rest
+        && let Some(type_annotation) = &rest.type_annotation
+    {
+        spans.push(type_annotation.span);
+    }
+}
+
+fn strip_context_function_types(
+    source: &str,
+    raw: &str,
+    base: u32,
+    expr: &Expression,
+) -> String {
+    let mut spans = Vec::new();
+    match unwrap_paren(expr) {
+        Expression::FunctionExpression(f) => {
+            if let Some(type_params) = &f.type_parameters {
+                spans.push(type_params.span);
+            }
+            if let Some(this_param) = &f.this_param {
+                spans.push(this_param.span);
+            }
+            collect_formal_param_spans(source, &f.params, &mut spans);
+            if let Some(return_type) = &f.return_type {
+                spans.push(return_type.span);
+            }
+        }
+        Expression::ArrowFunctionExpression(a) => {
+            if let Some(type_params) = &a.type_parameters {
+                spans.push(type_params.span);
+            }
+            collect_formal_param_spans(source, &a.params, &mut spans);
+            if let Some(return_type) = &a.return_type {
+                spans.push(return_type.span);
+            }
+        }
+        _ => return raw.to_string(),
+    }
+    let base_usize = base as usize;
+    let mut relative: Vec<(usize, usize)> = spans
+        .iter()
+        .filter_map(|span| {
+            let start = (span.start as usize).checked_sub(base_usize)?;
+            let end = (span.end as usize).checked_sub(base_usize)?;
+            (start < end && end <= raw.len()).then_some((start, end))
+        })
+        .collect();
+    relative.sort_unstable();
+    let mut out = String::with_capacity(raw.len());
+    let mut cursor = 0usize;
+    for (start, end) in relative {
+        let start = start.max(cursor);
+        if start >= end {
+            continue;
+        }
+        if start > cursor {
+            out.push_str(&raw[cursor..start]);
+        }
+        cursor = end;
+    }
+    if cursor < raw.len() {
+        out.push_str(&raw[cursor..]);
+    }
+    out
 }
 
 #[derive(Debug, Clone)]

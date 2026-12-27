@@ -40,6 +40,12 @@ pub fn component_extension(target: &str, typescript: bool) -> &'static str {
 }
 
 pub fn replace_component_extension(rel: &str, target: &str, typescript: bool) -> String {
+    // Context modules are plain JS modules for every target (never SFC files).
+    if is_context_path(rel)
+        && let Some(stem) = rel.strip_suffix(".lite.ts")
+    {
+        return format!("{stem}.js");
+    }
     let extension = component_extension(target, typescript);
     for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
         if let Some(stem) = rel.strip_suffix(suffix) {
@@ -47,6 +53,13 @@ pub fn replace_component_extension(rel: &str, target: &str, typescript: bool) ->
         }
     }
     rel.to_string()
+}
+
+/// A context module (`*.context.lite.ts`) defines a Mitosis context with
+/// `export default createContext({...})`. It is compiled like a component into
+/// the target's context primitive.
+pub fn is_context_path(rel: &str) -> bool {
+    rel.ends_with(".context.lite.ts")
 }
 
 /// Welche Dateien eine Mitosis-Komponente sind.
@@ -57,14 +70,16 @@ pub fn replace_component_extension(rel: &str, target: &str, typescript: bool) ->
 /// dazu — JSX in einer `.ts`-Datei kollidiert mit der TypeScript-Typsyntax, und
 /// eine Komponente ohne JSX kennt Mitosis nicht. Einzeldatei-Aufrufe des CLI
 /// bleiben davon unberuehrt; die Pruefung greift nur bei der Projekt-Erkennung.
+/// Context modules (`*.context.lite.ts`) are selected as well; the builder and
+/// codegen dispatch them to the target context primitive.
 pub fn is_component_path(rel: &str) -> bool {
-    rel.ends_with(".lite.tsx") || rel.ends_with(".lite.jsx")
+    rel.ends_with(".lite.tsx") || rel.ends_with(".lite.jsx") || is_context_path(rel)
 }
 
 /// Sieht aus wie eine Komponente, ist aber keine — fuer eine klare Meldung statt
 /// eines Parserfehlers auf JSX.
 pub fn is_near_miss_component(rel: &str) -> bool {
-    rel.ends_with(".lite.ts") || rel.ends_with(".lite.js")
+    (rel.ends_with(".lite.ts") || rel.ends_with(".lite.js")) && !is_context_path(rel)
 }
 
 pub fn source_relative_imports(source: &str, file: &str) -> Vec<String> {
@@ -291,6 +306,7 @@ mod component_extension_tests {
         assert!(!is_component_path("src/button.lite.ts"));
         assert!(!is_component_path("src/button.lite.js"));
         assert!(!is_component_path("src/helper.ts"));
+        assert!(is_component_path("src/theme.context.lite.ts"));
     }
 
     #[test]
@@ -299,5 +315,6 @@ mod component_extension_tests {
         assert!(is_near_miss_component("src/button.lite.js"));
         assert!(!is_near_miss_component("src/button.lite.tsx"));
         assert!(!is_near_miss_component("src/other.ts"));
+        assert!(!is_near_miss_component("src/theme.context.lite.ts"));
     }
 }

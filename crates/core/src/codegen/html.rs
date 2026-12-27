@@ -1037,6 +1037,15 @@ fn build_script(
         lines.push(String::new());
     }
     lines.push("    let context = null;".to_string());
+    if let Some(get) = component
+        .get("context")
+        .and_then(|c| c.get("get"))
+        .and_then(Value::as_object)
+    {
+        for var in get.keys() {
+            lines.push(format!("    let {var} = {{}};"));
+        }
+    }
     lines.push("    let nodesToDestroy = [];".to_string());
     lines.push("    let pendingUpdate = false;".to_string());
     lines.push(String::new());
@@ -1229,6 +1238,12 @@ fn build_script(
     lines.push("  })();".to_string());
     lines.push("</script>".to_string());
     lines.join("\n")
+}
+
+/// HTML has no context primitive; emit the same no-op placeholder as the
+/// original build for unsupported targets.
+pub fn generate_context(_context: &Value) -> Result<String, String> {
+    Ok("// No op\nexport default {};\n".to_string())
 }
 
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {

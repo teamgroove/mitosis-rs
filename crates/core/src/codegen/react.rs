@@ -6,6 +6,14 @@
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// Emits a Mitosis context module (`*.context.lite.ts`) as a React context.
+pub fn generate_context(context: &Value) -> Result<String, String> {
+    let object = super::render_context_object(context)?;
+    Ok(format!(
+        "import {{ createContext }} from \"react\";\n\nexport default createContext({object});\n"
+    ))
+}
+
 /// Generates React code from a Mitosis IR component (as `serde_json::Value`).
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let modern = options.modern.then(|| prepare_modern(component));
