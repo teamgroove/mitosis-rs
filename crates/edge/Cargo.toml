@@ -2,6 +2,10 @@
 name = "mitosis-rs-edge"
 version = "0.0.3"
 edition = "2024"
+description = "HTTP API edge service for mitosis-rs. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
+license = "MIT"
+repository = "https://github.com/teamgroove/mitosis-rs"
+authors = ["René Seimann"]
 
 [[bin]]
 name = "mitosis-edge"
@@ -10,5 +14,5 @@ path = "src/main.rs"
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
-mitosis-rs-core = { path = "../core" }
+mitosis-rs-core = { path = "../core", version = "0.0.3" }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
