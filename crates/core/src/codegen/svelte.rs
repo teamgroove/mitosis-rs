@@ -1398,4 +1398,34 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn on_update_without_or_empty_deps_emits_after_update() {
+        let ir = crate::build(include_str!(
+            "../../../../testdata/challenges/hook-onupdate-all.lite.tsx"
+        ))
+        .expect("valid component");
+        let out = generate(
+            &ir,
+            "testdata/challenges/hook-onupdate-all.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            out.contains("afterUpdate(() => {\n    console.log(\"every update\", state.count);\n  });"),
+            "absent deps must emit afterUpdate:\n{out}"
+        );
+        assert!(
+            out.contains("afterUpdate(() => {\n    console.log(\"empty deps\", state.count);\n  });"),
+            "empty deps must emit afterUpdate:\n{out}"
+        );
+        assert!(
+            out.contains("$: onUpdateFn_2(...[state.count]);"),
+            "non-empty deps must keep the reactive statement:\n{out}"
+        );
+        assert!(
+            out.contains("import { afterUpdate } from \"svelte\";")
+                || out.contains("import { onMount, afterUpdate } from \"svelte\";"),
+            "afterUpdate must be imported:\n{out}"
+        );
+    }
 }
