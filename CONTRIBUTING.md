@@ -54,3 +54,10 @@ the point of it.
 Commits before 2026-12-24 contain German messages. That history is not rewritten, because
 the repository is public and rewriting it would break every clone and fork. The check is
 the guard for everything after that date.
+
+## Lane specs (herdr fleet)
+
+Every agent lane gets a spec from `specs/TEMPLATE.md`, committed before dispatch. The section
+*Read with lean-ctx* is mandatory: a lane without it reads raw (measured 2026-12-27: 109 shell
+calls and zero ctx calls in one lane against 43/35 ctx calls in two siblings). If a spawned
+agent has no `ctx_*` tools, the lane reports that instead of falling back to grep and sed.
