@@ -24,4 +24,13 @@ JS/TS: `npx @bytecodealliance/jco transpile <component.wasm> -o adapters/js/out`
 
 Viable today: Rust, Go, TypeScript/JS, C#, Python, C stable; C++ experimental; Ruby, Java, Kotlin, Swift planned.
 
+The Python adapter bundles a prebuilt copy at `adapters/python/mitosis_rs/mitosis_rs_component.wasm`. Verify it against a fresh build of the current core (requires the `wasm32-wasip2` target, no network access) and refresh it after core changes with:
+
+```sh
+scripts/check-python-component.sh
+scripts/check-python-component.sh --refresh
+```
+
+The check fails with both hashes and sizes when the bundled component is stale or mismatched.
+
 Boundary: **`build` does not belong in the Component** (glob/config, filesystem); it exports only `compile`, `emit-ir`, and `targets` (purely text-based). Project build stays with the WASI CLI/binary (`mitosis-rs-build`).

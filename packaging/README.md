@@ -102,8 +102,10 @@ package name).
 ### PyPI — later (parallel lane)
 
 A wrapper package would need a Python adapter and publishing under a PyPI
-account/Trusted Publisher. `adapters/python/` ran in a parallel lane and was
-deliberately left untouched here.
+account/Trusted Publisher. The Python adapter bundles
+`adapters/python/mitosis_rs/mitosis_rs_component.wasm`;
+`scripts/check-python-component.sh` verifies it against a fresh build of the
+current core, and `--refresh` rebuilds and replaces it.
 
 ### apt/rpm/AUR — later
 
