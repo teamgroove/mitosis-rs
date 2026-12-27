@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-sf31
 title: '`useRef` and `forwardRef` in IR and codegen (missing -> supported)'
-status: todo
+status: in-progress
 type: feature
 priority: normal
 created_at: 2026-12-27T00:38:00Z
-updated_at: 2026-12-27T00:38:07Z
+updated_at: 2026-12-27T01:27:51Z
 parent: mitosis-rs-ks9p
 ---
 
