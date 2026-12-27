@@ -10,20 +10,16 @@ Repo `/home/agents/workspace/projects/mitosis-rs`, Branch **`main`**, Run **r5**
 
 1. **Bis zu 3 Lanes in Flug** (Worktree + Worker + Task). Ist eine Lane gemergt, rückt die nächste
    Bean nach.
-2. **Datei-Exklusivität, allgemein.** Jede Lane-Spec nennt ihre Dateimenge. Zwei gleichzeitige Lanes
-   dürfen sich in keiner Datei überschneiden; Überschneidung heißt: nur eine startet, die andere
-   bekommt den Vermerk „wartet auf <lane>".
+2. **Parallelisieren, nicht serialisieren.** Halte drei Slots gefüllt: sobald eine Lane gemergt ist,
+   startet in derselben Runde die nächste Bean. Keine künstlichen Datei-Sperren — alle Lanes arbeiten
+   im selben Baum (`builder/mod.rs`, `ir.rs`, `codegen/*.rs`) und das ist in Ordnung.
 
-   Zwei harte Grenzen, alles andere entscheidest du:
-   - **Nie zwei `ir.rs`-schwere Features gleichzeitig** (createContext, `useRef`/`forwardRef`,
-     `useStyle`) — sie schreiben dieselben IR-Strukturen um.
-   - **Nie zwei Lanes in derselben Datei.** Überschneiden sich zwei Kandidaten nur in einer Datei,
-     schneide die Dateimenge präziser (nenne die Funktionen), statt die Lane zu verschieben.
+   Konflikte werden beim Heben gelöst, nicht vorher vermieden: `git -C <lane> merge main`, im
+   Konflikt **beide** Features behalten (kein Feature fallenlassen), Gate in der Lane erneut, dann
+   mergen. Ist ein Konflikt inhaltlich nicht auflösbar, geht er mit Datei, Funktion und beiden
+   Absichten zurück an den Autor.
 
-   Ziel: **drei Slots gefüllt halten.** Fällt eine Lane weg, rückt in derselben Runde die nächste
-   Bean nach — nicht erst beim nächsten Poll. Sind weniger als drei Kandidaten mit disjunkter
-   Dateimenge da, sag im Bericht, welcher Kandidat woran scheitert, statt still mit einem Slot zu
-   laufen.
+   Einzige harte Regel bleibt: kein Merge ohne Review-Datei mit `VERDICT: pass`.
 3. **`.beans/` gehört dir.** Kein Worker ändert Bean-Dateien, Status oder Titel.
 4. **Merge seriell, Lane vorher heben.**
    ```bash
