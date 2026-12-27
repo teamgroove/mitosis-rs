@@ -15,23 +15,23 @@ step() {
   printf '\n=== %s ===\n' "$1"
 }
 
-step "0/6 build the binaries the tests invoke"
+step "0/7 build the binaries the tests invoke"
 # crates/build/tests/build.rs runs target/debug/mitosis-rs. Without this step the test
 # fails in a fresh checkout, because cargo test --workspace does not build the CLI
 # binary of another crate.
 if ! cargo build --workspace --locked --bins; then fail=1; fi
 
-step "1/6 cargo test"
+step "1/7 cargo test"
 if ! cargo test --workspace --quiet 2>&1 | grep -E "^test result|^error"; then
   echo "cargo test failed"
   fail=1
 fi
 cargo test --workspace --quiet >/dev/null 2>&1 || fail=1
 
-step "2/6 clippy -D warnings"
+step "2/7 clippy -D warnings"
 if ./scripts/clippy.sh; then :; else fail=1; fi
 
-step "3/6 behavior against the goldens"
+step "3/7 behavior against the goldens"
 if python3 scripts/compare.py; then :; else fail=1; fi
 
 # The bundled WebAssembly for the Python adapter is a shipped artifact. CI rejected a release
@@ -39,13 +39,18 @@ if python3 scripts/compare.py; then :; else fail=1; fi
 # belongs here, where every lane and every release runs it - but as a source-fingerprint check,
 # not as a release build. Compiling that wasm costs minutes and four lanes pushed an 8-core box
 # to load 11; the byte build stays in CI, once per tag.
-step "4/6 the bundled Python component comes from this source"
+step "4/7 the bundled Python component comes from this source"
 if ./scripts/check-python-component.sh --source-only; then :; else fail=1; fi
+
+# The prop-type sidecars are a shipped artifact claims are made about, and check-types.sh
+# lived only in the workflow: a green local gate said nothing about it. It is a step here.
+step "5/7 the emitted type declarations type-check"
+if ./scripts/check-types.sh; then :; else fail=1; fi
 
 # Published prose is read on machines that are not this one. A path like
 # /home/<user>/... is wrong there, cannot be fixed by the reader and discloses the
 # author's home directory, so it fails here instead of shipping.
-step "5/6 no machine-local paths in published content"
+step "6/7 no machine-local paths in published content"
 if python3 scripts/check-no-local-paths.py; then :; else fail=1; fi
 
 if [ "$fail" -ne 0 ]; then

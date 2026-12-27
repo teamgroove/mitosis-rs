@@ -33,16 +33,13 @@ project=testdata/project-types
 
 bin="$root/target/debug/mitosis-rs"
 build_bin="$root/target/debug/mitosis-rs-build"
-for candidate in "$bin" "$build_bin"; do
-  if [ ! -x "$candidate" ]; then
-    echo "building $candidate"
-    cargo build --locked --bins -p mitosis-rs-cli -p mitosis-rs-build >/dev/null || {
-      echo "cannot build the binaries" >&2
-      exit 1
-    }
-    break
-  fi
-done
+# Always build: an existing binary is not a current binary. This check once reported a
+# project build that emitted no .tsx at all, because target/debug/ still held the binary
+# from before the type work. Cargo makes the no-op case cheap.
+cargo build --locked --bins -p mitosis-rs-cli -p mitosis-rs-build >/dev/null || {
+  echo "cannot build the binaries" >&2
+  exit 1
+}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/mitosis-rs-types-XXXXXX")
 trap 'rm -rf "$work"' EXIT
