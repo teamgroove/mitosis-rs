@@ -193,6 +193,61 @@ fn replace_state_refs(code: &str, signals: &[String], plains: &[String]) -> Stri
                 }
                 let prop: String = chars[start..j].iter().collect();
                 if signals.contains(&prop) {
+                    let mut k = j;
+                    while k < chars.len() && chars[k].is_whitespace() {
+                        k += 1;
+                    }
+                    if k < chars.len()
+                        && chars[k] == '='
+                        && chars.get(k + 1) != Some(&'=')
+                        && chars.get(k + 1) != Some(&'>')
+                    {
+                        let mut r = k + 1;
+                        while r < chars.len() && chars[r].is_whitespace() {
+                            r += 1;
+                        }
+                        let rhs_start = r;
+                        let mut depth = 0i32;
+                        let mut quote: Option<char> = None;
+                        while r < chars.len() {
+                            let ch = chars[r];
+                            if let Some(q) = quote {
+                                if ch == '\\' {
+                                    r += 2;
+                                    continue;
+                                }
+                                if ch == q {
+                                    quote = None;
+                                }
+                                r += 1;
+                                continue;
+                            }
+                            match ch {
+                                '\'' | '"' | '`' => {
+                                    quote = Some(ch);
+                                    r += 1;
+                                }
+                                '(' | '[' | '{' => {
+                                    depth += 1;
+                                    r += 1;
+                                }
+                                ')' | ']' | '}' => {
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                    depth -= 1;
+                                    r += 1;
+                                }
+                                ';' | ',' if depth == 0 => break,
+                                _ => r += 1,
+                            }
+                        }
+                        let rhs: String = chars[rhs_start..r].iter().collect();
+                        let rhs = replace_state_refs(rhs.trim(), signals, plains);
+                        out.push_str(&format!("set{}({})", capitalize(&prop), rhs));
+                        i = r;
+                        continue;
+                    }
                     out.push_str(&prop);
                     out.push_str("()");
                     i = j;
@@ -691,6 +746,32 @@ pub fn generate_context(context: &Value) -> Result<String, String> {
 
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
     let mut media_component = component.clone();
+    let refs = super::refs_of(component);
+    let forward_ref = super::is_forward_ref(component);
+    if !refs.is_empty() || forward_ref {
+        let mut replacements: Vec<(String, String)> = refs
+            .iter()
+            .map(|r| (r.name.clone(), format!("{}()", r.name)))
+            .collect();
+        if forward_ref {
+            replacements.push(("ref".to_string(), "ref()".to_string()));
+        }
+        super::walk_code_strings(&mut media_component, &mut |code| {
+            *code = super::rewrite_ref_members(code, &replacements);
+        });
+        super::rewrite_bindings(&mut media_component, &mut |key, code| {
+            if key != "ref" {
+                return super::rewrite_ref_members(code, &replacements);
+            }
+            if let Some(r) = refs.iter().find(|r| r.name == code.trim()) {
+                return format!("set{}", capitalize(&r.name));
+            }
+            if forward_ref && code.trim() == "ref" {
+                return "props.ref".to_string();
+            }
+            code.to_string()
+        });
+    }
     let media_css = super::css::hoist_media_css(&mut media_component);
     let component = &media_component;
     let keys = state_keys(component);
@@ -751,6 +832,9 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             imports.push("createMemo");
         }
     }
+    if !refs.is_empty() && !imports.contains(&"createSignal") {
+        imports.push("createSignal");
+    }
 
     let mut out = String::new();
     if !imports.is_empty() {
@@ -765,6 +849,16 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         out.push('\n');
     }
     out.push_str(&format!("function {name}(props) {{\n"));
+    if forward_ref {
+        out.push_str("  const ref = () => props.ref;\n\n");
+    }
+    for r in &refs {
+        out.push_str(&format!(
+            "  const [{name}, set{setter}] = createSignal();\n\n",
+            name = r.name,
+            setter = capitalize(&r.name)
+        ));
+    }
     if let Some(state) = component.get("state").and_then(Value::as_object) {
         let mut normal_keys: Vec<String> = Vec::new();
         for (key, val) in state {
@@ -1096,5 +1190,20 @@ mod tests {
             let got = generate(&ir, &path, crate::codegen::Options::COMPAT);
             assert_eq!(normalize(&got), normalize(&golden), "solid golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
         }
+    }
+
+    #[test]
+    fn inline_state_assignment_emits_setter_call() {
+        let component = crate::build(
+            r#"import { useStore } from '@builder.io/mitosis';
+export default function InlineAssign(props) {
+    const state = useStore({ label: '' });
+    return <input value={state.label} onChange={(event) => (state.label = event.target.value)} />;
+}"#,
+        )
+        .expect("valid component");
+        let out = generate(&component, "inline.lite.tsx", crate::codegen::Options::MODERN);
+        assert!(out.contains("setLabel(event.target.value)"), "{out}");
+        assert!(!out.contains("label() ="), "{out}");
     }
 }

@@ -50,8 +50,23 @@ fn convert_to_preact(source: &str, _modern: bool) -> String {
         .collect::<Vec<_>>()
         .join("\n");
 
+    let uses_use_ref = body.contains("React.useRef");
+    let uses_forward_ref = body.contains("React.forwardRef");
+    let body = body
+        .replace("React.useRef", "useRef")
+        .replace("React.forwardRef", "forwardRef");
     let body = replace_fragments(&body);
-    let header = "/** @jsx h */\nimport { h, Fragment } from \"preact\";";
+    if uses_use_ref {
+        return format!(
+            "/** @jsx h */\nimport {{ h, Fragment{forward} }} from \"preact\";\nimport {{ useRef }} from \"preact/hooks\";\n{body}\n",
+            forward = if uses_forward_ref { ", forwardRef" } else { "" }
+        );
+    }
+    let header = if uses_forward_ref {
+        "/** @jsx h */\nimport { h, Fragment, forwardRef } from \"preact\";"
+    } else {
+        "/** @jsx h */\nimport { h, Fragment } from \"preact\";"
+    };
     format!("{header}\n{body}\n")
 }
 
