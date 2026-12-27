@@ -194,21 +194,36 @@ fn find_component_function<'a>(
         }
     }
     for stmt in &program.body {
-        if let Statement::VariableDeclaration(decl) = stmt {
-            for d in &decl.declarations {
-                let Some(init) = &d.init else { continue };
-                let Some((body, inner_name)) = forward_ref_body(init)? else {
-                    continue;
-                };
-                let BindingPattern::BindingIdentifier(id) = &d.id else {
-                    return Err("forwardRef binding must be an identifier".to_string());
-                };
-                return Ok(ComponentFunction {
-                    name: inner_name.unwrap_or_else(|| id.name.to_string()),
-                    body,
-                    forward_ref: true,
-                });
-            }
+        if let Statement::VariableDeclaration(decl) = stmt
+            && let Some(found) = forward_ref_variable(decl)?
+        {
+            return Ok(found);
+        }
+        if let Statement::ExportDeclaration(decl) = stmt
+            && let Declaration::VariableDeclaration(vars) = &decl.declaration
+            && let Some(found) = forward_ref_variable(vars)?
+        {
+            return Ok(found);
+        }
+    }
+    for stmt in &program.body {
+        if let Statement::ExportDeclaration(decl) = stmt
+            && let Declaration::FunctionDeclaration(f) = &decl.declaration
+        {
+            let name = f
+                .id
+                .as_ref()
+                .map(|id| id.name.to_string())
+                .ok_or_else(|| "anonymous component function is not supported".to_string())?;
+            let body = f
+                .body
+                .as_ref()
+                .ok_or_else(|| "component function without body".to_string())?;
+            return Ok(ComponentFunction {
+                name,
+                body: ComponentBody::Block(body),
+                forward_ref: false,
+            });
         }
     }
     for stmt in &program.body {
@@ -232,6 +247,26 @@ fn find_component_function<'a>(
     Err("no component function found".to_string())
 }
 
+fn forward_ref_variable<'a>(
+    decl: &'a VariableDeclaration<'a>,
+) -> Result<Option<ComponentFunction<'a>>, String> {
+    for d in &decl.declarations {
+        let Some(init) = &d.init else { continue };
+        let Some((body, inner_name)) = forward_ref_body(init)? else {
+            continue;
+        };
+        let BindingPattern::BindingIdentifier(id) = &d.id else {
+            return Err("forwardRef binding must be an identifier".to_string());
+        };
+        return Ok(Some(ComponentFunction {
+            name: inner_name.unwrap_or_else(|| id.name.to_string()),
+            body,
+            forward_ref: true,
+        }));
+    }
+    Ok(None)
+}
+
 fn forward_ref_component<'a>(
     expr: &'a Expression<'a>,
     file: &str,
@@ -239,7 +274,13 @@ fn forward_ref_component<'a>(
     let Some((body, inner_name)) = forward_ref_body(expr)? else {
         return Ok(None);
     };
-    let name = inner_name.unwrap_or_else(|| context_name_from_file(file));
+    let name = inner_name.unwrap_or_else(|| {
+        if file == DEFAULT_FILE || file.starts_with('<') {
+            "ForwardedComponent".to_string()
+        } else {
+            context_name_from_file(file)
+        }
+    });
     Ok(Some(ComponentFunction {
         name,
         body,
@@ -2687,6 +2728,30 @@ export default ForwardBox;"#,
         )
         .expect("valid component");
         assert_eq!(ir["name"], "ForwardBox");
+        assert_eq!(ir["forwardRef"], true);
+    }
+
+    #[test]
+    fn forward_ref_export_const_is_parsed() {
+        let ir = build(
+            r#"import { forwardRef } from '@builder.io/mitosis';
+export const ForwardBox = forwardRef(function (props, ref) {
+  return <div ref={ref}>{props.children}</div>;
+});"#,
+        )
+        .expect("valid component");
+        assert_eq!(ir["name"], "ForwardBox");
+        assert_eq!(ir["forwardRef"], true);
+    }
+
+    #[test]
+    fn forward_ref_anonymous_gets_stable_name() {
+        let ir = build(
+            r#"import { forwardRef } from '@builder.io/mitosis';
+export default forwardRef((props, ref) => <input ref={ref} value={props.value} />);"#,
+        )
+        .expect("valid component");
+        assert_eq!(ir["name"], "ForwardedComponent");
         assert_eq!(ir["forwardRef"], true);
     }
 

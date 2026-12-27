@@ -193,6 +193,61 @@ fn replace_state_refs(code: &str, signals: &[String], plains: &[String]) -> Stri
                 }
                 let prop: String = chars[start..j].iter().collect();
                 if signals.contains(&prop) {
+                    let mut k = j;
+                    while k < chars.len() && chars[k].is_whitespace() {
+                        k += 1;
+                    }
+                    if k < chars.len()
+                        && chars[k] == '='
+                        && chars.get(k + 1) != Some(&'=')
+                        && chars.get(k + 1) != Some(&'>')
+                    {
+                        let mut r = k + 1;
+                        while r < chars.len() && chars[r].is_whitespace() {
+                            r += 1;
+                        }
+                        let rhs_start = r;
+                        let mut depth = 0i32;
+                        let mut quote: Option<char> = None;
+                        while r < chars.len() {
+                            let ch = chars[r];
+                            if let Some(q) = quote {
+                                if ch == '\\' {
+                                    r += 2;
+                                    continue;
+                                }
+                                if ch == q {
+                                    quote = None;
+                                }
+                                r += 1;
+                                continue;
+                            }
+                            match ch {
+                                '\'' | '"' | '`' => {
+                                    quote = Some(ch);
+                                    r += 1;
+                                }
+                                '(' | '[' | '{' => {
+                                    depth += 1;
+                                    r += 1;
+                                }
+                                ')' | ']' | '}' => {
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                    depth -= 1;
+                                    r += 1;
+                                }
+                                ';' | ',' if depth == 0 => break,
+                                _ => r += 1,
+                            }
+                        }
+                        let rhs: String = chars[rhs_start..r].iter().collect();
+                        let rhs = replace_state_refs(rhs.trim(), signals, plains);
+                        out.push_str(&format!("set{}({})", capitalize(&prop), rhs));
+                        i = r;
+                        continue;
+                    }
                     out.push_str(&prop);
                     out.push_str("()");
                     i = j;
@@ -1135,5 +1190,20 @@ mod tests {
             let got = generate(&ir, &path, crate::codegen::Options::COMPAT);
             assert_eq!(normalize(&got), normalize(&golden), "solid golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
         }
+    }
+
+    #[test]
+    fn inline_state_assignment_emits_setter_call() {
+        let component = crate::build(
+            r#"import { useStore } from '@builder.io/mitosis';
+export default function InlineAssign(props) {
+    const state = useStore({ label: '' });
+    return <input value={state.label} onChange={(event) => (state.label = event.target.value)} />;
+}"#,
+        )
+        .expect("valid component");
+        let out = generate(&component, "inline.lite.tsx", crate::codegen::Options::MODERN);
+        assert!(out.contains("setLabel(event.target.value)"), "{out}");
+        assert!(!out.contains("label() ="), "{out}");
     }
 }

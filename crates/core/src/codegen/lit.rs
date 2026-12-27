@@ -1261,6 +1261,11 @@ fn generate_compat(component: &Value) -> String {
     for prop in &props {
         out.push_str(&format!("@property() {prop}: any{semi} "));
     }
+    for ref_name in collect_refs(&comp) {
+        out.push_str(&format!(
+            "@query('[ref=\"{ref_name}\"]') {ref_name}!: HTMLElement; "
+        ));
+    }
 
     let state = comp.get("state").and_then(Value::as_object);
     if let Some(state) = state {
