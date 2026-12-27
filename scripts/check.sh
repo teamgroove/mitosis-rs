@@ -36,9 +36,11 @@ if python3 scripts/compare.py; then :; else fail=1; fi
 
 # The bundled WebAssembly for the Python adapter is a shipped artifact. CI rejected a release
 # because it was stale while this chain said green: the check lived only in the workflow. It
-# belongs here, where every lane and every release runs it.
+# belongs here, where every lane and every release runs it - but as a source-fingerprint check,
+# not as a release build. Compiling that wasm costs minutes and four lanes pushed an 8-core box
+# to load 11; the byte build stays in CI, once per tag.
 step "4/6 the bundled Python component comes from this source"
-if ./scripts/check-python-component.sh; then :; else fail=1; fi
+if ./scripts/check-python-component.sh --source-only; then :; else fail=1; fi
 
 # Published prose is read on machines that are not this one. A path like
 # /home/<user>/... is wrong there, cannot be fixed by the reader and discloses the
