@@ -522,6 +522,45 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
         return vec![format!("{prec}{{{}}}", transform_expr(code, ctx))];
     }
 
+    if name == "Fragment" {
+        let children = node_children(node);
+        let key_binding = node
+            .get("bindings")
+            .and_then(Value::as_object)
+            .and_then(|b| b.get("key"))
+            .cloned();
+        if let Some(key_binding) = key_binding
+            && children.len() == 1
+            && !is_text_like(&children[0])
+        {
+            let mut child = children[0].clone();
+            let has_own_key = child
+                .get("bindings")
+                .and_then(Value::as_object)
+                .is_some_and(|b| b.contains_key("key"))
+                || child
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .is_some_and(|p| p.contains_key("key"));
+            if !has_own_key
+                && let Some(obj) = child.as_object_mut()
+            {
+                let bindings = obj
+                    .entry("bindings".to_string())
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if let Some(bindings) = bindings.as_object_mut() {
+                    bindings.insert("key".to_string(), key_binding);
+                }
+            }
+            return render_node(&child, ctx, indent);
+        }
+        let mut lines = Vec::new();
+        for child in children {
+            lines.extend(render_node(child, ctx, indent));
+        }
+        return lines;
+    }
+
     if name == "Slot" {
         let attrs = attr_value(node, ctx);
         let attr_join = format_attrs(&attrs);
@@ -1179,5 +1218,24 @@ export default function EscapedBox() {
         .expect("valid component");
         let out = generate(&component, "escaped.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(out.contains("content: \"\\`\\${x}\\`\\\\2192\";"), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_renders_child_without_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(
+                out.contains("<span key={`key-${option}`}>{option}</span>"),
+                "{out}"
+            );
+        }
     }
 }

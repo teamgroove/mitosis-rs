@@ -509,7 +509,7 @@ fn with_loop_key(node: &Value, key_binding: Option<&Value>) -> Value {
             .get("properties")
             .and_then(Value::as_object)
             .is_some_and(|p| p.contains_key("key"));
-    if matches!(name, "Show" | "For" | "Fragment") || is_text || has_own_key {
+    if matches!(name, "Show" | "For") || is_text || has_own_key {
         return node.clone();
     }
     let mut cloned = node.clone();
@@ -597,8 +597,28 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
             return vec![format!("{prec}{{{transformed}}}")];
         }
     if name == "Fragment" {
+        let children = node_children(node);
+        let key_binding = node
+            .get("bindings")
+            .and_then(Value::as_object)
+            .and_then(|b| b.get("key"))
+            .cloned();
+        let is_text = |child: &Value| {
+            properties(child)
+                .and_then(|p| p.get("_text"))
+                .and_then(Value::as_str)
+                .is_some_and(|t| !t.is_empty())
+                || binding_code(child, "_text").is_some_and(|c| !c.is_empty())
+        };
+        if let Some(key_binding) = key_binding
+            && children.len() == 1
+            && !is_text(&children[0])
+        {
+            let child = with_loop_key(&children[0], Some(&key_binding));
+            return render_node(&child, ctx, indent);
+        }
         let mut lines = Vec::new();
-        for child in node_children(node) {
+        for child in children {
             lines.extend(render_node(child, ctx, indent));
         }
         return lines;
@@ -1206,5 +1226,24 @@ export default function InlineAssign(props) {
         let out = generate(&component, "inline.lite.tsx", crate::codegen::Options::MODERN);
         assert!(out.contains("setLabel(event.target.value)"), "{out}");
         assert!(!out.contains("label() ="), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_keeps_key_on_rendered_child() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options);
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(
+                out.contains("<span key={`key-${option}`}>{option}</span>"),
+                "{out}"
+            );
+        }
     }
 }

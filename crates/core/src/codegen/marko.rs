@@ -957,7 +957,63 @@ fn render_node(node: &Value, indent: usize, ctx: &TemplateCtx<'_>) -> NodeRender
     match node_name(node) {
         "Show" => render_show(node, indent, ctx),
         "For" => render_for(node, indent, ctx),
+        "Fragment" => render_fragment(node, indent, ctx),
         _ => render_element(node, indent, ctx),
+    }
+}
+
+fn render_fragment(node: &Value, indent: usize, ctx: &TemplateCtx<'_>) -> NodeRender {
+    let children = node_children(node);
+    let child_is_text = |c: &Value| {
+        node_properties(c)
+            .and_then(|p| p.get("_text"))
+            .is_some()
+            || binding_code(c, "_text").is_some()
+    };
+    let key_binding = node_bindings(node)
+        .and_then(|b| b.get("key"))
+        .cloned();
+    if let Some(key_binding) = key_binding
+        && children.len() == 1
+        && !child_is_text(&children[0])
+    {
+        let mut child = children[0].clone();
+        let has_own_key = node_bindings(&child).is_some_and(|b| b.contains_key("key"))
+            || node_properties(&child).is_some_and(|p| p.contains_key("key"));
+        if !has_own_key
+            && let Some(obj) = child.as_object_mut()
+        {
+            let bindings = obj
+                .entry("bindings".to_string())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Some(bindings) = bindings.as_object_mut() {
+                bindings.insert("key".to_string(), key_binding);
+            }
+        }
+        return render_node(&child, indent, ctx);
+    }
+    let rendered = render_children(node, indent, ctx);
+    if rendered.len() == 1 {
+        return rendered.into_iter().next().unwrap();
+    }
+    if !rendered.is_empty() && rendered.iter().all(|r| r.inline.is_some()) {
+        let inline = rendered
+            .iter()
+            .filter_map(|r| r.inline.as_deref())
+            .collect::<Vec<_>>()
+            .join("");
+        return NodeRender {
+            inline: Some(inline.clone()),
+            lines: vec![format!("{}{}", " ".repeat(indent), inline)],
+        };
+    }
+    let mut lines = Vec::new();
+    for r in rendered {
+        lines.extend(r.lines);
+    }
+    NodeRender {
+        inline: None,
+        lines,
     }
 }
 
@@ -1183,5 +1239,24 @@ export default forwardRef(function ForwardInput(props, ref) {
         let out = generate(&component, "forward.lite.tsx", super::super::Options::MODERN).unwrap();
         assert!(out.contains("this.ref = { current: null };"), "{out}");
         assert!(!out.contains("ref=(ref)"), "{out}");
+    }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_renders_child_without_fragment_tag() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options).unwrap();
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(
+                out.contains("<span key=(`key-${option}`)>${option}</span>"),
+                "{out}"
+            );
+        }
     }
 }

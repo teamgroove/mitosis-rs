@@ -917,6 +917,9 @@ fn render_node(
 ) -> Vec<String> {
     let prec = " ".repeat(indent);
     let mut name = node_name(node).to_string();
+    if name == "Fragment" {
+        return render_children(node_children(node), opts, scope_vars, indent);
+    }
     // Child components (capitalized first letter) become custom elements in standard mode.
     // A <Header> tag is a <header> element in HTML — never our component.
     if opts.modern && name.chars().next().is_some_and(|c| c.is_uppercase()) {
@@ -928,9 +931,6 @@ fn render_node(
             kebab.extend(ch.to_lowercase());
         }
         name = format!("my-{kebab}");
-    }
-    if name == "Fragment" {
-        return render_children(node_children(node), opts, scope_vars, indent);
     }
     if name == "Slot" {
         let slot_name = properties(node)

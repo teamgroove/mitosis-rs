@@ -1379,4 +1379,23 @@ mod tests {
             assert_eq!(normalize(&got), normalize(&golden), "svelte golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
         }
     }
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_keeps_keyed_each() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options);
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(
+                out.contains("{#each items as option (`key-${option}`)}"),
+                "{out}"
+            );
+        }
+    }
 }

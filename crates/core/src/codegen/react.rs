@@ -1443,8 +1443,43 @@ fn render_node_ex(node: &Value, indent: usize, is_root: bool, modern: bool) -> S
         "For" => return render_for(node, indent, modern),
         "Slot" => return render_slot(node, indent, modern),
         "Fragment" => {
+            let children = children_of(node);
+            let key_binding = node
+                .get("bindings")
+                .and_then(Value::as_object)
+                .and_then(|b| b.get("key"))
+                .cloned()
+                .or_else(|| {
+                    prop_str(node, "key").map(|k| {
+                        serde_json::json!({
+                            "bindingType": "expression",
+                            "code": k,
+                            "type": "single"
+                        })
+                    })
+                });
+            if let Some(key_binding) = key_binding {
+                if children.len() == 1 && child_text_inline(&children[0]).is_none() {
+                    let child = with_loop_key(&children[0], Some(&key_binding));
+                    return render_node(&child, indent, modern);
+                }
+                let key_code = key_binding
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let mut parts = Vec::new();
+                for child in children {
+                    parts.push(render_node(child, indent + 2, modern));
+                }
+                return format!(
+                    "{pad}<React.Fragment key={{{}}}>\n{}\n{pad}</React.Fragment>",
+                    convert_quotes(key_code),
+                    parts.join("\n")
+                );
+            }
             let mut parts = Vec::new();
-            for child in children_of(node) {
+            for child in children {
                 parts.push(render_node(child, indent + 2, modern));
             }
             if parts.is_empty() {
@@ -1950,7 +1985,7 @@ fn with_loop_key(node: &Value, key_binding: Option<&Value>) -> Value {
             .get("properties")
             .and_then(Value::as_object)
             .is_some_and(|p| p.contains_key("key"));
-    if matches!(name, "Show" | "For" | "Fragment") || is_text || has_own_key {
+    if matches!(name, "Show" | "For") || is_text || has_own_key {
         return node.clone();
     }
     let mut cloned = node.clone();
@@ -2082,5 +2117,29 @@ mod tests {
             "React golden mismatches:\n{}",
             failures.join("\n\n")
         );
+    }
+}
+
+#[cfg(test)]
+mod fragment_tests {
+    use super::*;
+
+    const FRAGMENT_KEYED_FIXTURE: &str =
+        include_str!("../../../../testdata/challenges/fragment-keyed.lite.tsx");
+
+    #[test]
+    fn keyed_fragment_keeps_key_on_rendered_child() {
+        let ir = crate::build(FRAGMENT_KEYED_FIXTURE).expect("valid component");
+        for options in [
+            crate::codegen::Options::COMPAT,
+            crate::codegen::Options::MODERN,
+        ] {
+            let out = generate(&ir, "testdata/challenges/fragment-keyed.lite.tsx", options);
+            assert!(!out.contains("<Fragment"), "{out}");
+            assert!(
+                out.contains("<span key={`key-${option}`}>{option}</span>"),
+                "{out}"
+            );
+        }
     }
 }
