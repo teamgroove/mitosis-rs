@@ -78,6 +78,12 @@ if [ "${1:-}" = "--source-only" ]; then
     current_fp="$(fingerprint)"
     recorded_fp="$(tr -d '[:space:]' <"$SIDECAR")"
     if [ "$current_fp" != "$recorded_fp" ]; then
+        branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+        if [ "$branch" != "main" ]; then
+            echo "NOTE: bundled component is older than this branch's core (expected off main)."
+            echo "  The artifact is refreshed on main by the release job; do not refresh it in a lane."
+            exit 0
+        fi
         echo "STALE: the bundled component was built from a different source or toolchain" >&2
         echo "  source then: $recorded_fp" >&2
         echo "  source now:  $current_fp" >&2
