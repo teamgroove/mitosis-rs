@@ -925,6 +925,7 @@ impl<'s> Ctx<'s> {
         let tag = jsx_name(&el.opening_element.name);
         let mut properties = Map::new();
         let mut bindings = BTreeMap::new();
+        let mut meta = Meta::default();
         let mut scope = Scope::default();
 
         for attr in &el.opening_element.attributes {
@@ -935,6 +936,12 @@ impl<'s> Ctx<'s> {
                 ));
             };
             let raw_name = jsx_attr_name(&attr.name);
+            if tag == "Show" && raw_name == "else" {
+                if let Some(value) = &attr.value {
+                    self.collect_show_else_attr(value, &mut meta)?;
+                }
+                continue;
+            }
             // Mitosis' For key is not stored as a binding in the IR.
             if tag == "For" && raw_name == "key" {
                 continue;
@@ -999,10 +1006,60 @@ impl<'s> Ctx<'s> {
             properties,
             bindings,
             children,
-            meta: Meta::default(),
+            meta,
             scope,
             extra: Map::new(),
         })
+    }
+
+    fn collect_show_else_attr(
+        &self,
+        value: &JSXAttributeValue,
+        meta: &mut Meta,
+    ) -> Result<(), String> {
+        match value {
+            JSXAttributeValue::ExpressionContainer(container) => {
+                let Some(expr) = container.expression.as_expression() else {
+                    return Ok(());
+                };
+                let mut alt = Vec::new();
+                self.push_branch_node(unwrap_paren(expr), &mut alt)?;
+                self.set_else_meta(alt, meta)?;
+            }
+            JSXAttributeValue::Element(el) => {
+                let node = self.build_element(el)?;
+                self.set_else_meta(vec![node], meta)?;
+            }
+            JSXAttributeValue::Fragment(_) => {
+                return Err(self.fail(
+                    "attr.else",
+                    "fragment as JSX attribute value is not supported",
+                ));
+            }
+            JSXAttributeValue::StringLiteral(s) => {
+                let value = s.value.as_str().ok_or_else(|| {
+                    self.fail(
+                        "attr.else",
+                        "string attribute does not contain a valid string",
+                    )
+                })?;
+                self.set_else_meta(vec![text_property_node(value)], meta)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn set_else_meta(&self, alt: Vec<Node>, meta: &mut Meta) -> Result<(), String> {
+        if alt.len() == 1 {
+            let v = serde_json::to_value(&alt[0])
+                .map_err(|e| self.fail("Show", format!("else branch not serializable: {e}")))?;
+            meta.extra.insert("else".to_string(), v);
+        } else if !alt.is_empty() {
+            let v = serde_json::to_value(&alt)
+                .map_err(|e| self.fail("Show", format!("else branch not serializable: {e}")))?;
+            meta.extra.insert("else".to_string(), v);
+        }
+        Ok(())
     }
 
     fn build_for_children(
@@ -1114,17 +1171,7 @@ impl<'s> Ctx<'s> {
         if !matches!(unwrap_paren(&cond.alternate), Expression::NullLiteral(_)) {
             let mut alt = Vec::new();
             self.push_branch_node(&cond.alternate, &mut alt)?;
-            if alt.len() == 1 {
-                let v = serde_json::to_value(&alt[0]).map_err(|e| {
-                    self.fail("Show", format!("else branch not serializable: {e}"))
-                })?;
-                meta.extra.insert("else".to_string(), v);
-            } else if !alt.is_empty() {
-                let v = serde_json::to_value(&alt).map_err(|e| {
-                    self.fail("Show", format!("else branch not serializable: {e}"))
-                })?;
-                meta.extra.insert("else".to_string(), v);
-            }
+            self.set_else_meta(alt, &mut meta)?;
         }
         Ok(Node {
             r#type: "@builder.io/mitosis/node".to_string(),
@@ -1717,5 +1764,21 @@ export default function MetaCard(props) {
             meta["tags"],
             serde_json::json!(["a", 1, true, null])
         );
+    }
+
+    #[test]
+    fn show_else_attribute_populates_meta_else() {
+        let ir = build(
+            r#"import { Show } from '@builder.io/mitosis';
+export default function ShowElse(props) {
+  return <Show when={props.ok} else={<span>No</span>}><div>Yes</div></Show>;
+}"#,
+        )
+        .expect("valid component");
+        let show = &ir["children"][0];
+        assert_eq!(show["name"], "Show");
+        assert!(show["bindings"].get("else").is_none());
+        assert_eq!(show["meta"]["else"]["name"], "span");
+        assert_eq!(show["meta"]["else"]["children"][0]["properties"]["_text"], "No");
     }
 }

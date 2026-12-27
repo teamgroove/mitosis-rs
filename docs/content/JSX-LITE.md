@@ -544,14 +544,14 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `createContext` | missing | no builder handling. `*.context.lite.ts` is not a component (`is_component_path` accepts only `.lite.tsx`/`.lite.jsx`, `project.rs:60-67`); `export default createContext(...)` fails as "no component function" if compiled as a component |
 | `useContext` | supported | `collect_context` (`277-326`) records variable, context name and traced import path; `context-basic`, `ctx-theme`, `ctx-multi-fields`, `ctx-show` challenges. Identifier binding only: destructuring `const {x} = useContext(...)` is ignored |
 | `setContext` | supported | `collect_set_context` (`328-369`) parses `setContext(Context, value)` and `setContext('key', value)`; codegen emits provider wrappers/target equivalents (React provider, Vue `provide`, Svelte `setContext`). A malformed one-argument call is silently skipped |
-| `Show` | partial | `<Show when>` works and ternaries populate `Show` with `meta.else` (`build_conditional_show`); **`else={...}` as a JSX attribute is accepted but its content is dropped** (empty placeholder binding, no `meta.else`) |
+| `Show` | supported | `<Show when>` and `else={...}` populate `Show` with `meta.else` (`build_element`/`collect_show_else_attr`, `builder/mod.rs:924-1062`; ternaries via `build_conditional_show`); `show-else` challenge emits the fallback in React, Vue, Svelte, Solid and Angular |
 | `For` | supported | `build_for_children` (`883-934`) reads item, index and collection names into scope; `loop-index-key-text`, `loop-nested-index`, `loop-filtered` challenges. `key` directly on `<For>` is explicitly skipped (`813-816`) |
 | `Slot` | partial | `<Slot name>`, default slot and element fallback work (`slot-fallback`, `slot-named`); **plain-text fallback in React is emitted unquoted** (`{props.children \|\| Default child}`, invalid JS) |
 | `Fragment` | partial | `<Fragment>` and its `key` binding are in IR and handled by React/Svelte/Solid (Svelte uses the key for keyed each); **Angular emits a literal `<Fragment>` tag and Vue's key expression is malformed**, so keyed fragments are not portable |
 | `css` | partial | flat `css={{...}}` works across targets (`counter`, `repro`; gate); **media-query keys are not compiled**: React leaves the `'@media ...'` key in its `style` object and CSS targets emit mangled rules such as `media-max-width: 500px)': {` |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `817-821`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **9 supported**, **7 partial**, **4 missing** (20 features).
+Counts: **10 supported**, **6 partial**, **4 missing** (20 features).
 
 ### Other checked points
 
