@@ -156,10 +156,13 @@ fn walk_uses(node: &Value, core: &mut Vec<String>, custom: &mut Vec<String>) {
             }
         }
         _ => {
-            if name
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_uppercase())
+            // A member tag (`Context.Provider`) is not a component import: it
+            // stays a member expression in the emitted JSX.
+            if !name.contains('.')
+                && name
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_uppercase())
                 && !custom.iter().any(|x| x == name)
             {
                 custom.push(name.to_string());
