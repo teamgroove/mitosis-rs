@@ -1,14 +1,14 @@
 ---
 # mitosis-rs-la43
 title: 'modern mode: react cleanups'
-status: todo
+status: completed
 type: task
 priority: high
 tags:
     - codegen
     - modern
 created_at: 2026-12-25T16:08:46Z
-updated_at: 2026-12-25T16:08:46Z
+updated_at: 2026-12-27T02:19:04Z
 ---
 
 Repo: a mitosis-rs worktree (branch `feature/modern-react-state`).
@@ -78,3 +78,7 @@ reactivity-preserved: <yes|no|unknown>
 gate: <90/90 | other>
 compat-unchanged: <yes|no>
 head: <git rev-parse --short HEAD>
+
+## Summary of Changes
+
+Bereinigt 2026-12-27: modern-mode React uses the self-contained useLocalStore proxy helper with no valtio import/useLocalProxy; crates/core/tests/modern_react.rs covers modern no-valtio, nested/getter stores and compat still using valtio useLocalProxy; gate on main green (160+ tests, clippy 0 warnings, 36/36 goldens). Bean was still todo though work is already on main.
