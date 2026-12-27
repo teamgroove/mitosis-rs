@@ -58,9 +58,10 @@ If `ctx_*` is missing in a session, that is a broken lane — report it instead 
 
 ## Working rules
 
-- The bean board is `/home/agents/.local/bin/beans` — it is **not** on the lane PATH, so call it by
-  that path (bare `beans` fails with `command not found`). The board belongs to the coordinator;
-  agents do not change bean files, status or titles.
+- The bean board CLI is `beans`, and `codegraph` is available too — both are symlinked into
+  `/usr/local/bin`, so they resolve in every lane shell. If one really is missing, say so instead
+  of substituting a raw `git`/`grep` workaround. The board belongs to the coordinator; agents do
+  not change bean files, status or titles.
 - Commit messages in English, conventional prefix, bean id in the body. Do not push.
 - Documentation moves with the code: a feature that changes behaviour updates
   `docs/content/*.md` in the same commit, including any count it makes wrong.
