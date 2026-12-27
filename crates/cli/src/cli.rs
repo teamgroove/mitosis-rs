@@ -624,6 +624,14 @@ fn gen_options() -> mitosis_rs_core::codegen::Options {
     }
 }
 
+fn build_component(source: &str) -> Result<serde_json::Value, String> {
+    if compat_mode() {
+        mitosis_rs_core::build_compat(source)
+    } else {
+        mitosis_rs_core::build(source)
+    }
+}
+
 fn usage_error(msg: &str) -> ! {
     eprintln!("{msg}");
     // Unix convention: 2 = usage error, 1 = processing error.
@@ -817,7 +825,7 @@ pub fn run() {
 
     if opts.emit_ir {
         for source in &sources {
-            match mitosis_rs_core::build(&source.text) {
+            match build_component(&source.text) {
                 Ok(component) => {
                     let rendered = match serde_json::to_string_pretty(&component) {
                         Ok(text) => text,
@@ -845,7 +853,7 @@ pub fn run() {
                     std::process::exit(1);
                 });
                 for source in &sources {
-                    let component = match mitosis_rs_core::build(&source.text) {
+                    let component = match build_component(&source.text) {
                         Ok(c) => c,
                         Err(e) => {
                             eprintln!("builder: {e}");
@@ -871,7 +879,7 @@ pub fn run() {
                 }
             } else {
                 for source in &sources {
-                    let component = match mitosis_rs_core::build(&source.text) {
+                    let component = match build_component(&source.text) {
                         Ok(c) => c,
                         Err(e) => {
                             eprintln!("builder: {e}");

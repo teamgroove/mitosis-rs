@@ -1919,11 +1919,14 @@ fn render_for(node: &Value, indent: usize, modern: bool) -> String {
     }
     let args_str = args.join(", ");
 
-    let key_binding = node
-        .get("bindings")
-        .and_then(Value::as_object)
-        .and_then(|b| b.get("key"))
-        .cloned();
+    let key_binding = if modern {
+        node.get("bindings")
+            .and_then(Value::as_object)
+            .and_then(|b| b.get("key"))
+            .cloned()
+    } else {
+        None
+    };
     let children = children_of(node);
     let mut parts = Vec::new();
     for child in children {

@@ -481,11 +481,14 @@ fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     lines.push(format!("{prec}<For each={{{each}}}>"));
     lines.push(format!("{prec}  {{({for_name}, _index) => {{"));
     lines.push(format!("{prec}    const {index_name} = _index();"));
-    let key_binding = node
-        .get("bindings")
-        .and_then(Value::as_object)
-        .and_then(|b| b.get("key"))
-        .cloned();
+    let key_binding = if ctx.modern {
+        node.get("bindings")
+            .and_then(Value::as_object)
+            .and_then(|b| b.get("key"))
+            .cloned()
+    } else {
+        None
+    };
     let children: Vec<Value> = node_children(node)
         .iter()
         .map(|c| with_loop_key(c, key_binding.as_ref()))

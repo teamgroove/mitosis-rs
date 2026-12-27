@@ -530,26 +530,26 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 
 | feature | status | evidence and gaps in mitosis-rs |
 |---|---|---|
-| `useStore` | supported | `collect_state` (`builder/mod.rs:562-660`) and `collect_object_state` (`662-731`) build properties, methods, getters/setters; `props-getters` challenge. Binding name `state` is still required in practice (not enforced); `state.x++` in a modern React inline handler emits invalid output — write `state.x = state.x + 1` |
+| `useStore` | supported | `collect_state` (`builder/mod.rs:574-672`) and `collect_object_state` (`674-743`) build properties, methods, getters/setters; `props-getters` challenge. Binding name `state` is still required in practice (not enforced); `state.x++` in a modern React inline handler emits invalid output — write `state.x = state.x + 1` |
 | `useState` | supported | array destructuring and setter rewriting in `collect_state`; `counter`, `form` fixtures; gate t2/t9 |
 | `useRef` | missing | **accepted but dropped**: no builder handling, `refs` stays empty; `ref={inputRef}` emitted with a dangling identifier |
 | `useStyle` | missing | **accepted but dropped**: no builder handling and no emitted stylesheet (only Qwik's internal `useStylesScoped$`); calls vanish |
-| `onInit` | supported | `collect_hooks` (`builder/mod.rs:733-818`) treats `onInit(...)` like `onMount(...)` (same IR slot), so every target that emits `onMount` emits it; `hook-oninit` challenge |
+| `onInit` | supported | `collect_hooks` (`builder/mod.rs:745-830`) treats `onInit(...)` like `onMount(...)` (same IR slot), so every target that emits `onMount` emits it; `hook-oninit` challenge |
 | `onMount` | supported | `collect_hooks` stores `{code, onSSR}`; `hook-onmount` challenge; React emits `useEffect(..., [])` |
 | `onUnMount` | supported | `hooks.onUnMount` in `collect_hooks`; `hook-onunmount` challenge; React emits cleanup |
 | `onUpdate` | partial | non-empty dependency array parsed into `{code, deps, depsArray}` (`hook-onupdate`); **no dependency array or an empty `[]` is silently dropped** by the `!deps_array.is_empty()` guard |
-| `useDefaultProps` | partial | object literal inside the component body parsed (`collect_default_props`, `builder/mod.rs:515-560`) and merged in output; **top-level `useDefaultProps(...)` outside the body is silently dropped** (only function-body statements scanned) |
+| `useDefaultProps` | partial | object literal inside the component body parsed (`collect_default_props`, `builder/mod.rs:527-572`) and merged in output; **top-level `useDefaultProps(...)` outside the body is silently dropped** (only function-body statements scanned) |
 | `useTarget` | missing | **accepted but unresolved**: no builder handling; the call is carried verbatim into output with no `useTarget` import, so it is not evaluated per target |
-| `useMetadata` | supported | `collect_metadata` (`builder/mod.rs:285-397`) parses top-level and in-body calls into `meta.useMetadata` (nested objects, arrays and primitives); `meta-usemetadata` challenge; Lit reads `tagName`, RSC reads `rsc.componentType` |
+| `useMetadata` | supported | `collect_metadata` (`builder/mod.rs:297-409`) parses top-level and in-body calls into `meta.useMetadata` (nested objects, arrays and primitives); `meta-usemetadata` challenge; Lit reads `tagName`, RSC reads `rsc.componentType` |
 | `createContext` | missing | no builder handling. `*.context.lite.ts` is not a component (`is_component_path` accepts only `.lite.tsx`/`.lite.jsx`, `project.rs:60-67`); `export default createContext(...)` fails as "no component function" if compiled as a component |
-| `useContext` | supported | `collect_context` (`builder/mod.rs:398-447`) records variable, context name and traced import path; `context-basic`, `ctx-theme`, `ctx-multi-fields`, `ctx-show` challenges. Identifier binding only: destructuring `const {x} = useContext(...)` is ignored |
-| `setContext` | supported | `collect_set_context` (`builder/mod.rs:449-490`) parses `setContext(Context, value)` and `setContext('key', value)`; codegen emits provider wrappers/target equivalents (React provider, Vue `provide`, Svelte `setContext`). A malformed one-argument call is silently skipped |
-| `Show` | supported | `<Show when>` and `else={...}` populate `Show` with `meta.else` (`build_element`/`collect_show_else_attr`, `builder/mod.rs:924-1087`; ternaries via `build_conditional_show`); `show-else` challenge emits the fallback in React, Vue, Svelte, Solid and Angular |
-| `For` | supported | `build_for_children` (`builder/mod.rs:1089-1140`) reads item, index and collection names into scope; `key` on `<For>` is stored as a binding (`build_element`, `builder/mod.rs:924-1087`) and emitted as a key on React/Solid children, keyed `each` in Svelte, `:key` in Vue and `trackBy` in Angular (child key wins); `for-key`, `loop-index-key-text`, `loop-nested-index`, `loop-filtered` challenges |
+| `useContext` | supported | `collect_context` (`builder/mod.rs:410-459`) records variable, context name and traced import path; `context-basic`, `ctx-theme`, `ctx-multi-fields`, `ctx-show` challenges. Identifier binding only: destructuring `const {x} = useContext(...)` is ignored |
+| `setContext` | supported | `collect_set_context` (`builder/mod.rs:461-502`) parses `setContext(Context, value)` and `setContext('key', value)`; codegen emits provider wrappers/target equivalents (React provider, Vue `provide`, Svelte `setContext`). A malformed one-argument call is silently skipped |
+| `Show` | supported | `<Show when>` and `else={...}` populate `Show` with `meta.else` (`build_element`/`collect_show_else_attr`, `builder/mod.rs:936-1102`; ternaries via `build_conditional_show`); `show-else` challenge emits the fallback in React, Vue, Svelte, Solid and Angular |
+| `For` | supported | `build_for_children` (`builder/mod.rs:1104-1155`) reads item, index and collection names into scope; `key` on `<For>` is stored as a binding (`build_element`, `builder/mod.rs:936-1102`) and emitted **only in standard mode** as a key on React/Solid children, keyed `each` in Svelte, `:key` in Vue and `trackBy` in Angular (child key wins); `--compat` drops `key` in the IR and output like the original (`build_compat`), keeping existing goldens byte-identical; `for-key`, `loop-index-key-text`, `loop-nested-index`, `loop-filtered` challenges |
 | `Slot` | partial | `<Slot name>`, default slot and element fallback work (`slot-fallback`, `slot-named`); **plain-text fallback in React is emitted unquoted** (`{props.children \|\| Default child}`, invalid JS) |
 | `Fragment` | partial | `<Fragment>` and its `key` binding are in IR and handled by React/Svelte/Solid (Svelte uses the key for keyed each); **Angular emits a literal `<Fragment>` tag and Vue's key expression is malformed**, so keyed fragments are not portable |
 | `css` | partial | flat `css={{...}}` works across targets (`counter`, `repro`; gate); **media-query keys are not compiled**: React leaves the `'@media ...'` key in its `style` object and CSS targets emit mangled rules such as `media-max-width: 500px)': {` |
-| `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:973-978`); **when both appear, the later overwrites the earlier instead of merging** |
+| `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:988-993`); **when both appear, the later overwrites the earlier instead of merging** |
 
 Counts: **10 supported**, **6 partial**, **4 missing** (20 features).
 
@@ -579,9 +579,9 @@ Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Sho
 `testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata and
 control-flow fallbacks, including `hook-oninit`, `meta-usemetadata`, `show-else` and
 `for-key`; original-matching challenges are compared live against the original by
-`scripts/challenges.py` (`hook-oninit` uses the shared `onMount` IR slot and `for-key`
-emits keys the original drops). The 90/90 gate is not by itself proof that every JSX
-Lite feature in this document works.
+`scripts/challenges.py` (`hook-oninit` uses the shared `onMount` IR slot, and `for-key`
+emits keys only in standard mode while `--compat` drops them like the original). The
+90/90 gate is not by itself proof that every JSX Lite feature in this document works.
 
 ## 12. Where to read the original
 

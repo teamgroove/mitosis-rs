@@ -189,8 +189,13 @@ fn css_to_string(styles: &[(String, Vec<(String, String)>)]) -> String {
 
 /// Lifts a `key` from the first child of a `For` into the loop scope.
 /// Svelte writes the key into the `{#each}` line, not as an attribute.
-fn process_for_keys(node: &mut Value) {
+fn process_for_keys(node: &mut Value, modern: bool) {
     if node.get("name").and_then(Value::as_str) == Some("For") {
+        if !modern
+            && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
+        {
+            bindings.remove("key");
+        }
         let mut key_code: Option<String> = None;
         if let Some(first) = node
             .get_mut("children")
@@ -224,7 +229,7 @@ fn process_for_keys(node: &mut Value) {
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for child in children {
-            process_for_keys(child);
+            process_for_keys(child, modern);
         }
     }
 }
@@ -1050,7 +1055,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     let css = css_to_string(&styles);
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
-            process_for_keys(child);
+            process_for_keys(child, modern);
         }
     }
 

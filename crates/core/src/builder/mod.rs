@@ -20,8 +20,18 @@ pub fn build(source: &str) -> Result<Value, String> {
     build_with_file(source, DEFAULT_FILE)
 }
 
+/// Compatibility parse: newer IR extensions such as `<For key>` stay hidden so
+/// the IR matches the original compiler byte-for-byte.
+pub fn build_compat(source: &str) -> Result<Value, String> {
+    build_with_file_mode(source, DEFAULT_FILE, true)
+}
+
 /// Like [`build`], but includes the filename in every error message.
 pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
+    build_with_file_mode(source, file, false)
+}
+
+fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value, String> {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, SourceType::tsx()).parse();
     if let Some(err) = ret.diagnostics.first() {
@@ -62,6 +72,7 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         context_get: BTreeMap::new(),
         context_set: BTreeMap::new(),
         meta: Map::new(),
+        compat,
     };
 
     for stmt in &program.body {
@@ -152,6 +163,7 @@ struct Ctx<'s> {
     context_get: BTreeMap<String, Value>,
     context_set: BTreeMap<String, Value>,
     meta: Map<String, Value>,
+    compat: bool,
 }
 
 fn module_export_name(name: &ModuleExportName) -> String {
@@ -943,6 +955,9 @@ impl<'s> Ctx<'s> {
                 continue;
             }
             if tag == "For" && raw_name == "key" {
+                if self.compat {
+                    continue;
+                }
                 let binding = match &attr.value {
                     Some(JSXAttributeValue::ExpressionContainer(container)) => {
                         let Some(expr) = container.expression.as_expression() else {
@@ -1829,5 +1844,26 @@ export default function KeyedList(props) {
             for_node["bindings"]["key"]["arguments"],
             serde_json::json!(["item"])
         );
+    }
+
+    #[test]
+    fn for_key_is_dropped_in_compat_mode() {
+        let ir = build_compat(
+            r#"import { For } from '@builder.io/mitosis';
+export default function KeyedList(props) {
+  return (
+    <ul>
+      <For each={props.items} key={(item) => item.id}>
+        {(item) => <li>{item.name}</li>}
+      </For>
+    </ul>
+  );
+}"#,
+        )
+        .expect("valid component");
+        let for_node = &ir["children"][0]["children"][0];
+        assert_eq!(for_node["name"], "For");
+        assert!(for_node["bindings"].get("key").is_none());
+        assert!(for_node["properties"].get("key").is_none());
     }
 }

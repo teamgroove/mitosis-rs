@@ -386,10 +386,14 @@ fn find_key_code(node: &Value, depth: usize) -> Option<String> {
 
 fn collect_trackby(node: &Value, ctx: &mut Ctx) {
     if node_name(node) == "For" {
+        let modern = ctx.modern;
         let key = node_children(node)
             .iter()
             .find_map(|c| find_key_code(c, 0))
             .or_else(|| {
+                if !modern {
+                    return None;
+                }
                 binding_code(node, "key")
                     .filter(|code| !code.trim().is_empty())
                     .map(str::to_string)
