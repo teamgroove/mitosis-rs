@@ -61,12 +61,17 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         imports: imports.clone(),
         context_get: BTreeMap::new(),
         context_set: BTreeMap::new(),
+        meta: Map::new(),
     };
 
+    for stmt in &program.body {
+        ctx.collect_metadata(stmt)?;
+    }
     for stmt in &body.statements {
         ctx.collect_state(stmt)?;
         ctx.collect_default_props(stmt)?;
         ctx.collect_context(stmt)?;
+        ctx.collect_metadata(stmt)?;
     }
     let hooks = ctx.collect_hooks(&body.statements)?;
 
@@ -89,7 +94,9 @@ pub fn build_with_file(source: &str, file: &str) -> Result<Value, String> {
         name,
         imports,
         exports: Map::new(),
-        meta: Meta::default(),
+        meta: Meta {
+            extra: ctx.meta,
+        },
         refs: Map::new(),
         state: ctx.state_json,
         context: Context {
@@ -144,6 +151,7 @@ struct Ctx<'s> {
     imports: Vec<Value>,
     context_get: BTreeMap<String, Value>,
     context_set: BTreeMap<String, Value>,
+    meta: Map<String, Value>,
 }
 
 fn module_export_name(name: &ModuleExportName) -> String {
@@ -272,6 +280,119 @@ impl<'s> Ctx<'s> {
             }
         }
         Value::Null
+    }
+
+    fn collect_metadata(&mut self, stmt: &Statement) -> Result<(), String> {
+        let Statement::ExpressionStatement(expr_stmt) = stmt else {
+            return Ok(());
+        };
+        let Expression::CallExpression(call) = unwrap_paren(&expr_stmt.expression) else {
+            return Ok(());
+        };
+        let Expression::Identifier(callee) = &call.callee else {
+            return Ok(());
+        };
+        if callee.name.as_str() != "useMetadata" {
+            return Ok(());
+        }
+        let Some(arg) = call.arguments.first().and_then(|a| a.as_expression()) else {
+            return Err(self.fail(
+                "meta",
+                "useMetadata without object argument is not supported",
+            ));
+        };
+        let Expression::ObjectExpression(obj) = unwrap_paren(arg) else {
+            return Err(self.fail(
+                "meta",
+                "useMetadata without object argument is not supported",
+            ));
+        };
+        let value = self.metadata_object_value(obj)?;
+        let Value::Object(source) = value else {
+            return Ok(());
+        };
+        if !matches!(self.meta.get("useMetadata"), Some(Value::Object(_))) {
+            self.meta
+                .insert("useMetadata".to_string(), Value::Object(Map::new()));
+        }
+        if let Some(Value::Object(target)) = self.meta.get_mut("useMetadata") {
+            for (key, value) in source {
+                target.insert(key, value);
+            }
+        }
+        Ok(())
+    }
+
+    fn metadata_object_value(&self, obj: &ObjectExpression) -> Result<Value, String> {
+        let mut value = Map::new();
+        for prop in &obj.properties {
+            match prop {
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    if p.method || p.kind != PropertyKind::Init {
+                        return Err(self.fail(
+                            "meta",
+                            "methods or accessors in useMetadata object are not supported",
+                        ));
+                    }
+                    let key = match &p.key {
+                        PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+                        PropertyKey::StringLiteral(s) => {
+                            s.value.as_str().unwrap_or("").to_string()
+                        }
+                        PropertyKey::NumericLiteral(_) => self.print_property_key(&p.key)?,
+                        _ => {
+                            return Err(self.fail(
+                                "meta",
+                                "non-representable key in useMetadata object",
+                            ));
+                        }
+                    };
+                    value.insert(key, self.metadata_value(&p.value)?);
+                }
+                ObjectPropertyKind::SpreadProperty(_) => {
+                    return Err(self.fail(
+                        "meta",
+                        "spread properties in useMetadata object are not supported",
+                    ));
+                }
+            }
+        }
+        Ok(Value::Object(value))
+    }
+
+    fn metadata_value(&self, expr: &Expression) -> Result<Value, String> {
+        match unwrap_paren(expr) {
+            Expression::StringLiteral(s) => {
+                Ok(Value::String(s.value.as_str().unwrap_or("").to_string()))
+            }
+            Expression::NumericLiteral(n) => num_to_value(n.value)
+                .ok_or_else(|| self.fail("meta", "non-finite number in useMetadata value")),
+            Expression::BooleanLiteral(b) => Ok(Value::Bool(b.value)),
+            Expression::NullLiteral(_) => Ok(Value::Null),
+            Expression::UnaryExpression(u)
+                if u.operator == UnaryOperator::UnaryNegation
+                    && let Expression::NumericLiteral(n) = unwrap_paren(&u.argument) =>
+            {
+                num_to_value(-n.value)
+                    .ok_or_else(|| self.fail("meta", "non-finite number in useMetadata value"))
+            }
+            Expression::ArrayExpression(arr) => {
+                let mut values = Vec::new();
+                for element in &arr.elements {
+                    let Some(expr) = element.as_expression() else {
+                        values.push(Value::Null);
+                        continue;
+                    };
+                    values.push(self.metadata_value(expr)?);
+                }
+                Ok(Value::Array(values))
+            }
+            Expression::ObjectExpression(obj) => self.metadata_object_value(obj),
+            _ => Err(self.fail(
+                "meta",
+                "non-representable value in useMetadata object",
+            )),
+        }
     }
 
     fn collect_context(&mut self, stmt: &Statement) -> Result<(), String> {
@@ -1446,6 +1567,13 @@ impl<'s> Ctx<'s> {
     }
 }
 
+fn num_to_value(value: f64) -> Option<Value> {
+    if value.fract() == 0.0 && value >= i64::MIN as f64 && value <= i64::MAX as f64 {
+        return Some(Value::Number(serde_json::Number::from(value as i64)));
+    }
+    serde_json::Number::from_f64(value).map(Value::Number)
+}
+
 fn out_binding_placeholder(bindings: &mut BTreeMap<String, Binding>, name: String, _inner: &JSXElement) {
     bindings.insert(
         name,
@@ -1561,5 +1689,33 @@ export default function Demo(props) {
         let hooks = &ir["hooks"];
         assert_eq!(hooks["onMount"][0]["code"], "console.log('init')");
         assert_eq!(hooks["onMount"][0]["onSSR"], false);
+    }
+
+    #[test]
+    fn use_metadata_populates_meta() {
+        let ir = build(
+            r#"import { onMount, useMetadata } from '@builder.io/mitosis';
+useMetadata({
+  qwik: { component: { isRoot: true } },
+  tagName: 'x-meta-card',
+  rsc: { componentType: 'server' },
+  tags: ['a', 1, true, null],
+});
+export default function MetaCard(props) {
+  useMetadata({ variant: 'compact' });
+  onMount(() => { console.log('mounted'); });
+  return <div>{props.title}</div>;
+}"#,
+        )
+        .expect("valid component");
+        let meta = &ir["meta"]["useMetadata"];
+        assert_eq!(meta["qwik"]["component"]["isRoot"], true);
+        assert_eq!(meta["tagName"], "x-meta-card");
+        assert_eq!(meta["rsc"]["componentType"], "server");
+        assert_eq!(meta["variant"], "compact");
+        assert_eq!(
+            meta["tags"],
+            serde_json::json!(["a", 1, true, null])
+        );
     }
 }

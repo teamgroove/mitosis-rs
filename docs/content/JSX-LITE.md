@@ -540,7 +540,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `onUpdate` | partial | non-empty dependency array parsed into `{code, deps, depsArray}` (`hook-onupdate`); **no dependency array or an empty `[]` is silently dropped** by the `!deps_array.is_empty()` guard |
 | `useDefaultProps` | partial | object literal inside the component body parsed (`collect_default_props`, `394-439`) and merged in output; **top-level `useDefaultProps(...)` outside the body is silently dropped** (only function-body statements scanned) |
 | `useTarget` | missing | **accepted but unresolved**: no builder handling; the call is carried verbatim into output with no `useTarget` import, so it is not evaluated per target |
-| `useMetadata` | missing | **accepted but dropped**: `meta` stays empty; Lit/RSC codegen can read `meta.useMetadata`, but nothing populates it |
+| `useMetadata` | supported | `collect_metadata` (`builder/mod.rs:285-397`) parses top-level and in-body calls into `meta.useMetadata` (nested objects, arrays and primitives); `meta-usemetadata` challenge; Lit reads `tagName`, RSC reads `rsc.componentType` |
 | `createContext` | missing | no builder handling. `*.context.lite.ts` is not a component (`is_component_path` accepts only `.lite.tsx`/`.lite.jsx`, `project.rs:60-67`); `export default createContext(...)` fails as "no component function" if compiled as a component |
 | `useContext` | supported | `collect_context` (`277-326`) records variable, context name and traced import path; `context-basic`, `ctx-theme`, `ctx-multi-fields`, `ctx-show` challenges. Identifier binding only: destructuring `const {x} = useContext(...)` is ignored |
 | `setContext` | supported | `collect_set_context` (`328-369`) parses `setContext(Context, value)` and `setContext('key', value)`; codegen emits provider wrappers/target equivalents (React provider, Vue `provide`, Svelte `setContext`). A malformed one-argument call is silently skipped |
@@ -551,7 +551,7 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `css` | partial | flat `css={{...}}` works across targets (`counter`, `repro`; gate); **media-query keys are not compiled**: React leaves the `'@media ...'` key in its `style` object and CSS targets emit mangled rules such as `media-max-width: 500px)': {` |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `817-821`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **8 supported**, **7 partial**, **5 missing** (20 features).
+Counts: **9 supported**, **7 partial**, **4 missing** (20 features).
 
 ### Other checked points
 
