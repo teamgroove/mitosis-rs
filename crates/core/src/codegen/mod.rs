@@ -12,6 +12,7 @@ mod rsc;
 mod swift;
 mod taro;
 mod template;
+mod types;
 mod webcomponent;
 /// All targets known to this compiler — the single source of truth. CLI, Component and the
 /// validator read them here so they don't have to grow separately in three places.
@@ -54,6 +55,44 @@ impl Default for Options {
         Self::MODERN
     }
 }
+
+/// Targets that can write a `.d.ts` prop-type sidecar today.
+///
+/// Phase 1 proves the information survives the trip for one target; a caller asking
+/// for types on any other target gets an error naming it instead of silence.
+pub fn supports_type_sidecar(target: &str) -> bool {
+    target == "react"
+}
+
+/// The `.d.ts` declaration for one component and target.
+///
+/// `path` is the source path (`src/card.lite.tsx`); it appears in the header so the
+/// generated file says where it came from. The declaration is a sidecar artifact —
+/// never part of the target's own output, so `--compat` bytes are unaffected.
+pub fn generate_types(target: &str, component: &Value, path: &str) -> Result<String, String> {
+    if component.get("@type").and_then(Value::as_str) == Some("@builder.io/mitosis/context") {
+        return Err(format!(
+            "context modules have no props, so there is no type sidecar to emit for {target}"
+        ));
+    }
+    if !supports_type_sidecar(target) {
+        return Err(format!(
+            "prop-type sidecars are not implemented for target \"{target}\" (supported: react)"
+        ));
+    }
+    Ok(types::emit_declaration(component, path))
+}
+
+/// The sidecar path for a component output: `src/card.lite.tsx` → `src/card.d.ts`.
+pub fn type_sidecar_path(rel: &str) -> String {
+    for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite", ".tsx", ".jsx", ".ts", ".js"] {
+        if let Some(stem) = rel.strip_suffix(suffix) {
+            return format!("{stem}.d.ts");
+        }
+    }
+    format!("{rel}.d.ts")
+}
+
 
 /// Extension that the project build writes for a component in each target.
 pub(crate) fn component_extension(target: &str) -> &'static str {

@@ -11,7 +11,9 @@ use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde_json::{Map, Value};
 
-use crate::ir::{Binding, Component, Context, Hooks, Meta, Node, Scope, StateProperty};
+use crate::ir::{
+    Binding, Component, Context, Hooks, Meta, Node, PropField, PropType, Scope, StateProperty, Types,
+};
 
 /// Filename when the caller does not know one (e.g. direct core use).
 const DEFAULT_FILE: &str = "<input>";
@@ -48,6 +50,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
     let name = component_fn.name.clone();
     let body = component_fn.body;
     let forward_ref = component_fn.forward_ref;
+    let props_params = component_fn.params;
 
     let imports = collect_imports(program);
 
@@ -121,6 +124,21 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         return Err(build_error(file, "return", "component without return JSX"));
     }
 
+    // The public prop surface. Types are a newer IR extension: compatibility mode must
+    // reproduce the original IR exactly, so it records nothing there.
+    let types = if compat {
+        None
+    } else {
+        let mut props = types_from_params(props_params)
+            .map(|types| types.props)
+            .unwrap_or_default();
+        // `useMetadata({ props })` fills what the annotation did not name.
+        for (prop_name, field) in types_from_metadata(&ctx.meta) {
+            props.entry(prop_name).or_insert(field);
+        }
+        (!props.is_empty()).then_some(Types { props })
+    };
+
     let component = Component {
         r#type: "@builder.io/mitosis/component".to_string(),
         name,
@@ -148,7 +166,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         } else {
             Some(Value::Object(ctx.default_props))
         },
-        types: None,
+        types,
         extra: Map::new(),
     };
 
@@ -173,6 +191,9 @@ struct ComponentFunction<'a> {
     name: String,
     body: ComponentBody<'a>,
     forward_ref: bool,
+    /// Formal parameters of the component function, so the props annotation is
+    /// reachable after extraction. `None` when the function has none.
+    params: Option<&'a FormalParameters<'a>>,
 }
 
 fn find_component_function<'a>(
@@ -195,6 +216,7 @@ fn find_component_function<'a>(
                     name,
                     body: ComponentBody::Block(body),
                     forward_ref: false,
+                    params: Some(&f.params),
                 });
             }
             if let Some(expr) = decl.declaration.as_expression()
@@ -234,6 +256,7 @@ fn find_component_function<'a>(
                 name,
                 body: ComponentBody::Block(body),
                 forward_ref: false,
+                params: Some(&f.params),
             });
         }
     }
@@ -252,6 +275,7 @@ fn find_component_function<'a>(
                 name,
                 body: ComponentBody::Block(body),
                 forward_ref: false,
+                params: Some(&f.params),
             });
         }
     }
@@ -263,16 +287,17 @@ fn forward_ref_variable<'a>(
 ) -> Result<Option<ComponentFunction<'a>>, String> {
     for d in &decl.declarations {
         let Some(init) = &d.init else { continue };
-        let Some((body, inner_name)) = forward_ref_body(init)? else {
+        let Some(found) = forward_ref_body(init)? else {
             continue;
         };
         let BindingPattern::BindingIdentifier(id) = &d.id else {
             return Err("forwardRef binding must be an identifier".to_string());
         };
         return Ok(Some(ComponentFunction {
-            name: inner_name.unwrap_or_else(|| id.name.to_string()),
-            body,
+            name: found.name.unwrap_or_else(|| id.name.to_string()),
+            body: found.body,
             forward_ref: true,
+            params: found.params,
         }));
     }
     Ok(None)
@@ -282,10 +307,10 @@ fn forward_ref_component<'a>(
     expr: &'a Expression<'a>,
     file: &str,
 ) -> Result<Option<ComponentFunction<'a>>, String> {
-    let Some((body, inner_name)) = forward_ref_body(expr)? else {
+    let Some(found) = forward_ref_body(expr)? else {
         return Ok(None);
     };
-    let name = inner_name.unwrap_or_else(|| {
+    let name = found.name.unwrap_or_else(|| {
         if file == DEFAULT_FILE || file.starts_with('<') {
             "ForwardedComponent".to_string()
         } else {
@@ -294,14 +319,21 @@ fn forward_ref_component<'a>(
     });
     Ok(Some(ComponentFunction {
         name,
-        body,
+        body: found.body,
         forward_ref: true,
+        params: found.params,
     }))
+}
+
+struct ForwardRefBody<'a> {
+    body: ComponentBody<'a>,
+    name: Option<String>,
+    params: Option<&'a FormalParameters<'a>>,
 }
 
 fn forward_ref_body<'a>(
     expr: &'a Expression<'a>,
-) -> Result<Option<(ComponentBody<'a>, Option<String>)>, String> {
+) -> Result<Option<ForwardRefBody<'a>>, String> {
     let Expression::CallExpression(call) = unwrap_paren(expr) else {
         return Ok(None);
     };
@@ -322,14 +354,24 @@ fn forward_ref_body<'a>(
                 return Err("forwardRef function without body is not supported".to_string());
             };
             let name = f.id.as_ref().map(|id| id.name.to_string());
-            Ok(Some((ComponentBody::Block(body), name)))
+            Ok(Some(ForwardRefBody {
+                body: ComponentBody::Block(body),
+                name,
+                params: Some(&f.params),
+            }))
         }
         Expression::ArrowFunctionExpression(f) => match &f.body {
-            ArrowFunctionBody::FunctionBody(body) => {
-                Ok(Some((ComponentBody::Block(body), None)))
-            }
+            ArrowFunctionBody::FunctionBody(body) => Ok(Some(ForwardRefBody {
+                body: ComponentBody::Block(body),
+                name: None,
+                params: Some(&f.params),
+            })),
             other => match other.as_expression() {
-                Some(expr) => Ok(Some((ComponentBody::Expr(expr), None))),
+                Some(expr) => Ok(Some(ForwardRefBody {
+                    body: ComponentBody::Expr(expr),
+                    name: None,
+                    params: Some(&f.params),
+                })),
                 None => Err("forwardRef arrow function without body is not supported".to_string()),
             },
         },
@@ -340,6 +382,202 @@ fn forward_ref_body<'a>(
 fn build_error(file: &str, field: &str, reason: &str) -> String {
     format!("{file}: {field}: {reason}")
 }
+
+/// The public prop surface from a component's parameters.
+///
+/// Only the first parameter is considered: that is the props object in every
+/// supported component form. An annotation that is not an object literal type (a
+/// named interface, a generic, an intersection) yields no props — the names are not
+/// knowable without type resolution, and inventing them would be worse than absent.
+fn types_from_params(params: Option<&FormalParameters>) -> Option<Types> {
+    let annotation = params?.items.first()?.type_annotation.as_ref()?;
+    let TSType::TSTypeLiteral(literal) = unwrap_paren_type(&annotation.type_annotation) else {
+        return None;
+    };
+    let mut props = BTreeMap::new();
+    for member in &literal.members {
+        let TSSignature::TSPropertySignature(p) = member else {
+            continue;
+        };
+        if p.computed {
+            continue;
+        }
+        let name = match &p.key {
+            PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+            PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+            PropertyKey::NumericLiteral(n) => {
+                n.raw.map(|raw| raw.as_str().to_string()).unwrap_or_default()
+            }
+            _ => continue,
+        };
+        let ty = p
+            .type_annotation
+            .as_ref()
+            .map(|a| prop_type(&a.type_annotation))
+            .unwrap_or(PropType::Any);
+        // `x: string | undefined` is as optional as `x?: string` for a consumer.
+        let optional = p.optional
+            || p.type_annotation
+                .as_ref()
+                .is_some_and(|a| allows_undefined(&a.type_annotation));
+        props.insert(
+            name,
+            PropField {
+                ty,
+                optional,
+            },
+        );
+    }
+    (!props.is_empty()).then_some(Types { props })
+}
+
+/// Whether `undefined`/`void` is part of the type, which makes the prop optional for
+/// a consumer even without a `?`.
+fn allows_undefined(ty: &TSType) -> bool {
+    match unwrap_paren_type(ty) {
+        TSType::TSUndefinedKeyword(_) | TSType::TSVoidKeyword(_) => true,
+        TSType::TSUnionType(union) => union.types.iter().any(|item| allows_undefined(item)),
+        _ => false,
+    }
+}
+
+fn unwrap_paren_type<'a>(ty: &'a TSType<'a>) -> &'a TSType<'a> {
+    match ty {
+        TSType::TSParenthesizedType(p) => unwrap_paren_type(&p.type_annotation),
+        other => other,
+    }
+}
+
+/// Maps one TypeScript type to the small IR vocabulary.
+///
+/// Anything that is not one of the listed forms is [`PropType::Any`]: an honest
+/// "we do not carry this", never a build failure and never an invented shape.
+fn prop_type(ty: &TSType) -> PropType {
+    match unwrap_paren_type(ty) {
+        TSType::TSStringKeyword(_) => PropType::String,
+        TSType::TSNumberKeyword(_) => PropType::Number,
+        TSType::TSBooleanKeyword(_) => PropType::Boolean,
+        TSType::TSFunctionType(_) | TSType::TSConstructorType(_) => PropType::Function,
+        TSType::TSArrayType(array) => PropType::Array(Box::new(prop_type(&array.element_type))),
+        TSType::TSObjectKeyword(_) | TSType::TSTypeLiteral(_) => PropType::Object,
+        TSType::TSUnionType(union) => union_prop_type(union),
+        TSType::TSLiteralType(literal) => match literal_source(&literal.literal) {
+            Some(source) => PropType::Literal(vec![source]),
+            None => PropType::Any,
+        },
+        TSType::TSTypeReference(reference) => reference_prop_type(reference),
+        // `any` and `unknown` are both "we carry nothing more specific".
+        TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_) => PropType::Any,
+        _ => PropType::Any,
+    }
+}
+
+/// A union keeps only what it can express: literal unions become [`PropType::Literal`],
+/// `T | undefined` / `T | null` collapse to `T` (the optionality is carried on the
+/// prop itself), anything else is [`PropType::Any`].
+fn union_prop_type(union: &TSUnionType) -> PropType {
+    let mut literals = Vec::new();
+    let mut others = Vec::new();
+    for member in &union.types {
+        match unwrap_paren_type(member) {
+            TSType::TSLiteralType(literal) => match literal_source(&literal.literal) {
+                Some(source) => literals.push(source),
+                None => return PropType::Any,
+            },
+            TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) | TSType::TSVoidKeyword(_) => {}
+            other => others.push(other),
+        }
+    }
+    if !others.is_empty() {
+        if literals.is_empty() && others.len() == 1 {
+            return prop_type(others[0]);
+        }
+        return PropType::Any;
+    }
+    if literals.is_empty() {
+        return PropType::Any;
+    }
+    PropType::Literal(literals)
+}
+
+/// `ReactNode`/`ReactElement`/`JSX.Element` are nodes, `Ref`-like names are refs,
+/// `Array<T>`/`ReadonlyArray<T>` are arrays. Every other named type (including
+/// generics and polymorphic components) is `Any`: its definition is not in the file.
+fn reference_prop_type(reference: &TSTypeReference) -> PropType {
+    let TSTypeName::IdentifierReference(id) = &reference.type_name else {
+        return PropType::Any;
+    };
+    match id.name.as_str() {
+        "ReactNode" | "ReactElement" | "ReactChild" | "ReactFragment" | "Element" => PropType::Node,
+        "Ref" | "RefObject" | "MutableRefObject" => PropType::Ref,
+        "Array" | "ReadonlyArray" => reference
+            .type_arguments
+            .as_ref()
+            .and_then(|args| args.params.first())
+            .map(|arg| PropType::Array(Box::new(prop_type(arg))))
+            .unwrap_or_else(|| PropType::Array(Box::new(PropType::Any))),
+        _ => PropType::Any,
+    }
+}
+
+/// TypeScript literal source, quoted for string/bigint, bare for numbers/booleans.
+/// `None` for forms a literal union cannot express (templates, unary expressions).
+fn literal_source(literal: &TSLiteral) -> Option<String> {
+    match literal {
+        TSLiteral::StringLiteral(s) => {
+            serde_json::to_string(s.value.as_str().unwrap_or("")).ok()
+        }
+        TSLiteral::BooleanLiteral(b) => Some(b.value.to_string()),
+        TSLiteral::NumericLiteral(n) => Some(
+            n.raw
+                .map(|raw| raw.as_str().to_string())
+                .unwrap_or_else(|| "0".to_string()),
+        ),
+        TSLiteral::BigIntLiteral(b) => Some(format!(
+            "{}n",
+            b.raw
+                .map(|raw| raw.as_str().to_string())
+                .unwrap_or_else(|| "0".to_string())
+        )),
+        _ => None,
+    }
+}
+
+/// Prop declarations carried by `useMetadata({ props: { ... } })`.
+///
+/// The values there are type *descriptions*, not TypeScript types (`'string'`,
+/// `'number'`, `'event'`, ...). They fill the props the annotation did not name;
+/// a value that is not a recognised description is `Any`.
+fn types_from_metadata(meta: &Map<String, Value>) -> BTreeMap<String, PropField> {
+    let mut props = BTreeMap::new();
+    let Some(Value::Object(declared)) = meta.get("useMetadata").and_then(|m| m.get("props")) else {
+        return props;
+    };
+    for (name, value) in declared {
+        let ty = match value.as_str().map(str::to_ascii_lowercase).as_deref() {
+            Some("string") => PropType::String,
+            Some("number") => PropType::Number,
+            Some("boolean" | "bool") => PropType::Boolean,
+            Some("event" | "eventhandler" | "function" | "handler") => PropType::Function,
+            Some("node" | "reactnode" | "children" | "slot") => PropType::Node,
+            Some("ref" | "refobject") => PropType::Ref,
+            Some("object") => PropType::Object,
+            Some("array") => PropType::Array(Box::new(PropType::Any)),
+            _ => PropType::Any,
+        };
+        // Metadata has no way to say "required", so every declared prop is optional:
+        // the annotation (which wins on conflicts) is the only place that can.
+        props.insert(
+            name.clone(),
+            PropField {
+                ty,
+                optional: true,
+            },
+        );
+    }
+    props
+}
+
 
 fn context_name_from_file(file: &str) -> String {
     if file == DEFAULT_FILE || file.starts_with('<') {

@@ -38,8 +38,10 @@ pub struct Component {
     pub style: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_props: Option<Value>,
+    /// Public prop surface, when the component declares one. Absent (not `null`) for
+    /// components without a props annotation, so existing IR stays byte-identical.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub types: Option<Value>,
+    pub types: Option<Types>,
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -93,6 +95,64 @@ pub struct StateProperty {
 pub struct Meta {
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// Public prop surface of a component.
+///
+/// Only what a consumer sees: the props parameter's TypeScript annotation and
+/// `useMetadata({ props })`. Internal state, locals and closure types are not part of
+/// this — they are not the component's contract.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Types {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, PropField>,
+}
+
+/// One declared prop: its type and whether the declaration marks it optional.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PropField {
+    #[serde(rename = "type")]
+    pub ty: PropType,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub optional: bool,
+}
+
+/// Deliberately small type vocabulary for prop declarations.
+///
+/// This is not a TypeScript type model: it is the subset a target generator needs to
+/// write a prop declaration. Anything the parser cannot map faithfully (generics,
+/// conditional/mapped types, polymorphic `as`, complex intersections) becomes [`Any`],
+/// which is the honest answer and never a compile failure.
+///
+/// Serialized adjacently tagged so the shape stays readable and round-trippable:
+/// `{"kind":"string"}`, `{"kind":"array","value":{"kind":"number"}}`,
+/// `{"kind":"literal","value":["\"on\"","\"off\""]}`. Literal entries are TypeScript
+/// literal *source*, already quoted, so the emitter can join them with ` | `.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub enum PropType {
+    /// `string`
+    String,
+    /// `number`
+    Number,
+    /// `boolean`
+    Boolean,
+    /// Any function/event-handler type; the exact signature is not carried in Phase 1.
+    Function,
+    /// Rendered content: `ReactNode` in the source, `children`, or a `JSX.Element`.
+    Node,
+    /// Homogeneous array of the given element type.
+    Array(Box<PropType>),
+    /// An object with properties whose members are not carried in Phase 1.
+    Object,
+    /// Union of literals, stored as TypeScript literal source (`"on"`, `1`, `true`).
+    Literal(Vec<String>),
+    /// A ref object (`useRef`/`RefObject`).
+    Ref,
+    /// Honest fallback: the declared type is not represented, consumers get `any`.
+    Any,
 }
 
 /// Node scope (e.g. `forName` on `For`).
