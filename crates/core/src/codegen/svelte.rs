@@ -461,6 +461,30 @@ fn scan_props(node: &Value, props: &mut Vec<String>) {
     }
 }
 
+/// Context values live outside the node tree, so a provider that moved its
+/// `value` into `context.set` would otherwise lose its prop declarations.
+fn scan_props_value(value: &Value, props: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, val) in map {
+                if key == "code" {
+                    if let Value::String(code) = val {
+                        scan_props_code(code, props);
+                    }
+                    continue;
+                }
+                scan_props_value(val, props);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                scan_props_value(item, props);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn hook_array<'a>(component: &'a Value, key: &str) -> Vec<&'a Value> {
     component
         .get("hooks")
@@ -1019,6 +1043,17 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             scan_props(child, &mut props);
         }
     }
+    if let Some(set) = comp
+        .get("context")
+        .and_then(|c| c.get("set"))
+        .and_then(Value::as_object)
+    {
+        for entry in set.values() {
+            if let Some(value) = entry.get("value") {
+                scan_props_value(value, &mut props);
+            }
+        }
+    }
     let getters: Vec<String> = comp
         .get("state")
         .and_then(Value::as_object)
@@ -1063,6 +1098,17 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
     }
     if modern {
         transform_component_modern(&mut comp, &getters);
+    } else if let Some(set) = comp
+        .get_mut("context")
+        .and_then(Value::as_object_mut)
+        .and_then(|c| c.get_mut("set"))
+    {
+        // In compatibility mode the node bindings already lose `props.`; a
+        // context value is not a node, so it needs the same rewrite or the
+        // emitted script references an identifier that does not exist.
+        super::walk_code_strings(set, &mut |code| {
+            *code = transform_code(code, &getters);
+        });
     }
     let has_refs = !refs.is_empty() || forward_ref;
     let state = comp.get("state").and_then(Value::as_object);

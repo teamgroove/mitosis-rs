@@ -533,6 +533,219 @@ fn context_name_from_path(path: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+/// How one target treats a `<X.Provider value>` element carried by the IR.
+///
+/// The builder keeps the JSX member tag as an ordinary node named `X.Provider`,
+/// so every generator meets it. Three outcomes are honest; silence is not:
+/// the same JSX the input uses, a translation into the target's own context
+/// API, or a compile error naming the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderSupport {
+    /// The target consumes the same JSX: React, React Native, Preact, RSC,
+    /// Taro, Solid and Mitosis all read `<X.Provider>` as a real construct.
+    Passthrough,
+    /// The root provider is rewritten into the target's own context API.
+    Translated,
+    /// No way to provide context; generation must fail with a reason.
+    Unsupported(&'static str),
+}
+
+/// The one place that decides the per-target outcome, shared by `generate` and
+/// the matrix test so the two can never disagree.
+pub(crate) fn provider_support(target: &str) -> ProviderSupport {
+    use ProviderSupport::{Passthrough, Translated, Unsupported};
+    match target {
+        "react" | "reactNative" | "preact" | "rsc" | "taro" | "solid" | "mitosis" => Passthrough,
+        "svelte" | "vue" | "qwik" => Translated,
+        "html" => {
+            Unsupported("the generated HTML has no runtime context — pass the value through props")
+        }
+        "angular" => Unsupported("use dependency injection instead of a provider element"),
+        "stencil" => {
+            Unsupported("stencil has no context provider — pass the value through props")
+        }
+        "lit" => Unsupported(
+            "lit has no core context API — use @lit/context or pass the value through props",
+        ),
+        "alpine" => Unsupported("use Alpine.store instead of a provider element"),
+        "liquid" => {
+            Unsupported("liquid templates have no context API — pass the value through props")
+        }
+        "marko" => Unsupported("marko has no context provider — pass the value through props"),
+        "template" => {
+            Unsupported("the template target has no context API — pass the value through props")
+        }
+        "swift" => Unsupported(
+            "swiftui environment values are not emitted yet — pass the value through props",
+        ),
+        "webcomponent" | "customElement" => Unsupported(
+            "the web component target has no provided context — pass the value through props",
+        ),
+        _ => Unsupported("this target has no context provider — pass the value through props"),
+    }
+}
+
+/// `<X.Provider>` → `X`, and only for a single member segment so that a dotted
+/// tag such as `<a.b.Provider>` is not mistaken for a context.
+fn provider_context_name(node: &Value) -> Option<String> {
+    let name = node.get("name").and_then(Value::as_str)?;
+    let context = name.strip_suffix(".Provider")?;
+    let mut chars = context.chars();
+    let first = chars.next()?;
+    if !first.is_ascii_uppercase()
+        || context.contains('.')
+        || !context.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+    {
+        return None;
+    }
+    Some(context.to_string())
+}
+
+fn collect_provider_names(nodes: &[Value], out: &mut Vec<String>) {
+    for node in nodes {
+        if let Some(context) = provider_context_name(node) {
+            out.push(context);
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            collect_provider_names(children, out);
+        }
+        if let Some(alt) = node.get("meta").and_then(|m| m.get("else")) {
+            collect_provider_names(std::slice::from_ref(alt), out);
+        }
+    }
+}
+
+/// The `value` of a provider node as the expression the context machinery
+/// understands: the parsed binding when present, otherwise the static attribute.
+fn provider_value(node: &Value) -> Option<Value> {
+    if let Some(binding) = node
+        .get("bindings")
+        .and_then(Value::as_object)
+        .and_then(|b| b.get("value"))
+    {
+        return Some(binding.clone());
+    }
+    let value = node.get("properties").and_then(Value::as_object)?.get("value")?;
+    let code = match value {
+        Value::String(s) => Value::String(s.clone()).to_string(),
+        other => other.to_string(),
+    };
+    let mut map = serde_json::Map::new();
+    map.insert("code".to_string(), Value::String(code));
+    Some(Value::Object(map))
+}
+
+/// Rewrites a root `<X.Provider value>` into `context.set` for targets whose
+/// generator already emits a real context API, and reports the targets that
+/// cannot. `Ok(None)` means "leave the component exactly as it is".
+fn apply_context_provider(target: &str, component: &Value) -> Result<Option<Value>, String> {
+    // Unknown targets keep the shared "unknown target" error from the dispatch.
+    if !TARGETS.contains(&target) {
+        return Ok(None);
+    }
+    let children = component
+        .get("children")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut names = Vec::new();
+    collect_provider_names(children, &mut names);
+    let Some(first) = names.first() else {
+        return Ok(None);
+    };
+    match provider_support(target) {
+        ProviderSupport::Passthrough => {
+            if target == "mitosis" {
+                // Mitosis source keeps the provider tag, but the consumer next to
+                // it must be carried too or the emitted component reads an
+                // undeclared variable. Marked so a plain `useContext` fixture
+                // still reproduces the original byte-for-byte.
+                let mut effective = component.clone();
+                if let Some(map) = effective.as_object_mut() {
+                    map.insert("fromProvider".to_string(), Value::Bool(true));
+                }
+                return Ok(Some(effective));
+            }
+            Ok(None)
+        }
+        ProviderSupport::Unsupported(reason) => Err(format!(
+            "context provider <{first}.Provider> is not portable to {target}; {reason}"
+        )),
+        ProviderSupport::Translated => {
+            if names.len() > 1 {
+                return Err(format!(
+                    "context provider <{first}.Provider> appears more than once and is not \
+                     portable to {target} as nested providers; translate at most one root \
+                     <{first}.Provider> per component."
+                ));
+            }
+            if children.len() != 1 || provider_context_name(&children[0]).is_none() {
+                return Err(format!(
+                    "context provider <{first}.Provider> is not portable to {target} outside the \
+                     component root; make <{first}.Provider> the single root element of the component."
+                ));
+            }
+            let node = &children[0];
+            let value = provider_value(node).ok_or_else(|| {
+                format!(
+                    "context provider <{first}.Provider> has no value attribute to translate \
+                     for {target}"
+                )
+            })?;
+            let mut effective = component.clone();
+            let map = effective
+                .as_object_mut()
+                .ok_or_else(|| "component IR is not an object".to_string())?;
+            let context = map
+                .entry("context")
+                .or_insert_with(|| {
+                    Value::Object(serde_json::Map::from_iter([
+                        ("get".to_string(), Value::Object(serde_json::Map::new())),
+                        ("set".to_string(), Value::Object(serde_json::Map::new())),
+                    ]))
+                })
+                .as_object_mut()
+                .ok_or_else(|| "component context IR is not an object".to_string())?;
+            let set = context
+                .entry("set")
+                .or_insert_with(|| Value::Object(serde_json::Map::new()))
+                .as_object_mut()
+                .ok_or_else(|| "component context.set IR is not an object".to_string())?;
+            let mut entry = serde_json::Map::new();
+            entry.insert("name".to_string(), Value::String(first.clone()));
+            entry.insert("value".to_string(), value);
+            // Marks this entry as moved from a provider element: a target that
+            // reads script-level context values can normalise the moved
+            // expression (Vue compat: `props.x` → `this.x`) without changing
+            // the output for a hand-written `setContext`.
+            entry.insert("fromProvider".to_string(), Value::Bool(true));
+            if let Some(existing) = set.get(first.as_str()) {
+                // Same context provided twice: the element is the more specific
+                // value, so it replaces the setContext value.
+                if existing.get("name").and_then(Value::as_str) != Some(first.as_str()) {
+                    return Err(format!(
+                        "component provides more than one context and {target} can only emit \
+                         one provider per component"
+                    ));
+                }
+            } else if !set.is_empty() {
+                return Err(format!(
+                    "component provides more than one context and {target} can only emit one \
+                     provider per component"
+                ));
+            }
+            set.insert(first.clone(), Value::Object(entry));
+            let inner = node
+                .get("children")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            map.insert("children".to_string(), Value::Array(inner));
+            Ok(Some(effective))
+        }
+    }
+}
+
 pub fn generate(
     target: &str,
     component: &Value,
@@ -559,7 +772,18 @@ pub fn generate(
         };
     }
     let resolved = resolve_target_blocks(target, component)?;
-    let component = &resolved;
+    // A `<X.Provider>` element must either be translated into the target's own
+    // context API or rejected with the target named — never emitted as a tag that
+    // means nothing there.
+    let provider_component;
+    let resolved = match apply_context_provider(target, &resolved)? {
+        Some(effective) => {
+            provider_component = effective;
+            &provider_component
+        }
+        None => &resolved,
+    };
+    let component = resolved;
     match target {
         "react" => Ok(react::generate(component, path, options)),
         "svelte" => Ok(svelte::generate(component, path, options)),
@@ -861,6 +1085,243 @@ export default function RegexCommentTarget() {
         let svelte = render(source, "svelte");
         assert!(svelte.contains("Default comment branch"), "{svelte}");
         assert!(!svelte.contains("React comment regex"), "{svelte}");
+    }
+
+    #[test]
+    fn context_provider_basic_is_carried_or_rejected_by_every_target() {
+        const FIXTURE: &str =
+            include_str!("../../../../testdata/challenges/context-provider-basic.lite.tsx");
+        let component = build(FIXTURE).expect("valid component");
+        // Every target in the matrix, not a hand-picked subset: a new target
+        // must decide its outcome instead of inheriting silence. The number is
+        // pinned so adding a target fails here until it is classified.
+        assert_eq!(TARGETS.len(), 21);
+        for target in TARGETS {
+            let out = generate(
+                target,
+                &component,
+                "context-provider-basic.lite.tsx",
+                Options::MODERN,
+            );
+            match provider_support(target) {
+                ProviderSupport::Passthrough => {
+                    let out = out.unwrap_or_else(|err| panic!("{target}: {err}"));
+                    assert!(
+                        out.contains("<Context.Provider"),
+                        "{target} must keep the JSX provider tag:\n{out}"
+                    );
+                    // The consumer must survive next to the provider.
+                    assert!(
+                        out.contains("const theme = useContext(Context)"),
+                        "{target} dropped the consumer binding:\n{out}"
+                    );
+                    assert!(
+                        out.contains("theme.label"),
+                        "{target} dropped the consumer read:\n{out}"
+                    );
+                    if *target == "mitosis" {
+                        // The passthrough must be re-readable Mitosis source.
+                        crate::build(&out)
+                            .unwrap_or_else(|err| panic!("mitosis output does not parse: {err}\n{out}"));
+                    }
+                }
+                ProviderSupport::Translated => {
+                    let out = out.unwrap_or_else(|err| panic!("{target}: {err}"));
+                    assert!(
+                        !out.contains("<Context.Provider"),
+                        "{target} must not emit a literal provider tag:\n{out}"
+                    );
+                    let construct = match *target {
+                        "svelte" => "setContext(Context.key",
+                        "vue" => "provide()",
+                        "qwik" => "useContextProvider(Context",
+                        other => panic!("{other} claims a translation without a construct"),
+                    };
+                    assert!(
+                        out.contains(construct),
+                        "{target} must emit {construct}:\n{out}"
+                    );
+                    let consumer = match *target {
+                        "svelte" => "let theme = getContext(Context.key);",
+                        "vue" => "theme: Context.key",
+                        "qwik" => "const theme = useContext(Context);",
+                        other => panic!("{other} claims a translation without a consumer"),
+                    };
+                    assert!(
+                        out.contains(consumer),
+                        "{target} dropped the consumer binding {consumer}:\n{out}"
+                    );
+                }
+                ProviderSupport::Unsupported(_) => {
+                    let err = out.expect_err("an unsupported target must fail loudly");
+                    assert!(err.contains(target), "the error must name {target}: {err}");
+                    assert!(err.contains("Provider"), "{target}: {err}");
+                }
+            }
+        }
+        // The Mitosis passthrough is our source form, not the original's: a
+        // provider component carries its consumer in both modes, because the
+        // provider tag is only meaningful next to a declared consumer.
+        for options in [Options::MODERN, Options::COMPAT] {
+            let out = generate(
+                "mitosis",
+                &component,
+                "context-provider-basic.lite.tsx",
+                options,
+            )
+            .expect("mitosis");
+            assert!(
+                out.contains("const theme = useContext(Context)"),
+                "mitosis dropped the consumer:\n{out}"
+            );
+            assert!(out.contains("useContext"), "{out}");
+        }
+    }
+
+    #[test]
+    fn mitosis_keeps_its_compat_output_for_a_plain_context_consumer() {
+        let source = r#"import { setContext, useContext } from '@builder.io/mitosis';
+import ThemeContext from './theme.context.lite';
+
+export default function PlainConsumer(props) {
+    setContext(ThemeContext, { color: 'red' });
+    const theme = useContext(ThemeContext);
+    return <div>{theme.color}</div>;
+}"#;
+        let component = build(source).expect("valid component");
+        // The original drops the consumer here; a plain consumer stays
+        // byte-compatible in compatibility mode.
+        let compat = generate("mitosis", &component, "plain.lite.tsx", Options::COMPAT)
+            .expect("mitosis compat");
+        assert!(!compat.contains("const theme = useContext"), "{compat}");
+        // Standard mode is where the fix lives.
+        let modern = generate("mitosis", &component, "plain.lite.tsx", Options::MODERN)
+            .expect("mitosis modern");
+        assert!(modern.contains("const theme = useContext(ThemeContext)"), "{modern}");
+    }
+
+    #[test]
+    fn translated_context_provider_declares_props_in_both_modes() {
+        const FIXTURE: &str =
+            include_str!("../../../../testdata/challenges/context-provider-basic.lite.tsx");
+        let component = build(FIXTURE).expect("valid component");
+        for options in [Options::MODERN, Options::COMPAT] {
+            let svelte = generate(
+                "svelte",
+                &component,
+                "context-provider-basic.lite.tsx",
+                options,
+            )
+            .expect("svelte");
+            assert!(svelte.contains("export let label;"), "{svelte}");
+            assert!(svelte.contains("let theme = getContext(Context.key);"), "{svelte}");
+            assert!(svelte.contains("setContext(Context.key, {"), "{svelte}");
+            assert!(svelte.contains("label: label"), "{svelte}");
+            assert!(
+                !svelte.contains("props.label"),
+                "the moved value must not keep the raw props identifier:\n{svelte}"
+            );
+            assert!(
+                svelte.contains("<script>") && svelte.contains("</script>"),
+                "not a valid SFC:\n{svelte}"
+            );
+
+            let vue = generate(
+                "vue",
+                &component,
+                "context-provider-basic.lite.tsx",
+                options,
+            )
+            .expect("vue");
+            assert!(vue.contains("props: [\"label\"]"), "{vue}");
+            assert!(vue.contains("provide() {"), "{vue}");
+            assert!(vue.contains("label: this.label"), "{vue}");
+            assert!(vue.contains("theme: Context.key"), "{vue}");
+            assert!(
+                !vue.contains("props.label"),
+                "the moved value must not keep the raw props identifier:\n{vue}"
+            );
+            assert!(
+                vue.contains("<template>")
+                    && vue.contains("<template>")
+                    && vue.contains("</template>")
+                    && vue.contains("export default defineComponent({"),
+                "not a valid SFC:\n{vue}"
+            );
+        }
+    }
+
+    #[test]
+    fn context_provider_misuse_is_rejected_with_the_target_named() {
+        let nested = r#"import { useContext } from '@builder.io/mitosis';
+import Context from './simple.context.lite';
+
+export default function NestedProvider(props) {
+    const theme = useContext(Context);
+    return (
+        <section>
+            <Context.Provider value={{ label: props.label }}>
+                <div>{theme.label}</div>
+            </Context.Provider>
+        </section>
+    );
+}"#;
+        let siblings = r#"import Context from './simple.context.lite';
+
+export default function SiblingProvider(props) {
+    return (
+        <>
+            <Context.Provider value={{ label: props.label }}>
+                <div>{props.label}</div>
+            </Context.Provider>
+            <div>after</div>
+        </>
+    );
+}"#;
+        let twice = r#"import Context from './simple.context.lite';
+
+export default function TwoProviders(props) {
+    return (
+        <>
+            <Context.Provider value={{ label: props.label }}>
+                <div>{props.label}</div>
+            </Context.Provider>
+            <Context.Provider value={{ label: 'second' }}>
+                <div>after</div>
+            </Context.Provider>
+        </>
+    );
+}"#;
+        let no_value = r#"import Context from './simple.context.lite';
+
+export default function NoValue(props) {
+    return (
+        <Context.Provider>
+            <div>{props.label}</div>
+        </Context.Provider>
+    );
+}"#;
+        // React keeps the JSX form wherever it sits.
+        for source in [nested, siblings, twice, no_value] {
+            let component = build(source).expect("valid component");
+            generate("react", &component, "misuse.lite.tsx", Options::MODERN)
+                .expect("react passthrough");
+        }
+        let cases = [
+            (nested, "root"),
+            (siblings, "root"),
+            (twice, "more than once"),
+            (no_value, "no value attribute"),
+        ];
+        for (source, expected) in cases {
+            let component = build(source).expect("valid component");
+            for target in ["svelte", "vue", "qwik"] {
+                let err = generate(target, &component, "misuse.lite.tsx", Options::MODERN)
+                    .expect_err("misuse must be rejected");
+                assert!(err.contains(target), "{target}: {err}");
+                assert!(err.contains(expected), "{target}: {err}");
+            }
+        }
     }
 
     #[test]

@@ -842,7 +842,15 @@ fn context_gets(component: &Value) -> Vec<(String, String)> {
     out
 }
 
-fn context_set(component: &Value) -> Option<(String, Vec<(String, String)>)> {
+/// A provided context value: either the parsed fields of an object literal or a
+/// single expression (a `<X.Provider value={expr}>` binding, or a `setContext`
+/// value that is not an object literal).
+enum ContextSet {
+    Fields(Vec<(String, String)>),
+    Expr(String),
+}
+
+fn context_set(component: &Value) -> Option<(String, ContextSet)> {
     let set = component
         .get("context")
         .and_then(|c| c.get("set"))
@@ -850,12 +858,18 @@ fn context_set(component: &Value) -> Option<(String, Vec<(String, String)>)> {
     let entry = set.values().next()?;
     let name = entry.get("name").and_then(Value::as_str)?.to_string();
     let value = entry.get("value").and_then(Value::as_object)?;
+    if let Some(code) = value.get("code").and_then(Value::as_str) {
+        return Some((name, ContextSet::Expr(normalize_quotes(code))));
+    }
+    if let Some(r) = value.get("ref").and_then(Value::as_str) {
+        return Some((name, ContextSet::Expr(normalize_quotes(r))));
+    }
     let mut fields = Vec::new();
     for (key, val) in value {
         let code = val.get("code").and_then(Value::as_str).unwrap_or("undefined");
         fields.push((key.clone(), normalize_quotes(code)));
     }
-    Some((name, fields))
+    Some((name, ContextSet::Fields(fields)))
 }
 
 fn method_parts(code: &str) -> (String, String, String) {
@@ -1039,22 +1053,26 @@ pub fn generate(
     for (var, ctx_name) in &ctx_gets {
         out.push_str(&format!("  const {var} = useContext({ctx_name});\n"));
     }
-    if let Some((ctx_name, fields)) = &ctx_set {
-        let fields_str = fields
-            .iter()
-            .map(|(k, v)| format!("{k}: {v}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let single = format!(
-            "  useContextProvider({ctx_name}, useStore({{ {fields_str} }}));"
-        );
+    if let Some((ctx_name, ctx_value)) = &ctx_set {
+        let store = match ctx_value {
+            ContextSet::Fields(fields) => format!(
+                "useStore({{ {} }})",
+                fields
+                    .iter()
+                    .map(|(k, v)| format!("{k}: {v}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            ContextSet::Expr(expr) => format!("useStore({expr})"),
+        };
+        let single = format!("  useContextProvider({ctx_name}, {store});");
         if single.len() <= 80 {
             out.push_str(&single);
             out.push('\n');
         } else {
             out.push_str("  useContextProvider(\n");
             out.push_str(&format!("    {ctx_name},\n"));
-            out.push_str(&format!("    useStore({{ {fields_str} }})\n"));
+            out.push_str(&format!("    {store}\n"));
             out.push_str("  );\n");
         }
     }
