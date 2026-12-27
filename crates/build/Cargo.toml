@@ -2,13 +2,17 @@
 name = "mitosis-rs-build"
 version = "0.0.3"
 edition = "2024"
+description = "Project-build binary for mitosis-rs — Mitosis component compiler. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
+license = "MIT"
+repository = "https://github.com/teamgroove/mitosis-rs"
+authors = ["René Seimann"]
 
 [[bin]]
 name = "mitosis-rs-build"
 path = "src/main.rs"
 
 [dependencies]
-mitosis-rs-core = { path = "../core" }
+mitosis-rs-core = { path = "../core", version = "0.0.3" }
 oxc_allocator = "0.158.0"
 oxc_ast = "0.158.0"
 oxc_codegen = "0.158.0"

@@ -55,14 +55,23 @@ Two binaries: `mitosis-rs` (single file or stdin) and `mitosis-rs-build` (projec
 ### Install
 
 ```sh
-# Release tarball (Linux, macOS)
+# GitHub release archive via the installer (Linux, macOS)
 curl -fsSL https://raw.githubusercontent.com/teamgroove/mitosis-rs/main/scripts/install.sh | sh
-
-# Homebrew
-brew install teamgroove/tap/mitosis-rs
 ```
 
 `install.sh` accepts `--version vX.Y.Z` and `--dir <path>` (default `~/.local/bin`).
+
+Other channels — the full status matrix is in [`packaging/README.md`](packaging/README.md):
+
+- **Homebrew** — the binary-only formula template lives in `packaging/homebrew/mitosis-rs.rb`,
+  but the external `teamgroove/homebrew-tap` update is still pending, so
+  `brew install teamgroove/tap/mitosis-rs` is not yet guaranteed to serve the current release.
+- **npm** — the main/platform package scaffold and `scripts/npm-packages.mjs` are in the repo,
+  but the packages are not published on npm yet.
+- **crates.io** — workspace crate metadata and versioned path dependencies are prepared, but no
+  crate is published yet (`cargo install mitosis-rs-cli` is not available until publication).
+- **PyPI** — the Python adapter can be installed from source
+  (`pip install -e adapters/python`), but it is not published on PyPI yet.
 
 ### From source
 
@@ -93,7 +102,8 @@ Adapters that drive it:
 Every adapter proves the same eight cases against the same fixture — see
 [`docs/content/ADAPTER-TESTS.md`](docs/content/ADAPTER-TESTS.md); `scripts/adapters-test.sh` runs them all.
 
-In Rust use the core crate directly (`mitosis-rs-core`) — no adapter needed.
+In Rust use the workspace crate `mitosis-rs-core` directly — no adapter needed (it is not yet
+published on crates.io).
 
 For languages without their own wasm host, the HTTP interface is intended (REST, OpenAPI,
 MCP) — specified in [`docs/content/API.md`](docs/content/API.md).
