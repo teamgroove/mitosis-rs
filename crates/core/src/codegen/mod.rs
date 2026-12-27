@@ -466,6 +466,12 @@ fn render_context_key(key: &str) -> String {
 }
 
 pub(crate) fn render_context_object(context: &Value) -> Result<String, String> {
+    if context.get("type").and_then(Value::as_str) == Some("reactive") {
+        return Err(
+            "reactive context modules are not supported: createContext option reactive: true is not emitted consistently across targets"
+                .to_string(),
+        );
+    }
     let value = context
         .get("value")
         .and_then(Value::as_object)
@@ -902,6 +908,7 @@ export default createContext({
         let svelte = generate("svelte", &context, path, Options::MODERN).expect("svelte context");
         assert!(svelte.contains("Theme:"), "{svelte}");
         assert!(svelte.contains("key"), "{svelte}");
+        assert!(!svelte.contains("writable"), "{svelte}");
 
         let vue = generate("vue", &context, path, Options::MODERN).expect("vue context");
         assert!(vue.contains("Theme:"), "{vue}");
@@ -913,5 +920,58 @@ export default createContext({
         let err = generate("qwik", &context, path, Options::MODERN)
             .expect_err("unsupported target must be reported");
         assert!(err.contains("not supported"), "{err}");
+    }
+
+    #[test]
+    fn reactive_context_ir_is_rejected_for_all_script_targets() {
+        let context = serde_json::json!({
+            "@type": "@builder.io/mitosis/context",
+            "name": "Theme",
+            "type": "reactive",
+            "value": {
+                "foo": {
+                    "code": "'bar'",
+                    "type": "property",
+                    "propertyType": "normal"
+                }
+            }
+        });
+        for target in ["react", "solid", "svelte", "vue"] {
+            let err = generate(target, &context, "src/theme.context.lite.ts", Options::MODERN)
+                .expect_err("reactive context must be rejected consistently");
+            assert!(err.contains("reactive"), "{target}: {err}");
+            assert!(err.contains("not supported"), "{target}: {err}");
+        }
+    }
+
+    #[test]
+    fn use_style_emits_stylesheet_in_css_targets() {
+        let source = r#"import { useStyle } from '@builder.io/mitosis';
+
+export default function StyledBox() {
+    useStyle(`
+        button {
+            font-size: 12px;
+        }
+    `);
+    return <button type="button">Button</button>;
+}"#;
+        let component = build(source).expect("valid component");
+        for target in ["react", "solid", "vue", "svelte", "html", "qwik", "angular", "stencil", "webcomponent"] {
+            for options in [Options::MODERN, Options::COMPAT] {
+                let out = generate(target, &component, "use-style.lite.tsx", options)
+                    .unwrap_or_else(|err| panic!("{target} failed: {err}"));
+                assert!(out.contains("font-size: 12px;"), "{target}:\n{out}");
+            }
+        }
+        let react = generate("react", &component, "use-style.lite.tsx", Options::MODERN)
+            .expect("react");
+        assert!(react.contains("<style>{`button {"), "{react}");
+        let vue = generate("vue", &component, "use-style.lite.tsx", Options::MODERN)
+            .expect("vue");
+        assert!(vue.contains("<style scoped>"), "{vue}");
+        let svelte = generate("svelte", &component, "use-style.lite.tsx", Options::MODERN)
+            .expect("svelte");
+        assert!(svelte.contains("<style>"), "{svelte}");
     }
 }

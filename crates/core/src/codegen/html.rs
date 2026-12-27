@@ -1269,7 +1269,7 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             collect_css_node(child, &mut css_ctx);
         }
     }
-    let css = css_to_string(&css_ctx.styles);
+    let css = super::css::merge_component_style(css_to_string(&css_ctx.styles), &comp);
 
     let mut opts = RenderOpts::new(options.modern);
     let mut lines = Vec::new();

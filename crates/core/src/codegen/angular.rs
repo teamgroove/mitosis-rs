@@ -1415,6 +1415,13 @@ pub fn generate(
             out.push('\n');
         }
     }
+    if let Some(style) = super::css::component_style(component) {
+        for line in style.lines() {
+            out.push_str("      ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
     out.push_str("    `,\n");
     out.push_str("  ],\n");
     out.push_str("})\n");
