@@ -53,6 +53,17 @@ two sibling lanes with it made 43 and 35 ctx calls out of 44 and 53 tool calls.
 
 If `ctx_*` is missing in a session, that is a broken lane — report it instead of reading raw.
 
+## Reviews are files, not reasoning
+
+A merge needs a review, and a review needs an artifact: `reviews/<bean-id>-<lane>.md`, format in
+`reviews/README.md`. Written by a **fresh agent** with read-only intent — not by the author, not by
+the coordinator that merges. The reviewer runs the gate itself and records the four numbers; a
+verdict without that table is not a verdict. Findings become beans before the merge.
+
+A review that lives in the coordinator's own thinking is invisible to everyone and gone at the
+next turn: nobody can check afterwards what was actually verified, and no one can read it weeks
+later.
+
 ## Before you claim anything
 
 - Gate: `./scripts/check.sh` (build, tests, clippy `-D warnings`, golden comparison). Green
