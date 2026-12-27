@@ -29,7 +29,26 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGETS = ["react", "svelte", "vue", "html", "solid"]
-DEFAULT_ORIG = "/home/agents/workspace/projects/mitosis-wasm/node_modules/.bin/mitosis"
+
+
+def resolve_orig(explicit: str | None) -> str | None:
+    """Where the original CLI lives: --orig, then MITOSIS_ORIG, then ./node_modules, then $PATH.
+
+    Never a hardcoded absolute path. A default like /home/<someone>/... is one machine's
+    layout; it ends up in the report, from there in the docs, and then the next reader
+    cannot run the benchmark at all.
+    """
+    if explicit:
+        return explicit
+    if os.environ.get("MITOSIS_ORIG"):
+        return os.environ["MITOSIS_ORIG"]
+    for candidate in (
+        os.path.join("node_modules", ".bin", "mitosis"),
+        os.path.join(ROOT, "node_modules", ".bin", "mitosis"),
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    return shutil.which("mitosis")
 
 
 def eprint(*args):
@@ -221,8 +240,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=15, help="timed warm runs per case (min 15)")
     parser.add_argument("--json", dest="json_path", default=None, help="path to write JSON results")
-    parser.add_argument("--orig", default=os.environ.get("MITOSIS_ORIG", DEFAULT_ORIG),
-                        help="path to the original mitosis CLI (or MITOSIS_ORIG)")
+    parser.add_argument("--orig", default=None,
+                        help="path to the original mitosis CLI (or MITOSIS_ORIG; "
+                             "default: ./node_modules/.bin/mitosis, then mitosis on PATH)")
     parser.add_argument("--ours", default=None, help="path to mitosis-rs (or MITOSIS_RS)")
     parser.add_argument("--quiet", action="store_true", help="suppress progress, still print tables")
     args = parser.parse_args()
@@ -235,10 +255,15 @@ def main():
             eprint(*parts)
 
     ours_bin = args.ours or find_rust_binary()
-    orig_bin = args.orig
+    orig_bin = resolve_orig(args.orig)
     if not (os.path.isfile(ours_bin) and os.access(ours_bin, os.X_OK)):
         eprint(f"error: mitosis-rs not found/executable at {ours_bin}")
         eprint("build it with: cargo build --release -p mitosis-rs-cli")
+        return 2
+    if not orig_bin:
+        eprint("error: original mitosis CLI not found.")
+        eprint("install it (npm i @builder.io/mitosis-cli) and run from that directory,")
+        eprint("or pass --orig PATH / set MITOSIS_ORIG.")
         return 2
     if not (os.path.isfile(orig_bin) and os.access(orig_bin, os.X_OK)):
         eprint(f"error: original mitosis CLI not found/executable at {orig_bin}")

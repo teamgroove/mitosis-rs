@@ -1,8 +1,25 @@
 ---
 import '../styles/global.css';
+import { ClientRouter } from 'astro:transitions';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { withBase } from '../lib/url';
+
+// The WebAssembly playground imports the jco-transpiled module, which imports
+// "@bytecodealliance/preview2-shim/*" by bare specifier. The map has to exist before any
+// module script runs and it cannot be added after the document was parsed - so it lives in
+// the head of every page, not in the body of the one page that uses it. With the client
+// router a page swap never re-parses the document, and an import map injected then is
+// silently ignored: the playground would load fine on a fresh visit and fail on a soft one.
+const shimModules = ['cli', 'clocks', 'io', 'random'];
+const importMap = {
+  imports: Object.fromEntries(
+    shimModules.map((name) => [
+      `@bytecodealliance/preview2-shim/${name}`,
+      withBase(`/playground/compiler/shims/browser/${name}.js`),
+    ]),
+  ),
+};
 
 interface Props {
   title?: string;
@@ -41,6 +58,13 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url);
         if (stored === 'light' || stored === 'dark') document.documentElement.dataset.theme = stored;
       } catch {}
     </script>
+    <!-- Import map first: a module script that needs a bare specifier must find it already
+         resolved, and the map cannot be added after parsing has finished. -->
+    <script type="importmap" is:inline set:html={JSON.stringify(importMap)} />
+    <!-- Client-side navigation: the next page is prefetched and swapped into the same
+         document (the Turbolinks idea, without the white flash and without losing scroll
+         state on back). Scripts that build DOM must re-run on `astro:page-load`. -->
+    <ClientRouter />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>

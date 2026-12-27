@@ -147,6 +147,24 @@ if (!existsSync(join(shimDist, 'browser')) || !existsSync(join(shimDist, 'common
   process.exit(0);
 }
 
+// Rebuilding means rm -rf + jco transpile into the same path the running dev server
+// serves; during that window every request for the compiler is a 404 and the browser
+// caches the failure for the life of the document. If the published artifact is already
+// newer than the component it was built from, leave it alone.
+const publishedWasm = join(compilerDir, 'mitosis_rs_component.core.wasm');
+const publishedJs = join(compilerDir, 'mitosis_rs_component.js');
+if (
+  existsSync(publishedWasm) &&
+  existsSync(publishedJs) &&
+  statSync(publishedWasm).mtimeMs >= statSync(componentPath).mtimeMs
+) {
+  const stats = walk(outDir);
+  console.log(
+    `sync-playground: up to date (${stats.files} files, ${mib(stats.sum)}) — keeping ${relative(repoRoot, outDir)}`,
+  );
+  process.exit(0);
+}
+
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(compilerDir, { recursive: true });
 

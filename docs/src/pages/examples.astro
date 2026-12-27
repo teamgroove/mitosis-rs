@@ -6,21 +6,12 @@ import CounterSvelte from '../generated/svelte/Counter.svelte';
 import CounterVue from '../generated/vue/Counter.vue';
 import CounterSolid from '../generated/solid/Counter.jsx';
 import { withBase } from '../lib/url';
-
-const compilers = ['cli', 'clocks', 'io', 'random'];
 ---
 
 <Base
   title="Examples"
   description="Live examples of mitosis-rs: an in-page browser playground running the WebAssembly component and four hydrated framework islands from one source."
 >
-  <script type="importmap" is:inline set:html={JSON.stringify({
-    imports: Object.fromEntries(compilers.map((name) => [
-      `@bytecodealliance/preview2-shim/${name}`,
-      withBase(`/playground/compiler/shims/browser/${name}.js`),
-    ])),
-  })} />
-
   <section class="container">
     <header>
       <p><small>examples</small></p>

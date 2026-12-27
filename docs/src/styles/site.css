@@ -3,18 +3,36 @@
  * sidebar, article, TOC), the hex wall, and the code-block
  * label/copy affordances. Everything else is styled by femto's elements.
  *
- * Values femto has no token for, kept to layout widths:
+ * Values femto has no token for:
  *   --site-sidebar: sidebar column width
  *   --site-toc: table-of-contents column width
- *   --site-measure: readable prose measure inside the article
+ *   --site-space-*: the vertical scale for the prose column
  */
+/* One edge for every page: header, footer, landing container and docs grid share the
+   same centred container. femto caps .container at 950px/1200px by viewport, which is
+   right for prose but leaves no room for a TOC column; 68rem is that container plus the
+   sidebar/TOC difference, so the docs grid and the landing page sit on the same edges.
+   20px inline padding keeps text off the glass at every width. */
 :root {
-  /* Measured against femto.style/docs at 1440px: 11rem aside, 60px column gap and no
-     extra cap on the content column. The air in their docs comes from those numbers,
-     not from a different type scale. */
+  --site-shell: 68rem;
+
+  /* The grid spans the container (see .docs-shell); these are the only two fixed
+     widths in it. The content column takes whatever is left. */
   --site-sidebar: 10rem;
   --site-toc: 11rem;
-  --site-measure: 46em;
+
+  /* One vertical scale, in rem so it follows femto's responsive root size
+     (18px on a laptop, 21px on a wide desktop). Prose blocks sit one step apart,
+     headings claim a wide step above and a narrow one below, and blocks that
+     break the reading flow (tables, code, figures) get more air than a
+     paragraph. Everything below reads from these; no ad-hoc pixel values. */
+  --site-space-3xs: 0.3rem;
+  --site-space-2xs: 0.45rem;
+  --site-space-xs: 0.65rem;
+  --site-space-sm: 0.9rem;
+  --site-space-md: 1.25rem;
+  --site-space-lg: 1.85rem;
+  --site-space-xl: 2.6rem;
 }
 
 html {
@@ -66,6 +84,15 @@ html {
   backdrop-filter: blur(0.625rem);
 }
 
+/* Header, footer, landing container and docs grid share one centred container edge. */
+.site-header .container,
+body > footer.container,
+main > .container {
+  max-width: var(--site-shell);
+  margin-inline: auto;
+  padding-inline: var(--femto-spacing);
+}
+
 .icon-button {
   display: inline-grid;
   place-items: center;
@@ -80,9 +107,9 @@ html {
   grid-template-columns: var(--site-sidebar) minmax(0, 1fr);
   column-gap: calc(var(--femto-spacing) * 2);
   row-gap: var(--femto-block-spacing-vertical);
-  /* Same container as femto's own docs (1200px): at 1440px that leaves ~120px of
-     margin, which is where their page gets its calm edge. */
-  max-width: 60rem;
+  /* Same container as the rest of the site: centred, so the docs grid and the landing
+     page share both edges. The content column takes whatever the sidebar leaves. */
+  max-width: var(--site-shell);
   margin-inline: auto;
   padding-inline: var(--femto-spacing);
 }
@@ -91,7 +118,12 @@ html {
   min-width: 0;
 }
 
-@media (min-width: 78rem) {
+/* The TOC only appears once there is room for it *without* eating the prose: the
+   shell grows by the TOC column plus one gap, so the article keeps its 46em
+   measure. 90rem is where that arithmetic still leaves ≥800px of prose; below it
+   the third column would cost the article 260px, which is exactly the state that
+   made wide tables paint into the TOC. */
+@media (min-width: 90rem) {
   .docs-shell {
     grid-template-columns: var(--site-sidebar) minmax(0, 1fr) var(--site-toc);
   }
@@ -171,14 +203,228 @@ html {
   max-width: none;
 }
 
-.prose > * {
-  max-width: var(--site-measure);
+/* ---------- vertical rhythm ---------- */
+
+/* femto spaces every block by the same 1rem, which is why the page read as a pile of
+   equally distant boxes: a heading had no more room above it than any paragraph, and
+   a table sat as tight as a sentence. The scale below separates the three jobs -
+   paragraphs group, headings announce, media interrupts. */
+.prose hr {
+  margin-block: var(--site-space-lg);
 }
 
+.prose p,
+.prose ul,
+.prose ol,
+.prose dl,
+.prose blockquote,
+.prose address,
+.prose details {
+  margin-block: 0 var(--site-space-md);
+}
+
+/* A list belongs to its lead-in; items need a little more than femto's 5px so a
+   seven-item list stays scannable. */
+.prose li + li {
+  margin-top: var(--site-space-2xs);
+}
+
+.prose li > ul,
+.prose li > ol {
+  margin-block: var(--site-space-2xs) 0;
+}
+
+/* Space above a block exceeds space below it: that is what binds a heading to the
+   text it introduces and keeps a section from drifting away from its own title.
+   The space below is not zero and not a hint - a 30px heading with 13px under it
+   reads as glued to the paragraph. */
+.prose h1 {
+  margin-block: 0 var(--site-space-lg);
+}
+
+.prose h2 {
+  margin-block: var(--site-space-xl) var(--site-space-sm);
+}
+
+.prose h3 {
+  margin-block: var(--site-space-lg) var(--site-space-xs);
+}
+
+.prose h4,
+.prose h5,
+.prose h6 {
+  margin-block: var(--site-space-md) var(--site-space-3xs);
+}
+
+/* femto zeroes every margin inside <hgroup>: a headline and its subtitle are one
+   typographic unit, but not with 0px between them - the subline sat flush under the
+   headline on every page that uses the pattern. */
+hgroup > * + * {
+  margin-block-start: var(--site-space-md);
+}
+
+hgroup {
+  margin-block-end: var(--site-space-md);
+}
+
+/* Tables, code and figures interrupt the reading flow, so they get air above (to
+   detach from the paragraph that introduces them) and more below (to separate from
+   the next thought). */
 .prose > pre,
-.prose > table,
-.prose > figure {
+.prose > figure,
+.prose > blockquote,
+.prose > .table-scroll {
+  margin-block: var(--site-space-md) var(--site-space-lg);
+}
+
+/* The article column is as wide as the viewport leaves it; text lines follow that
+   width instead of stopping at a fixed measure in the middle of the page. */
+.prose > pre,
+.prose > figure,
+.prose > .table-scroll {
   max-width: 100%;
+}
+
+/* ---------- tables ---------- */
+
+/* A seven-column benchmark table in 20px body text does not fit any sane column:
+   at 0.875em with tabular figures and honest padding it does. */
+.prose table {
+  margin: 0;
+  font-size: 0.875em;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-scroll {
+  /* The wrapper the rehype plugin puts around every markdown table. It may scroll,
+     so a table can never reach into the TOC column again - and on a phone the
+     scrollbar appears inside the table instead of on the page. */
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.prose th,
+.prose td {
+  padding: 0.45em 0.7em;
+}
+
+.prose th:first-child,
+.prose td:first-child {
+  /* Flush with the prose edge: femto's 20px cell padding would indent the table by
+     a fifth of a line and break the left edge of the column. */
+  padding-inline-start: 0;
+}
+
+.prose th:last-child,
+.prose td:last-child {
+  padding-inline-end: 0;
+}
+
+/* Markdown's `|---:|` becomes align="right", which femto drops - so every numeric
+   column rendered left-aligned against its header. Numbers line up on the right,
+   and they must not wrap: "4.34 MiB" on two lines doubled every row of the
+   benchmark table. */
+.prose th[align='right'],
+.prose td[align='right'] {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.prose th[align='center'],
+.prose td[align='center'] {
+  text-align: center;
+}
+
+/* Inline code is a path or an identifier and femto never breaks it, so one long
+   CARGO_TARGET_DIR in a sentence pushed the whole page sideways on a laptop. The
+   break only triggers when the line has nowhere else to go. */
+.prose :not(pre) > code,
+.prose :not(pre) > a > code {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- hero code panel ---------- */
+
+/* Two blocks, not one: the install command is the only one worth copying on its own, and a
+   single block with three lines gave that button the others too. The label sits above the
+   first block instead of trailing the pair as a caption. */
+.hero-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--site-space-sm);
+}
+
+.hero-code > * {
+  margin-block: 0;
+}
+
+.hero-code figcaption {
+  color: var(--femto-muted-color);
+  font-size: 0.85rem;
+}
+
+/* ---------- code block affordances ---------- */
+
+/* femto styles <button> as a primary CTA. Appended to a <pre> - which is where the
+   copy script puts it - that reads as a second call to action inside a code block
+   and doubled the block's height. These are the micro rules the site had before
+   femto: a 0.7rem monospace chip in the corner, muted, quiet until hovered. */
+.prose pre,
+.terminal pre,
+.hero-code pre {
+  position: relative;
+}
+
+.copy-button {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: auto;
+  margin: 0;
+  padding: 0.2rem 0.45rem;
+  border: var(--femto-border-width) solid var(--femto-muted-border-color);
+  border-radius: 4px;
+  background: var(--femto-card-background-color);
+  color: var(--femto-muted-color);
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity var(--femto-transition), color var(--femto-transition);
+}
+
+.prose pre:hover .copy-button,
+.terminal pre:hover .copy-button,
+.hero-code pre:hover .copy-button,
+.copy-button:focus-visible {
+  opacity: 1;
+}
+
+.copy-button:hover {
+  color: var(--femto-color);
+}
+
+.copy-button[data-copied='true'] {
+  color: var(--femto-ins-color);
+  border-color: var(--femto-ins-color);
+  opacity: 1;
+}
+
+/* Language label in the same corner, to the left of the chip. */
+.prose pre[data-language]::before {
+  content: attr(data-language);
+  position: absolute;
+  top: 0.45rem;
+  right: 3.6rem;
+  font-family: var(--femto-font-family-monospace);
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--femto-muted-color);
+  opacity: 0.7;
+  pointer-events: none;
 }
 
 .toc li.depth-3 {
@@ -238,7 +484,7 @@ html {
 
 /* ---------- responsive shell ---------- */
 
-@media (max-width: 78rem) {
+@media (max-width: 89.999rem) {
   .toc {
     display: none;
   }
@@ -307,10 +553,10 @@ html {
   }
 }
 
-/* Heading hierarchy: h2 must not compete with h1 (femto's docs keep them far apart). */
+/* Heading hierarchy: h2 must not compete with h1 (femto's docs keep them far apart).
+   Sizes only - the spacing lives in the rhythm block above. */
 .prose h2 {
   font-size: 1.5rem;
-  margin-block-start: calc(var(--femto-spacing) * 2.25);
 }
 
 .prose h3 {
