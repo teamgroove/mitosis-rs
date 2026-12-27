@@ -88,12 +88,49 @@ if [ "${1:-}" = "--source-only" ]; then
     exit 0
 fi
 
+# The fingerprint is the check. Building is only needed to *produce* the artifact (--refresh)
+# or to compare bytes on demand (--deep): with four lanes running this chain at once, a fresh
+# wasm build per gate run pushed the load average to 12.75 on 8 cores for no new information.
+case "${1:-}" in
+    "") DEEP=0 ;;
+    --refresh) DEEP=1 ;;
+    --deep) DEEP=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "error: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+if [ ! -s "$BUNDLED" ]; then
+    echo "STALE: bundled component is missing or empty: $BUNDLED" >&2
+    echo "  refresh with: scripts/check-python-component.sh --refresh" >&2
+    exit 1
+fi
+
+current_fp="$(fingerprint)"
+if [ ! -s "$SIDECAR" ]; then
+    echo "STALE: no source fingerprint next to the bundled component ($SIDECAR)" >&2
+    echo "  refresh with: scripts/check-python-component.sh --refresh" >&2
+    exit 1
+fi
+recorded_fp="$(tr -d '[:space:]' <"$SIDECAR")"
+
+if [ "$current_fp" != "$recorded_fp" ] && [ "${1:-}" != "--refresh" ]; then
+    echo "STALE: the bundled component was built from a different source or toolchain" >&2
+    echo "  bundled:      $BUNDLED ($(wc -c <"$BUNDLED" | tr -d '[:space:]') bytes)" >&2
+    echo "  source then:  $recorded_fp" >&2
+    echo "  source now:   $current_fp" >&2
+    echo "  refresh with: scripts/check-python-component.sh --refresh" >&2
+    exit 1
+fi
+
+if [ "$DEEP" = "0" ]; then
+    echo "OK: $BUNDLED comes from this source and toolchain (fingerprint $current_fp, $(wc -c <"$BUNDLED" | tr -d '[:space:]') bytes)"
+    exit 0
+fi
+
 if ! command -v rustup >/dev/null 2>&1 || \
    ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then
-    echo "error: Rust target $TARGET is not installed; cannot verify $BUNDLED" >&2
+    echo "error: Rust target $TARGET is not installed; cannot build $BUNDLED" >&2
     echo "  install it (requires network): rustup target add $TARGET" >&2
-    echo "  then run: scripts/check-python-component.sh --refresh" >&2
-    echo "  hosts without the wasm toolchain must skip this check explicitly." >&2
     exit 2
 fi
 
