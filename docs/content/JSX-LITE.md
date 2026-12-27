@@ -543,6 +543,11 @@ correct — a port that improves while porting can no longer tell an error from 
 | `scripts/compare.py` | all 21 targets against stored goldens |
 | `scripts/challenges.py` | the corpus in `testdata/challenges/`, compared live against the original binary |
 
+Type emission is opt-in and never touches compat: pass `--emit-types` with `-t react` and
+`--out-dir`, or set `types: true` / `options.<target>.types` in the project config. React
+emits a typed `.tsx` carrying its props interface, or a `<name>.d.ts` sidecar next to a
+`.jsx` component; untyped props fall back to `any` and say so in the declaration header.
+
 `<Context.Provider>` works per target: it is carried as JSX by React, React Native, Preact, RSC,
 Taro, Solid and Mitosis; translated to `setContext`/`getContext` in Svelte, `provide`/`inject` in
 Vue and `useContextProvider`/`useStore` in Qwik; and rejected with a clear compile error naming

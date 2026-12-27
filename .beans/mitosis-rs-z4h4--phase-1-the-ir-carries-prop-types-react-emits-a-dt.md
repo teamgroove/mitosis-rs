@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-z4h4
 title: 'Phase 1: the IR carries prop types, React emits a .d.ts'
-status: in-progress
+status: completed
 type: task
 priority: high
 created_at: 2026-12-27T17:44:07Z
-updated_at: 2026-12-27T17:45:30Z
+updated_at: 2026-12-27T18:14:16Z
 parent: mitosis-rs-9i23
 ---
 
@@ -46,3 +46,7 @@ artifact must stay byte-identical to the original, whose output contains no type
 - Goldens byte-identical; `--compat` output unchanged (prove it by diffing a compat artifact
   before and after).
 - `./scripts/check.sh` green.
+
+## Summary of Changes
+
+Closed in lane type-ir-react-z4h4 (merged into main as 1efe70d; final verdict pass in reviews/z4h4-type-ir-react-z4h4.md; gate 253 tests pass, clippy 0 warnings, 36/36 goldens identical). Parser proven on three typed fixtures plus untyped fallback; IR types replaced with typed Types/PropType (Any fallback, serde omitted when absent); shared codegen/types.rs emitter; CLI --emit-types and build types config; React typed .tsx carries shared interface or .jsx gets .d.ts sidecar; untyped any header; strict npx typescript@5 tsc positive 0/negative TS2322 in both layouts; scripts/check-types.sh + release.yml CI step with exit 77 BLOCKED warning; T|null->Any; global types unsupported target errors; compat bytes and goldens unchanged. Coordinator refreshed bundled wasm on main.
