@@ -282,6 +282,98 @@ fn all_five_targets_emit_typed_components_and_sidecars() {
     assert!(angular.contains("@Output() onSave = new EventEmitter<any>();"), "{angular}");
     let angular_dts = fs::read_to_string(out.join("angular/src/profile.d.ts")).expect("angular dts");
     assert!(angular_dts.contains("export declare class Profile {"), "{angular_dts}");
+    assert!(angular_dts.contains("  name: string;"), "{angular_dts}");
+    assert!(angular_dts.contains("  age?: number;"), "{angular_dts}");
+    assert!(!angular_dts.contains("onSave"), "{angular_dts}");
+    assert!(!angular_dts.contains("children"), "{angular_dts}");
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&out);
+}
+
+#[test]
+fn solid_project_build_emits_typed_tsx_and_sidecar() {
+    let dir = temp_dir("solid-tsx");
+    fs::create_dir_all(dir.join("src")).expect("create src");
+    fs::write(
+        dir.join("mitosis.config.json"),
+        r#"{
+            "files": "src/**/*.lite.tsx",
+            "targets": ["solid"],
+            "dest": "dist",
+            "types": true,
+            "options": { "solid": { "typescript": true } }
+        }"#,
+    )
+    .expect("write config");
+    fs::write(
+        dir.join("src/profile.lite.tsx"),
+        include_str!("../../../testdata/typed-targets/profile.lite.tsx"),
+    )
+    .expect("write component");
+    let out = temp_dir("solid-tsx-out");
+    let output = run_project(&dir, &out);
+    assert!(
+        output.status.success(),
+        "status {:?}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let component = fs::read_to_string(out.join("solid/src/profile.tsx")).expect("solid tsx");
+    assert!(component.contains("interface ProfileProps {"), "{component}");
+    assert!(
+        component.contains("function Profile(props: ProfileProps) {"),
+        "{component}"
+    );
+    assert!(component.contains("  name: string;"), "{component}");
+    let declaration = fs::read_to_string(out.join("solid/src/profile.d.ts")).expect("solid dts");
+    assert!(declaration.contains("export interface ProfileProps {"), "{declaration}");
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&out);
+}
+
+#[test]
+fn vue_project_build_uses_with_defaults_for_default_props() {
+    let dir = temp_dir("vue-defaults");
+    fs::create_dir_all(dir.join("src")).expect("create src");
+    fs::write(
+        dir.join("mitosis.config.json"),
+        r#"{
+            "files": "src/**/*.lite.tsx",
+            "targets": ["vue"],
+            "dest": "dist",
+            "types": true
+        }"#,
+    )
+    .expect("write config");
+    fs::write(
+        dir.join("src/vue-defaults.lite.tsx"),
+        include_str!("../../../testdata/typed-targets/vue-defaults.lite.tsx"),
+    )
+    .expect("write component");
+    let out = temp_dir("vue-defaults-out");
+    let output = run_project(&dir, &out);
+    assert!(
+        output.status.success(),
+        "status {:?}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let component = fs::read_to_string(out.join("vue/src/vue-defaults.vue")).expect("vue sfc");
+    assert!(
+        component.contains("withDefaults(defineProps<DefaultsProps>(), {"),
+        "{component}"
+    );
+    assert!(component.contains("  count: 2,"), "{component}");
+    assert!(component.contains("  active: true,"), "{component}");
+    let declaration =
+        fs::read_to_string(out.join("vue/src/vue-defaults.d.ts")).expect("vue dts");
+    assert!(declaration.contains("export interface DefaultsProps {"), "{declaration}");
 
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&out);

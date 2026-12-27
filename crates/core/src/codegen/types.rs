@@ -119,6 +119,45 @@ fn prop_field_lines(component: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Field lines for the Angular sidecar: only the props the emitted Angular class
+/// exposes as `@Input()` members. `@Output()` event emitters and `children` are not
+/// class fields on the component, so the sidecar must not invent them as props.
+fn angular_prop_field_lines(component: &Value) -> Vec<String> {
+    let Some(types) = types_of(component).filter(|types| !types.props.is_empty()) else {
+        return Vec::new();
+    };
+    let (inputs, _) = super::angular::collect_props(component);
+    let defaults = component.get("defaultProps").and_then(Value::as_object);
+    inputs
+        .iter()
+        .map(|prop_name| {
+            let (ty, optional) = match types.props.get(prop_name) {
+                Some(field) => (render_prop_type(&field.ty), field.optional),
+                None => ("any".to_string(), false),
+            };
+            let optional =
+                optional && !defaults.is_some_and(|defaults| defaults.contains_key(prop_name));
+            let optional_mark = if optional { "?" } else { "" };
+            format!("  {}{optional_mark}: {ty};", prop_key(prop_name))
+        })
+        .collect()
+}
+
+/// The Angular sidecar interface: only the `@Input()` props of the emitted class.
+fn angular_props_interface(component: &Value) -> Option<String> {
+    let fields = angular_prop_field_lines(component);
+    if fields.is_empty() {
+        return None;
+    }
+    let mut body = format!("interface {} {{\n", props_type_name(component));
+    for field in fields {
+        body.push_str(&field);
+        body.push('\n');
+    }
+    body.push_str("}\n");
+    Some(body)
+}
+
 /// One declared prop's rendered TypeScript type and whether it is optional.
 pub fn declared_prop_type(component: &Value, name: &str) -> Option<(String, bool)> {
     let types = types_of(component)?;
@@ -183,9 +222,9 @@ fn target_label(target: &str) -> &'static str {
     }
 }
 
-fn exported_contract(component: &Value) -> String {
+fn exported_contract(component: &Value, interface: Option<&str>) -> String {
     let props_type = props_type_name(component);
-    match props_interface(component) {
+    match interface {
         Some(interface) => format!("export {interface}"),
         None => format!("export type {props_type} = any;\n"),
     }
@@ -197,12 +236,17 @@ fn exported_contract(component: &Value) -> String {
 /// Without one: `any`, and the file header says so instead of inventing a shape.
 /// React and Solid declare a function
 /// component, Vue a `DefineComponent`, Svelte a component class and Angular a
-/// class whose fields carry the props.
+/// class whose fields carry the `@Input()` props (outputs and children are omitted,
+/// matching the emitted class).
 pub fn emit_declaration_for(target: &str, component: &Value, path: &str) -> String {
     let name = component_name(component);
     let file = source_file(path);
     let props_type = props_type_name(component);
-    let interface = props_interface(component);
+    let interface = if target == "angular" {
+        angular_props_interface(component)
+    } else {
+        props_interface(component)
+    };
 
     let mut out = String::new();
     out.push_str("/**\n");
@@ -222,26 +266,31 @@ pub fn emit_declaration_for(target: &str, component: &Value, path: &str) -> Stri
             );
         }
     }
+    if target == "angular" {
+        out.push_str(
+            " * Angular sidecar contract: inputs only; event outputs and child content are not class fields.\n",
+        );
+    }
     out.push_str(" */\n\n");
 
     match target {
         "vue" => {
             out.push_str("import type { DefineComponent } from \"vue\";\n\n");
-            out.push_str(&exported_contract(component));
+            out.push_str(&exported_contract(component, interface.as_deref()));
             out.push_str(&format!(
                 "\ndeclare const {name}: DefineComponent<{props_type}>;\nexport default {name};\n"
             ));
         }
         "svelte" => {
-            out.push_str(&exported_contract(component));
+            out.push_str(&exported_contract(component, interface.as_deref()));
             out.push_str(&format!(
                 "\nexport declare class {name} {{\n  $$prop_def: {props_type};\n  constructor(options: {{ target: Element; props: {props_type} }});\n  $set(props: Partial<{props_type}>): void;\n  $destroy(): void;\n}}\nexport default {name};\n"
             ));
         }
         "angular" => {
-            out.push_str(&exported_contract(component));
+            out.push_str(&exported_contract(component, interface.as_deref()));
             out.push_str(&format!("\nexport declare class {name} {{\n"));
-            for field in prop_field_lines(component) {
+            for field in angular_prop_field_lines(component) {
                 out.push_str(&field);
                 out.push('\n');
             }
@@ -251,7 +300,7 @@ pub fn emit_declaration_for(target: &str, component: &Value, path: &str) -> Stri
         _ => {
             let forward_ref = is_forward_ref(component);
             let ref_parameter = if forward_ref { ", ref?: any" } else { "" };
-            out.push_str(&exported_contract(component));
+            out.push_str(&exported_contract(component, interface.as_deref()));
             out.push_str(&format!(
                 "\nexport declare function {name}(props: {props_type}{ref_parameter}): any;\nexport default {name};\n"
             ));

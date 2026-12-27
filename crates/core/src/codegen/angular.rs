@@ -380,7 +380,7 @@ fn collect_props_from_node(
     }
 }
 
-fn collect_props(component: &Value) -> (Vec<String>, Vec<String>) {
+pub(crate) fn collect_props(component: &Value) -> (Vec<String>, Vec<String>) {
     let mut inputs = Vec::new();
     let mut outputs = Vec::new();
     if let Some(children) = component.get("children").and_then(Value::as_array) {

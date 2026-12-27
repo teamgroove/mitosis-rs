@@ -8,6 +8,8 @@ const CARD: &str = include_str!("../../../testdata/typed/card.lite.tsx");
 const BADGE: &str = include_str!("../../../testdata/typed/badge.lite.tsx");
 const TOGGLE: &str = include_str!("../../../testdata/typed/toggle.lite.tsx");
 const PLAIN: &str = include_str!("../../../testdata/typed/plain.lite.tsx");
+const PROFILE: &str = include_str!("../../../testdata/typed-targets/profile.lite.tsx");
+const VUE_DEFAULTS: &str = include_str!("../../../testdata/typed-targets/vue-defaults.lite.tsx");
 
 fn ir(source: &str) -> Value {
     build(source).expect("fixture builds")
@@ -371,4 +373,61 @@ fn null_in_a_union_is_not_silently_dropped() {
     );
     assert_eq!(props["other"]["type"]["kind"], "number");
     assert_eq!(props["other"]["optional"], true);
+}
+
+#[test]
+fn angular_sidecar_describes_only_the_emitted_input_members() {
+    let component = ir(PROFILE);
+    let component_out = generate(
+        "angular",
+        &component,
+        "profile.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("angular component");
+    let declaration =
+        generate_types("angular", &component, "profile.lite.tsx").expect("angular sidecar");
+
+    // The emitted class has typed @Input fields for the template inputs and an
+    // @Output EventEmitter for the handler; children is not a class member.
+    assert!(component_out.contains("@Input() name!: string;"), "{component_out}");
+    assert!(component_out.contains("@Input() age?: number;"), "{component_out}");
+    assert!(
+        component_out.contains("@Output() onSave = new EventEmitter<any>();"),
+        "{component_out}"
+    );
+    assert!(!component_out.contains("children"), "{component_out}");
+
+    // The sidecar mirrors that surface: no callback-typed onSave and no children.
+    assert!(declaration.contains("  name: string;"), "{declaration}");
+    assert!(declaration.contains("  age?: number;"), "{declaration}");
+    assert!(declaration.contains("  active: boolean;"), "{declaration}");
+    assert!(declaration.contains("  level: \"basic\" | \"pro\";"), "{declaration}");
+    assert!(declaration.contains("  tags: string[];"), "{declaration}");
+    assert!(!declaration.contains("onSave"), "{declaration}");
+    assert!(!declaration.contains("children"), "{declaration}");
+    assert!(!declaration.contains("(...args: any[]) => any"), "{declaration}");
+    assert!(declaration.contains("export declare class Profile {"), "{declaration}");
+}
+
+#[test]
+fn vue_with_defaults_emits_the_macro_when_default_props_exist() {
+    let component = ir(VUE_DEFAULTS);
+    let emitted = generate(
+        "vue",
+        &component,
+        "vue-defaults.lite.tsx",
+        Options::MODERN.with_types(true),
+    )
+    .expect("vue component");
+    assert!(emitted.contains("withDefaults(defineProps<DefaultsProps>(), {"), "{emitted}");
+    assert!(emitted.contains("  count: 2,"), "{emitted}");
+    assert!(emitted.contains("  active: true,"), "{emitted}");
+    assert!(!emitted.contains("defineProps<DefaultsProps>();"), "{emitted}");
+
+    let declaration =
+        generate_types("vue", &component, "vue-defaults.lite.tsx").expect("vue sidecar");
+    assert!(declaration.contains("interface DefaultsProps {"), "{declaration}");
+    assert!(declaration.contains("  count?: number;"), "{declaration}");
+    assert!(declaration.contains("DefineComponent<DefaultsProps>"), "{declaration}");
 }

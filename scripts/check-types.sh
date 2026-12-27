@@ -12,10 +12,14 @@
 #      `<stem>.d.ts`; the declaration is the typed surface, and a `.tsx` consumer
 #      importing `./card` must see the declared props.
 #   C. `mitosis-rs --emit-types` for Solid (`.jsx` + `.d.ts`), Vue
-#      (`.vue` with defineProps + `.d.ts`), Svelte (`.svelte` with
+#      (`.vue` with defineProps/withDefaults + `.d.ts`), Svelte (`.svelte` with
 #      `<script lang="ts">` annotations + `.d.ts`) and Angular (`.ts` class with
-#      typed `@Input()` fields + `.d.ts`), each checked with the real toolchain:
-#      tsc for React/Solid/Angular, vue-tsc for Vue, svelte-check for Svelte.
+#      typed `@Input()` fields + `.d.ts`, whose sidecar exposes only those inputs),
+#      each checked with the real toolchain: tsc for React/Solid/Angular, vue-tsc
+#      for Vue, svelte-check for Svelte.
+#   D. Solid project build with `types: true` + `options.solid.typescript: true`
+#      emits `<stem>.tsx` next to `<stem>.d.ts`; the `.tsx` carries the props
+#      interface and a consumer is compiled with tsc --noEmit --strict.
 #
 # For every target: valid usage must pass `--noEmit --strict` (or the target's
 # checker), and wrong usage must fail with a type error (TS2322 for the tsc and
@@ -37,6 +41,7 @@ cd "$root"
 fixtures=(testdata/typed/card.lite.tsx testdata/typed/toggle.lite.tsx testdata/typed/badge.lite.tsx testdata/typed/plain.lite.tsx)
 project=testdata/project-types
 typed_target_fixture=testdata/typed-targets/profile.lite.tsx
+vue_defaults_fixture=testdata/typed-targets/vue-defaults.lite.tsx
 
 bin="$root/target/debug/mitosis-rs"
 build_bin="$root/target/debug/mitosis-rs-build"
@@ -391,6 +396,103 @@ else
   fi
 fi
 
+# --- Layout D: Solid project build, .tsx carries the declaration (tsc) -----------
+mkdir -p "$work/solid-project/src" "$work/solid-project-out" "$work/solid-tsx"
+cp "$typed_target_fixture" "$work/solid-project/src/profile.lite.tsx"
+cat >"$work/solid-project/mitosis.config.json" <<'JSON'
+{
+  "files": "src/**/*.lite.tsx",
+  "targets": ["solid"],
+  "dest": "dist",
+  "types": true,
+  "options": {
+    "solid": { "typescript": true }
+  }
+}
+JSON
+if ! (cd "$work/solid-project" && "$build_bin" --out-dir "$work/solid-project-out") >"$work/solid-project/build.log" 2>&1; then
+  echo "solid project build failed:" >&2
+  cat "$work/solid-project/build.log" >&2
+  status=1
+else
+  for f in profile.tsx profile.d.ts; do
+    [ -f "$work/solid-project-out/solid/src/$f" ] || {
+      echo "solid project build: missing $f" >&2
+      status=1
+    }
+  done
+  if [ -f "$work/solid-project-out/solid/src/profile.tsx" ]; then
+    grep -q 'interface ProfileProps {' "$work/solid-project-out/solid/src/profile.tsx" || {
+      echo "solid project build: profile.tsx does not carry the props interface" >&2
+      status=1
+    }
+    grep -q 'function Profile(props: ProfileProps) {' "$work/solid-project-out/solid/src/profile.tsx" || {
+      echo "solid project build: profile.tsx props parameter is not typed" >&2
+      status=1
+    }
+    cp "$work/solid-project-out/solid/src/profile.tsx" "$work/solid-tsx/profile.tsx"
+  fi
+  if [ -f "$work/solid-project-out/solid/src/profile.d.ts" ]; then
+    cp "$work/solid-project-out/solid/src/profile.d.ts" "$work/solid-tsx/profile.d.ts"
+  fi
+fi
+cat >"$work/solid-tsx/usage.tsx" <<'TS'
+import Profile from "./profile";
+
+export const ok = (
+  <Profile
+    name="Ada"
+    age={3}
+    active={true}
+    level="pro"
+    tags={["a", "b"]}
+    onSave={(value) => value.toUpperCase()}
+  />
+);
+TS
+cat >"$work/solid-tsx/usage-bad.tsx" <<'TS'
+import Profile from "./profile";
+
+export const bad = (
+  <Profile name={42} age="old" active="yes" level="std" tags={[1]} onSave={() => {}} />
+);
+TS
+cat >"$work/solid-tsx/tsconfig.json" <<'JSON'
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js",
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true
+  },
+  "files": ["usage.tsx", "profile.tsx"]
+}
+JSON
+sed 's/"usage.tsx"/"usage-bad.tsx"/' "$work/solid-tsx/tsconfig.json" >"$work/solid-tsx/tsconfig-bad.json"
+if ! out=$(tsc --noEmit --strict -p "$work/solid-tsx/tsconfig.json" 2>&1); then
+  echo "solid project build: a valid usage of the emitted .tsx does not type-check:" >&2
+  printf '%s\n' "$out" >&2
+  status=1
+else
+  echo "solid project build: emitted .tsx + valid usage accepted (exit 0)"
+fi
+if tsc --noEmit --strict -p "$work/solid-tsx/tsconfig-bad.json" >"$work/solid-tsx/bad.log" 2>&1; then
+  echo "solid project build: wrong prop usage type-checks: the declarations are not real types" >&2
+  status=1
+else
+  count=$(grep -c 'error TS2322' "$work/solid-tsx/bad.log")
+  echo "solid project build: wrong prop usage rejected with $count TS2322 error(s)"
+  if [ "$count" -eq 0 ]; then
+    echo "solid project build: the wrong-usage failure is not a prop type error:" >&2
+    cat "$work/solid-tsx/bad.log" >&2
+    status=1
+  fi
+fi
+
 # --- Layout C: Vue .vue with defineProps + .d.ts (vue-tsc) -----------------------
 mkdir -p "$work/vue"
 if ! "$bin" -t vue --emit-types --out-dir "$work/vue" "$typed_target_fixture"; then
@@ -479,6 +581,85 @@ else
   if [ "$count" -eq 0 ]; then
     echo "vue: the wrong-usage failure is not a prop type error:" >&2
     cat "$work/vue/bad.log" >&2
+    status=1
+  fi
+fi
+
+# --- Layout C: Vue withDefaults branch ------------------------------------------
+mkdir -p "$work/vue-defaults"
+if ! "$bin" -t vue --emit-types --out-dir "$work/vue-defaults" "$vue_defaults_fixture"; then
+  echo "emitting the vue default-props fixture failed" >&2
+  exit 1
+fi
+for f in vue-defaults.vue vue-defaults.d.ts; do
+  [ -f "$work/vue-defaults/$f" ] || { echo "vue defaults: missing $f" >&2; status=1; }
+done
+if [ -f "$work/vue-defaults/vue-defaults.vue" ]; then
+  grep -q 'withDefaults(defineProps<DefaultsProps>(), {' "$work/vue-defaults/vue-defaults.vue" || {
+    echo "vue defaults: component does not use withDefaults for its default props" >&2
+    status=1
+  }
+  grep -q '  count: 2,' "$work/vue-defaults/vue-defaults.vue" || {
+    echo "vue defaults: default for count is missing" >&2
+    status=1
+  }
+  grep -q '  active: true,' "$work/vue-defaults/vue-defaults.vue" || {
+    echo "vue defaults: default for active is missing" >&2
+    status=1
+  }
+fi
+cat >"$work/vue-defaults/usage.vue" <<'VUE'
+<script setup lang="ts">
+import Defaults from "./vue-defaults.vue";
+</script>
+<template>
+  <Defaults title="Hello" />
+  <Defaults title="World" :count="5" :active="false" />
+</template>
+VUE
+cat >"$work/vue-defaults/usage-bad.vue" <<'VUE'
+<script setup lang="ts">
+import Defaults from "./vue-defaults.vue";
+</script>
+<template>
+  <Defaults :title="42" :count="'many'" :active="'yes'" />
+</template>
+VUE
+cat >"$work/vue-defaults/tsconfig.json" <<'JSON'
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true
+  },
+  "include": ["vue-defaults.vue", "vue-defaults.d.ts", "usage.vue"]
+}
+JSON
+cat >"$work/vue-defaults/tsconfig-bad.json" <<'JSON'
+{
+  "extends": "./tsconfig.json",
+  "include": ["vue-defaults.vue", "usage-bad.vue"]
+}
+JSON
+if ! out=$(cd "$work/vue-defaults" && vue_tsc --noEmit -p tsconfig.json 2>&1); then
+  echo "vue defaults: a valid usage of withDefaults does not type-check:" >&2
+  printf '%s\n' "$out" >&2
+  status=1
+else
+  echo "vue defaults: withDefaults + valid usage accepted (exit 0)"
+fi
+if (cd "$work/vue-defaults" && vue_tsc --noEmit -p tsconfig-bad.json) >"$work/vue-defaults/bad.log" 2>&1; then
+  echo "vue defaults: wrong prop usage type-checks: the declarations are not real types" >&2
+  status=1
+else
+  count=$(grep -c 'error TS2322' "$work/vue-defaults/bad.log")
+  echo "vue defaults: wrong prop usage rejected with $count TS2322 error(s)"
+  if [ "$count" -eq 0 ]; then
+    echo "vue defaults: the wrong-usage failure is not a prop type error:" >&2
+    cat "$work/vue-defaults/bad.log" >&2
     status=1
   fi
 fi
@@ -599,6 +780,17 @@ grep -q '@Input() name!: string;' "$work/angular/profile.ts" || {
   status=1
 }
 cp "$work/angular/profile.d.ts" "$work/angular-sidecar/profile-d.d.ts"
+# The sidecar must not promise callback props or children the emitted Angular class
+# does not have: onSave is an @Output() EventEmitter and children is not a member.
+if grep -qE '^[[:space:]]*(onSave|children)\??:' "$work/angular-sidecar/profile-d.d.ts"; then
+  echo "angular: sidecar declares an @Output or children as a class member:" >&2
+  cat "$work/angular-sidecar/profile-d.d.ts" >&2
+  status=1
+fi
+if grep -qF '(...args: any[]) => any' "$work/angular-sidecar/profile-d.d.ts"; then
+  echo "angular: sidecar still declares an untyped callback prop:" >&2
+  status=1
+fi
 cat >"$work/angular/usage.ts" <<'TS'
 import Profile from "./profile";
 
@@ -654,11 +846,26 @@ const props: ProfileProps = {
   active: true,
   level: "pro",
   tags: ["a"],
-  onSave: (value: string) => value.toUpperCase(),
 };
 const profile: Profile = new Profile();
 profile.name = props.name;
+profile.age = props.age;
 export { profile };
+TS
+cat >"$work/angular-sidecar/sidecar-usage-bad.ts" <<'TS'
+import Profile from "./profile-d";
+import type { ProfileProps } from "./profile-d";
+
+const props: ProfileProps = {
+  name: 42,
+  age: "old",
+  active: "yes",
+  level: "std",
+  tags: [1],
+};
+const profile: Profile = new Profile();
+profile.name = 42;
+export { props, profile };
 TS
 cat >"$work/angular-sidecar/tsconfig.json" <<'JSON'
 {
@@ -671,6 +878,12 @@ cat >"$work/angular-sidecar/tsconfig.json" <<'JSON'
     "skipLibCheck": true
   },
   "include": ["sidecar-usage.ts"]
+}
+JSON
+cat >"$work/angular-sidecar/tsconfig-bad.json" <<'JSON'
+{
+  "extends": "./tsconfig.json",
+  "include": ["sidecar-usage-bad.ts"]
 }
 JSON
 
@@ -699,6 +912,18 @@ if ! out=$(cd "$work/angular-sidecar" && tsc --noEmit --strict -p tsconfig.json 
   status=1
 else
   echo "angular: .d.ts sidecar accepted (exit 0)"
+fi
+if (cd "$work/angular-sidecar" && tsc --noEmit --strict -p tsconfig-bad.json) >"$work/angular-sidecar/bad.log" 2>&1; then
+  echo "angular sidecar: wrong prop usage type-checks: the declarations are not real types" >&2
+  status=1
+else
+  count=$(grep -c 'error TS2322' "$work/angular-sidecar/bad.log")
+  echo "angular sidecar: wrong prop usage rejected with $count TS2322 error(s)"
+  if [ "$count" -eq 0 ]; then
+    echo "angular sidecar: the wrong-usage failure is not a prop type error:" >&2
+    cat "$work/angular-sidecar/bad.log" >&2
+    status=1
+  fi
 fi
 
 if [ "$status" -ne 0 ]; then
