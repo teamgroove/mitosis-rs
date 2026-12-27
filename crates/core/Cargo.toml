@@ -2,6 +2,10 @@
 name = "mitosis-rs-core"
 version = "0.0.3"
 edition = "2024"
+description = "Core compiler library for mitosis-rs — Mitosis component compiler. Unofficial fork and port of Mitosis (https://github.com/BuilderIO/mitosis)"
+license = "MIT"
+repository = "https://github.com/teamgroove/mitosis-rs"
+authors = ["René Seimann"]
 
 # oxc 0.158 is the newest line that still builds with rustc 1.97, which is what the
 # WASIX toolchain (cargo-wasix 0.1.34) bundles. 0.159+ declares rust-version 1.98 and
