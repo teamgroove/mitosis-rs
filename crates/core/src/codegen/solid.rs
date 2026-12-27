@@ -480,6 +480,11 @@ fn render_for(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     lines
 }
 
+fn render_style_tag(css: &str, indent: usize) -> String {
+    let escaped = super::css::escape_template_literal(css);
+    format!("{}<style>{{`{escaped}`}}</style>", " ".repeat(indent))
+}
+
 fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
     let prec = " ".repeat(indent);
     let name = node_name(node);
@@ -635,6 +640,9 @@ fn render_node(node: &Value, ctx: &Ctx, indent: usize) -> Vec<String> {
 }
 
 pub fn generate(component: &Value, _path: &str, options: super::Options) -> String {
+    let mut media_component = component.clone();
+    let media_css = super::css::hoist_media_css(&mut media_component);
+    let component = &media_component;
     let keys = state_keys(component);
     let mut signals: Vec<String> = Vec::new();
     let mut plains: Vec<String> = Vec::new();
@@ -836,6 +844,10 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
             }
         }
         out.push_str("    >\n");
+        if !media_css.is_empty() {
+            out.push_str(&render_style_tag(&media_css, 6));
+            out.push('\n');
+        }
         for child in &children {
             for l in render_node(child, &ctx, 6) {
                 out.push_str(&l);
@@ -849,42 +861,55 @@ pub fn generate(component: &Value, _path: &str, options: super::Options) -> Stri
         out.push_str(";\n");
         return out;
     }
-    let mut root_lines: Vec<String> = Vec::new();
-    if children.len() == 1 {
-        root_lines = render_node(children[0], &ctx, 4);
-    } else {
+    if !media_css.is_empty() {
+        out.push_str("  return (\n    <>\n");
+        out.push_str(&render_style_tag(&media_css, 6));
+        out.push('\n');
         for child in &children {
-            root_lines.extend(render_node(child, &ctx, 4));
+            for l in render_node(child, &ctx, 6) {
+                out.push_str(&l);
+                out.push('\n');
+            }
         }
-    }
-    let all_one = root_lines.len() == 1;
-    if all_one {
-        let line = root_lines[0].trim();
-        if line.len() + 11 <= 80 {
-            out.push_str(&format!("  return {line};\n"));
+        out.push_str("    </>\n  );\n");
+    } else {
+        let mut root_lines: Vec<String> = Vec::new();
+        if children.len() == 1 {
+            root_lines = render_node(children[0], &ctx, 4);
+        } else {
+            for child in &children {
+                root_lines.extend(render_node(child, &ctx, 4));
+            }
+        }
+        let all_one = root_lines.len() == 1;
+        if all_one {
+            let line = root_lines[0].trim();
+            if line.len() + 11 <= 80 {
+                out.push_str(&format!("  return {line};\n"));
+            } else {
+                out.push_str("  return (\n");
+                out.push_str(&root_lines[0]);
+                out.push('\n');
+                out.push_str("  );\n");
+            }
         } else {
             out.push_str("  return (\n");
-            out.push_str(&root_lines[0]);
-            out.push('\n');
+            if children.len() != 1 {
+                out.push_str("    <>\n");
+                for l in &root_lines {
+                    out.push_str("  ");
+                    out.push_str(l.trim_start());
+                    out.push('\n');
+                }
+                out.push_str("    </>\n");
+            } else {
+                for l in &root_lines {
+                    out.push_str(l);
+                    out.push('\n');
+                }
+            }
             out.push_str("  );\n");
         }
-    } else {
-        out.push_str("  return (\n");
-        if children.len() != 1 {
-            out.push_str("    <>\n");
-            for l in &root_lines {
-                out.push_str("  ");
-                out.push_str(l.trim_start());
-                out.push('\n');
-            }
-            out.push_str("    </>\n");
-        } else {
-            for l in &root_lines {
-                out.push_str(l);
-                out.push('\n');
-            }
-        }
-        out.push_str("  );\n");
     }
     out.push_str("}\n\nexport default ");
     out.push_str(name);

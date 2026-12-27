@@ -124,73 +124,7 @@ fn normalize_name(name: &str) -> String {
         .to_string()
 }
 
-fn parse_css_object(code: &str) -> Vec<(String, String)> {
-    let mut s = code.trim();
-    if s.starts_with('{') && s.ends_with('}') {
-        s = &s[1..s.len() - 1];
-    }
-    let mut parts = Vec::new();
-    let mut depth = 0i32;
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let mut escape = false;
-    for c in s.chars() {
-        if let Some(q) = quote {
-            current.push(c);
-            if escape {
-                escape = false;
-            } else if c == '\\' {
-                escape = true;
-            } else if c == q {
-                quote = None;
-            }
-            continue;
-        }
-        match c {
-            '\'' | '"' => {
-                quote = Some(c);
-                current.push(c);
-            }
-            '{' | '[' | '(' => {
-                depth += 1;
-                current.push(c);
-            }
-            '}' | ']' | ')' => {
-                depth -= 1;
-                current.push(c);
-            }
-            ',' if depth == 0 => {
-                parts.push(current.trim().to_string());
-                current.clear();
-            }
-            _ => current.push(c),
-        }
-    }
-    if !current.trim().is_empty() {
-        parts.push(current.trim().to_string());
-    }
-    let mut result = Vec::new();
-    for part in parts {
-        if let Some((k, v)) = part.split_once(':') {
-            let key = k.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
-            let raw = v.trim();
-            if raw.starts_with('{') || raw.starts_with('[') {
-                continue;
-            }
-            let is_string = (raw.starts_with('\'') && raw.ends_with('\''))
-                || (raw.starts_with('"') && raw.ends_with('"'));
-            let value = if is_string && raw.len() >= 2 {
-                raw[1..raw.len() - 1].to_string()
-            } else {
-                raw.to_string()
-            };
-            result.push((key, value));
-        }
-    }
-    result
-}
-
-fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, String)>)>) {
+fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, super::css::CssObject)>) {
     let raw_name = node_name(node).to_string();
     let css_code = node
         .get("bindings")
@@ -200,7 +134,7 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, Str
         .and_then(Value::as_str)
         .map(str::to_string);
     if let Some(code) = css_code {
-        let parsed = parse_css_object(&code);
+        let parsed = super::css::parse_css_object(&code);
         let norm = normalize_name(&raw_name);
         let base = dash_case(if norm.is_empty() { "div" } else { &norm });
         let base = if base.is_empty() { "div".to_string() } else { base };
@@ -237,17 +171,17 @@ fn collect_css_node(node: &mut Value, styles: &mut Vec<(String, Vec<(String, Str
     }
 }
 
-fn css_to_string(styles: &[(String, Vec<(String, String)>)]) -> String {
+fn css_to_string(styles: &[(String, super::css::CssObject)]) -> String {
     let mut out = Vec::new();
-    for (class, decls) in styles {
-        if decls.is_empty() {
+    for (class, style) in styles {
+        if style.is_empty() {
             continue;
         }
-        out.push(format!(".{class} {{"));
-        for (key, value) in decls {
-            out.push(format!("  {}: {value};", dash_case(key)));
-        }
-        out.push("}".to_string());
+        out.extend(super::css::css_rule_lines(
+            &format!(".{class}"),
+            style,
+            &|key| dash_case(key),
+        ));
     }
     out.join("\n")
 }
@@ -852,7 +786,7 @@ pub fn generate(
     _options: super::Options,
 ) -> Result<String, String> {
     let mut comp = component.clone();
-    let mut styles: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let mut styles: Vec<(String, super::css::CssObject)> = Vec::new();
     if let Some(children) = comp.get_mut("children").and_then(Value::as_array_mut) {
         for child in children.iter_mut() {
             collect_css_node(child, &mut styles);

@@ -453,48 +453,32 @@ fn css_class_name(node: &Value) -> String {
         .to_string()
 }
 
-fn css_declarations(code: &str) -> String {
-    let start = code.find('{').map(|i| i + 1).unwrap_or(0);
-    let end = code.rfind('}').unwrap_or(code.len());
-    let body = if end > start { &code[start..end] } else { code };
-    let mut lines = Vec::new();
-    for raw in body.lines() {
-        let line = raw.trim().trim_end_matches(',');
-        if line.is_empty() {
-            continue;
-        }
-        if let Some((key, value)) = line.split_once(':') {
-            let key = key.trim();
-            let key = key
-                .chars()
-                .enumerate()
-                .fold(String::new(), |mut acc, (i, c)| {
-                    if c.is_ascii_uppercase() {
-                        if i > 0 {
-                            acc.push('-');
-                        }
-                        acc.push(c.to_ascii_lowercase());
-                    } else {
-                        acc.push(c);
-                    }
-                    acc
-                });
-            let value = value.trim().trim_matches('\'').trim_matches('"');
-            lines.push(format!("{key}: {value};"));
-        }
-    }
-    lines.join("\n")
+fn css_property_name(key: &str) -> String {
+    key.chars()
+        .enumerate()
+        .fold(String::new(), |mut acc, (i, c)| {
+            if c.is_ascii_uppercase() {
+                if i > 0 {
+                    acc.push('-');
+                }
+                acc.push(c.to_ascii_lowercase());
+            } else {
+                acc.push(c);
+            }
+            acc
+        })
 }
 
 fn register_css(node: &Value, ctx: &Ctx) -> Option<String> {
     let code = binding_code(node, "css")?;
     let class = css_class_name(node);
-    let decls = css_declarations(code);
-    let block = format!(".{class} {{\n{}\n}}", decls
-        .lines()
-        .map(|l| format!("  {l}"))
-        .collect::<Vec<_>>()
-        .join("\n"));
+    let style = super::css::parse_css_object(code);
+    let block = super::css::css_rule_lines(
+        &format!(".{class}"),
+        &style,
+        &|key| css_property_name(key),
+    )
+    .join("\n");
     let mut blocks = ctx.css_blocks.borrow_mut();
     if !blocks.iter().any(|(name, _)| name == &class) {
         blocks.push((class.clone(), block));
