@@ -61,6 +61,9 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
 
     let imports = collect_imports(program);
 
+    let (use_target_calls, target_blocks) = scan_use_targets(source, body.span())
+        .map_err(|reason| build_error(file, "useTarget", &reason))?;
+
     let mut ctx = Ctx {
         source,
         file,
@@ -73,6 +76,8 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         context_set: BTreeMap::new(),
         meta: Map::new(),
         compat,
+        use_target_calls,
+        target_blocks,
     };
 
     for stmt in &program.body {
@@ -119,6 +124,7 @@ fn build_with_file_mode(source: &str, file: &str, compat: bool) -> Result<Value,
         inputs: Vec::new(),
         children,
         sub_components: Vec::new(),
+        target_blocks: ctx.target_blocks,
         style: None,
         default_props: if ctx.default_props.is_empty() {
             None
@@ -152,6 +158,310 @@ fn build_error(file: &str, field: &str, reason: &str) -> String {
     format!("{file}: {field}: {reason}")
 }
 
+#[derive(Debug, Clone)]
+struct UseTargetCall {
+    start: u32,
+    end: u32,
+    id: String,
+}
+
+fn is_js_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || c == '$'
+}
+
+fn is_js_ident_part(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+fn skip_js_quote(bytes: &[u8], start: usize, end: usize) -> usize {
+    let quote = bytes[start];
+    let mut i = start + 1;
+    while i < end {
+        if bytes[i] == b'\\' && i + 1 < end {
+            i += 2;
+        } else if bytes[i] == quote {
+            return i + 1;
+        } else {
+            i += 1;
+        }
+    }
+    end
+}
+
+fn skip_js_trivia(bytes: &[u8], mut i: usize, end: usize) -> usize {
+    loop {
+        while i < end && (bytes[i] as char).is_whitespace() {
+            i += 1;
+        }
+        if i + 1 < end && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < end && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if i + 1 < end && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < end && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(end);
+            continue;
+        }
+        break;
+    }
+    i
+}
+
+fn find_matching_paren(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < end {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            b'\'' | b'"' => i = skip_js_quote(bytes, i, end).saturating_sub(1),
+            b'`' => {
+                i += 1;
+                while i < end {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    } else if bytes[i] == b'`' {
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < end && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < end && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < end && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < end && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i += 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn is_statement_call(source: &str, start: usize, end: usize) -> bool {
+    let before = source[..start].trim_end();
+    let after = source[end..].trim_start();
+    let before_ok = before.is_empty()
+        || before.ends_with('{')
+        || before.ends_with(';')
+        || before.ends_with('}');
+    let after_ok = after.starts_with(';') || after.starts_with('}');
+    before_ok && after_ok
+}
+
+fn slice_span(source: &str, span: Span) -> Result<&str, String> {
+    source
+        .get(span.start as usize..span.end as usize)
+        .ok_or_else(|| "span lies outside the source".to_string())
+}
+
+fn strip_block(raw: &str) -> String {
+    let trimmed = raw.trim();
+    trimmed
+        .strip_prefix('{')
+        .and_then(|inner| inner.strip_suffix('}'))
+        .map(|inner| inner.trim().to_string())
+        .unwrap_or_else(|| trimmed.to_string())
+}
+
+fn branch_code(expr: &Expression, wrapped: &str, statement: bool) -> Result<String, String> {
+    if !statement || !is_function_expr(expr) {
+        return Ok(slice_span(wrapped, expr.span())?.trim().to_string());
+    }
+    match unwrap_paren(expr) {
+        Expression::ArrowFunctionExpression(arrow) => {
+            if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
+                Ok(strip_block(slice_span(wrapped, body.span())?))
+            } else if let Some(expr) = arrow.body.as_expression() {
+                Ok(slice_span(wrapped, expr.span())?.trim().to_string())
+            } else {
+                Err("useTarget function branch without body".to_string())
+            }
+        }
+        Expression::FunctionExpression(f) => {
+            let body = f
+                .body
+                .as_ref()
+                .ok_or_else(|| "useTarget function branch without body".to_string())?;
+            Ok(strip_block(slice_span(wrapped, body.span())?))
+        }
+        _ => Ok(slice_span(wrapped, expr.span())?.trim().to_string()),
+    }
+}
+
+fn parse_use_target_branches(
+    arg: &str,
+    statement: bool,
+) -> Result<Vec<(String, String)>, String> {
+    let prefix = "const __use_target = (";
+    let suffix = ");";
+    let wrapped = format!("{prefix}{arg}{suffix}");
+    let allocator = Allocator::default();
+    let ret = Parser::new(&allocator, &wrapped, SourceType::tsx()).parse();
+    if let Some(diag) = ret.diagnostics.first() {
+        return Err(format!("invalid useTarget options: {diag}"));
+    }
+    let Some(Statement::VariableDeclaration(decl)) = ret.program.body.first() else {
+        return Err("useTarget expects an object literal".to_string());
+    };
+    let Some(init) = decl
+        .declarations
+        .first()
+        .and_then(|declaration| declaration.init.as_ref())
+    else {
+        return Err("useTarget expects an object literal".to_string());
+    };
+    let Expression::ObjectExpression(obj) = unwrap_paren(init) else {
+        return Err("useTarget expects an object literal".to_string());
+    };
+    let mut branches = Vec::new();
+    for prop in &obj.properties {
+        let ObjectPropertyKind::ObjectProperty(p) = prop else {
+            return Err("spread properties in useTarget are not supported".to_string());
+        };
+        if p.method || p.kind != PropertyKind::Init {
+            return Err("methods in useTarget are not supported".to_string());
+        }
+        let key = match &p.key {
+            PropertyKey::StaticIdentifier(id) => id.name.to_string(),
+            PropertyKey::StringLiteral(key) => key.value.as_str().unwrap_or("").to_string(),
+            _ => return Err("useTarget target keys must be identifiers".to_string()),
+        };
+        let code = branch_code(&p.value, &wrapped, statement)?;
+        branches.push((key, code));
+    }
+    Ok(branches)
+}
+
+fn scan_use_targets(
+    source: &str,
+    region: Span,
+) -> Result<(Vec<UseTargetCall>, BTreeMap<String, Value>), String> {
+    let bytes = source.as_bytes();
+    let end = (region.end as usize).min(bytes.len());
+    let mut i = region.start as usize;
+    let mut calls = Vec::new();
+    let mut blocks = BTreeMap::new();
+    let mut next_id = 1usize;
+    while i < end {
+        let b = bytes[i];
+        if b == b'/' && i + 1 < end && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < end && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'/' && i + 1 < end && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < end && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(end);
+            continue;
+        }
+        if b == b'\'' || b == b'"' {
+            i = skip_js_quote(bytes, i, end);
+            continue;
+        }
+        if b == b'`' {
+            i += 1;
+            while i < end {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                } else if bytes[i] == b'`' {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if is_js_ident_start(b as char) {
+            let start = i;
+            i += 1;
+            while i < end && is_js_ident_part(bytes[i] as char) {
+                i += 1;
+            }
+            if &source[start..i] == "useTarget" {
+                let prev = source[..start].trim_end().chars().last();
+                let mut j = skip_js_trivia(bytes, i, end);
+                if j < end && bytes[j] == b'<' {
+                    let mut depth = 0i32;
+                    while j < end {
+                        match bytes[j] {
+                            b'<' => {
+                                depth += 1;
+                                j += 1;
+                            }
+                            b'>' => {
+                                depth -= 1;
+                                j += 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            b'\'' | b'"' => j = skip_js_quote(bytes, j, end),
+                            _ => j += 1,
+                        }
+                    }
+                    j = skip_js_trivia(bytes, j, end);
+                }
+                if prev != Some('.') && j < end && bytes[j] == b'(' {
+                    let open = j;
+                    let close = find_matching_paren(bytes, open, end)
+                        .ok_or_else(|| "useTarget call has no closing parenthesis".to_string())?;
+                    let arg = &source[open + 1..close];
+                    let statement = is_statement_call(source, start, close + 1);
+                    let branches = parse_use_target_branches(arg, statement)?;
+                    let id = next_id.to_string();
+                    next_id += 1;
+                    let mut block = Map::new();
+                    let mut settings = Map::new();
+                    settings.insert("requiresDefault".to_string(), Value::Bool(!statement));
+                    block.insert("settings".to_string(), Value::Object(settings));
+                    for (key, code) in branches {
+                        let mut entry = Map::new();
+                        entry.insert("code".to_string(), Value::String(code));
+                        block.insert(key, Value::Object(entry));
+                    }
+                    blocks.insert(id.clone(), Value::Object(block));
+                    calls.push(UseTargetCall {
+                        start: start as u32,
+                        end: (close + 1) as u32,
+                        id,
+                    });
+                    i = close + 1;
+                    continue;
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    Ok((calls, blocks))
+}
+
 struct Ctx<'s> {
     source: &'s str,
     file: &'s str,
@@ -164,6 +474,8 @@ struct Ctx<'s> {
     context_set: BTreeMap<String, Value>,
     meta: Map<String, Value>,
     compat: bool,
+    use_target_calls: Vec<UseTargetCall>,
+    target_blocks: BTreeMap<String, Value>,
 }
 
 fn module_export_name(name: &ModuleExportName) -> String {
@@ -280,6 +592,46 @@ impl<'s> Ctx<'s> {
         self.source
             .get(span.start as usize..span.end as usize)
             .ok_or_else(|| self.fail("span", "source span lies outside the input"))
+    }
+
+    fn magic_for_span(&self, span: Span) -> Option<String> {
+        self.use_target_calls
+            .iter()
+            .find(|call| call.start == span.start && call.end == span.end)
+            .map(|call| format!("\"USE_TARGET_BLOCK_{}\"", call.id))
+    }
+
+    fn rewrite_use_targets(&self, text: &str, base: usize) -> String {
+        let mut matches: Vec<&UseTargetCall> = self
+            .use_target_calls
+            .iter()
+            .filter(|call| {
+                let start = call.start as usize;
+                let end = call.end as usize;
+                start >= base && end <= base + text.len()
+            })
+            .collect();
+        if matches.is_empty() {
+            return text.to_string();
+        }
+        matches.sort_by_key(|call| std::cmp::Reverse(call.start));
+        let mut result = text.to_string();
+        for call in matches {
+            let start = call.start as usize - base;
+            let end = call.end as usize - base;
+            if result.is_char_boundary(start) && result.is_char_boundary(end) {
+                result.replace_range(
+                    start..end,
+                    &format!("\"USE_TARGET_BLOCK_{}\"", call.id),
+                );
+            }
+        }
+        result
+    }
+
+    fn code_from_span(&self, span: Span) -> Result<String, String> {
+        let raw = self.src(span)?;
+        Ok(self.rewrite_use_targets(raw, span.start as usize))
     }
 
     fn trace_ref(&self, name: &str) -> Value {
@@ -666,6 +1018,21 @@ impl<'s> Ctx<'s> {
                     ));
                 };
                 self.collect_object_state(obj, "useStore")?;
+            } else if callee_name == "useTarget"
+                && let BindingPattern::BindingIdentifier(var_id) = &d.id
+            {
+                let var_name = var_id.name.to_string();
+                let code = self.print_expr(init)?;
+                self.state.insert(var_name.clone(), code.clone());
+                self.state_json.insert(
+                    var_name,
+                    StateProperty {
+                        code,
+                        property_type: "normal".to_string(),
+                        r#type: "property".to_string(),
+                        extra: Map::new(),
+                    },
+                );
             }
         }
         Ok(())
@@ -692,8 +1059,8 @@ impl<'s> Ctx<'s> {
                                 format!("generator methods in {hook} object are not supported"),
                             ));
                         }
-                        let raw = self.src(p.span)?.trim().to_string();
-                        let code = raw.replace("this.", "state.");
+                        let raw = self.code_from_span(p.span)?;
+                        let code = raw.trim().replace("this.", "state.");
                         self.state.insert(key.clone(), code.clone());
                         let r#type = match p.kind {
                             PropertyKind::Get => "getter",
@@ -1376,10 +1743,14 @@ impl<'s> Ctx<'s> {
             Expression::StringLiteral(s) => Ok(self.src(s.span)?.to_string()),
             Expression::RegExpLiteral(r) => Ok(self.src(r.span)?.to_string()),
             Expression::TemplateLiteral(t) => {
-                Ok(self.transform_fallback(self.src(t.span)?))
+                let raw = self.code_from_span(t.span)?;
+                Ok(self.transform_fallback(&raw))
             }
             Expression::Identifier(id) => Ok(self.identifier_code(id.name.as_str())),
             Expression::CallExpression(call) => {
+                if let Some(magic) = self.magic_for_span(call.span) {
+                    return Ok(magic);
+                }
                 if let Expression::Identifier(callee) = &call.callee
                     && let Some(target) = self.setters.get(callee.name.as_str())
                 {
@@ -1435,7 +1806,10 @@ impl<'s> Ctx<'s> {
                     SimpleAssignmentTarget::AssignmentTargetIdentifier(id) => {
                         self.identifier_code(id.name.as_str())
                     }
-                    _ => self.transform_fallback(self.src(u.span)?),
+                    _ => {
+                        let raw = self.code_from_span(u.span)?;
+                        self.transform_fallback(&raw)
+                    }
                 };
                 let op = match u.operator {
                     UpdateOperator::Increment => "++",
@@ -1449,7 +1823,7 @@ impl<'s> Ctx<'s> {
             }
             Expression::AssignmentExpression(a) => {
                 let rhs = self.print_expr(&a.right)?;
-                let raw = self.src(a.span)?;
+                let raw = self.code_from_span(a.span)?;
                 // The operator is read from the source, but not cut at the first '=':
                 // `state.count += 1` contains two characters before the '='.
                 // Previously this produced `state.count + = 1` — invalid JavaScript.
@@ -1466,7 +1840,7 @@ impl<'s> Ctx<'s> {
                     let left = self.transform_fallback(raw[..cut].trim());
                     Ok(format!("{left} {op} {rhs}"))
                 } else {
-                    Ok(self.transform_fallback(raw))
+                    Ok(self.transform_fallback(&raw))
                 }
             }
             Expression::ObjectExpression(obj) => self.print_object(obj),
@@ -1504,14 +1878,25 @@ impl<'s> Ctx<'s> {
             }
             Expression::TSInstantiationExpression(t) => self.print_expr(&t.expression),
             Expression::ArrowFunctionExpression(a) => {
-                Ok(self.transform_fallback(self.src(a.span)?))
+                let raw = self.code_from_span(a.span)?;
+                Ok(self.transform_fallback(&raw))
             }
             Expression::FunctionExpression(f) => {
-                Ok(self.transform_fallback(self.src(f.span)?))
+                let raw = self.code_from_span(f.span)?;
+                Ok(self.transform_fallback(&raw))
             }
-            Expression::JSXElement(el) => Ok(self.transform_fallback(self.src(el.span)?)),
-            Expression::JSXFragment(f) => Ok(self.transform_fallback(self.src(f.span)?)),
-            _ => Ok(self.transform_fallback(self.src(expr.span())?)),
+            Expression::JSXElement(el) => {
+                let raw = self.code_from_span(el.span)?;
+                Ok(self.transform_fallback(&raw))
+            }
+            Expression::JSXFragment(f) => {
+                let raw = self.code_from_span(f.span)?;
+                Ok(self.transform_fallback(&raw))
+            }
+            _ => {
+                let raw = self.code_from_span(expr.span())?;
+                Ok(self.transform_fallback(&raw))
+            }
         }
     }
 
