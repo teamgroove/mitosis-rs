@@ -541,10 +541,13 @@ correct — a port that improves while porting can no longer tell an error from 
 | `scripts/compare.py` | all 21 targets against stored goldens |
 | `scripts/challenges.py` | the corpus in `testdata/challenges/`, compared live against the original binary |
 
-Two limits that are not about a mode. `<Context.Provider>` is carried by React, React Native,
-Qwik, Solid and Swift; in the other targets it is emitted as a tag that means nothing there, so
-`setContext` stays the portable form. And the standard mode deliberately accepts a few forms the
-original rejects — a rejection is not a feature.
+`<Context.Provider>` works per target: it is carried as JSX by React, React Native, Preact, RSC,
+Taro, Solid and Mitosis; translated to `setContext`/`getContext` in Svelte, `provide`/`inject` in
+Vue and `useContextProvider`/`useStore` in Qwik; and rejected with a clear compile error naming
+the target for HTML, Angular, Stencil, Lit, Alpine, Liquid, Marko, template, Swift, webcomponent
+and customElement, so `setContext` remains the portable form. One limit that is not about a mode:
+the standard mode deliberately accepts a few forms the original rejects — a rejection is not a
+feature.
 
 ## 12. Where to read the original
 
