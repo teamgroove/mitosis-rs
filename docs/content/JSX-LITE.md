@@ -264,10 +264,12 @@ useStyle(`button { font-size: 12px; outline: 1px solid black; }`);
 ### Importing a `.css` file
 
 Imports inside a component are normally passed to the output, so a side-effect CSS
-import works. A project build copies each component's relative stylesheet imports
-(`./card.css`, `./styles/base.css`, `../shared.css`) into every target output tree at
-the same relative path the import uses, deduplicated per target; absolute paths and
-package imports (`@scope/pkg/style.css`) are left to the consumer's bundler.
+import works. A project build copies relative stylesheet imports
+(`./card.css`, `./styles/base.css`, `../shared.css`, including query/fragment specifiers
+resolved against the stripped file) from both components and transpiled non-Mitosis
+JS/TS sources into every target output tree at the same relative path the import uses,
+deduplicated per target; absolute paths and package imports (`@scope/pkg/style.css`) are
+left to the consumer's bundler.
 
 ```tsx
 import "./my-component.css";
