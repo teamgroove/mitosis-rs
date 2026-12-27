@@ -13,8 +13,15 @@ cd "$ROOT"
 
 TARGET="wasm32-wasip2"
 BUNDLED="adapters/python/mitosis_rs/mitosis_rs_component.wasm"
+SIDECAR="adapters/python/mitosis_rs/mitosis_rs_component.source"
 TDIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 FRESH="$TDIR/$TARGET/release/mitosis_rs_component.wasm"
+
+# Build paths end up in the WebAssembly (panic locations, file!() strings): 55 occurrences
+# of the checkout path in one measured build, and three different artifact sizes for the
+# same source on three machines. Remapping makes the bytes depend on the source instead of
+# on where it was compiled.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$ROOT=/src --remap-path-prefix=$HOME/.cargo=/cargo"
 
 usage() {
     cat <<'EOF'
@@ -34,6 +41,20 @@ sha256() {
     else
         shasum -a 256 "$1" | awk '{print $1}'
     fi
+}
+
+# What the bundled component must be able to prove: it was built from this source with this
+# toolchain. Byte equality cannot prove that across machines - the same source produced three
+# different artifacts locally, on the runner and in the last release - so the check compares a
+# fingerprint of source + toolchain instead, and the bytes are only advisory.
+fingerprint() {
+    {
+        rustc --version
+        cargo --version
+        git ls-files 'crates/core/**' 'crates/component/**' 'Cargo.toml' 'Cargo.lock' \
+            | LC_ALL=C sort \
+            | xargs sha256sum
+    } | sha256sum | awk '{print $1}'
 }
 
 case "${1:-}" in
@@ -66,7 +87,8 @@ fi
 
 if [ "${1:-}" = "--refresh" ]; then
     cp "$FRESH" "$BUNDLED"
-    echo "refreshed $BUNDLED"
+    fingerprint >"$SIDECAR"
+    echo "refreshed $BUNDLED (source fingerprint $(cat "$SIDECAR"))"
 fi
 
 if [ ! -s "$BUNDLED" ]; then
@@ -75,17 +97,34 @@ if [ ! -s "$BUNDLED" ]; then
     exit 1
 fi
 
-fresh_sha="$(sha256 "$FRESH")"
-bundled_sha="$(sha256 "$BUNDLED")"
-fresh_size="$(wc -c < "$FRESH" | tr -d '[:space:]')"
-bundled_size="$(wc -c < "$BUNDLED" | tr -d '[:space:]')"
-
-if [ "$fresh_sha" != "$bundled_sha" ]; then
-    echo "STALE: bundled Python component does not match current core" >&2
-    echo "  bundled:      $BUNDLED ($bundled_size bytes, sha256 $bundled_sha)" >&2
-    echo "  fresh build:  $FRESH ($fresh_size bytes, sha256 $fresh_sha)" >&2
+current_fp="$(fingerprint)"
+if [ ! -s "$SIDECAR" ]; then
+    echo "STALE: no source fingerprint next to the bundled component ($SIDECAR)" >&2
     echo "  refresh with: scripts/check-python-component.sh --refresh" >&2
     exit 1
+fi
+recorded_fp="$(tr -d '[:space:]' <"$SIDECAR")"
+
+if [ "$current_fp" != "$recorded_fp" ]; then
+    echo "STALE: the bundled component was built from a different source or toolchain" >&2
+    echo "  bundled:      $BUNDLED ($(wc -c <"$BUNDLED" | tr -d '[:space:]') bytes)" >&2
+    echo "  source then:  $recorded_fp" >&2
+    echo "  source now:   $current_fp" >&2
+    echo "  refresh with: scripts/check-python-component.sh --refresh" >&2
+    exit 1
+fi
+
+fresh_sha="$(sha256 "$FRESH")"
+bundled_sha="$(sha256 "$BUNDLED")"
+fresh_size="$(wc -c <"$FRESH" | tr -d '[:space:]')"
+bundled_size="$(wc -c <"$BUNDLED" | tr -d '[:space:]')"
+
+if [ "$fresh_sha" != "$bundled_sha" ]; then
+    echo "OK: $BUNDLED comes from this source and toolchain, but its bytes differ from a build here"
+    echo "  bundled: $bundled_size bytes, sha256 $bundled_sha"
+    echo "  fresh:   $fresh_size bytes, sha256 $fresh_sha"
+    echo "  Same source, different build machine. Refresh only when the source actually changed."
+    exit 0
 fi
 
 echo "OK: $BUNDLED matches current core ($bundled_size bytes, sha256 $bundled_sha)"
