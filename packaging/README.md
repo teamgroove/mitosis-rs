@@ -27,7 +27,12 @@ Only the needed crates are built: `-p mitosis-rs-cli -p mitosis-rs-build`.
 `crates/build` does not depend on esbuild (the esbuild mention in `docs/BUILD.md`
 refers to non-transpiled JS/TS files); it is pure Rust and is therefore built on
 all targets. The wasm component is produced in the separate `extras` job for
-`wasm32-wasip2` only (`-p mitosis-rs-component`).
+`wasm32-wasip2` only (`-p mitosis-rs-component`). On pull requests, pushes
+to `main` and tag pushes, both the `test` job (which installs the
+`wasm32-wasip2` target) and the `extras` job run
+`scripts/check-python-component.sh` before packaging; a bundled Python
+component that differs from a fresh build of the current core fails the
+workflow with both hashes and sizes, so drift cannot reach a release.
 
 ## Homebrew
 
@@ -122,7 +127,8 @@ package name). Nothing is published yet.
 `adapters/python/README.md`). The adapter bundles
 `adapters/python/mitosis_rs/mitosis_rs_component.wasm`;
 `scripts/check-python-component.sh` verifies it against a fresh build of the
-current core, and `--refresh` rebuilds and replaces it. There is no
+current core, and `--refresh` rebuilds and replaces it; the check is
+wired into the release workflow so drift fails CI before a release. There is no
 `mitosis-rs` release on PyPI and no release-workflow publication step;
 publishing needs a PyPI account/Trusted Publisher (external blocker).
 
