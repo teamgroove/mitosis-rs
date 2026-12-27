@@ -461,21 +461,36 @@ fn indent_str(indent: usize) -> String {
 
 fn process_for_keys(node: &mut Value, modern: bool) {
     if node.get("name").and_then(Value::as_str) == Some("For") {
-        if !modern
-            && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
-        {
-            bindings.remove("key");
-        }
         let mut key_binding: Option<Value> = None;
         if let Some(first) = node.get_mut("children").and_then(Value::as_array_mut).and_then(|a| a.first_mut())
             && let Some(bindings) = first.get_mut("bindings").and_then(Value::as_object_mut)
         {
             key_binding = bindings.remove("key");
         }
-        if let Some(k) = key_binding
-            && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
-        {
-            bindings.insert("key".to_string(), k);
+        if modern {
+            let for_key = node
+                .get_mut("bindings")
+                .and_then(Value::as_object_mut)
+                .and_then(|b| b.remove("key"));
+            if let Some(key) = key_binding.or(for_key)
+                && let Some(obj) = node.as_object_mut()
+            {
+                let meta = obj
+                    .entry("meta".to_string())
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(meta) = meta.as_object_mut() {
+                    meta.insert("vueForKey".to_string(), key);
+                }
+            }
+        } else {
+            if let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut) {
+                bindings.remove("key");
+            }
+            if let Some(k) = key_binding
+                && let Some(bindings) = node.get_mut("bindings").and_then(Value::as_object_mut)
+            {
+                bindings.insert("key".to_string(), k);
+            }
         }
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
@@ -483,6 +498,172 @@ fn process_for_keys(node: &mut Value, modern: bool) {
             process_for_keys(child, modern);
         }
     }
+}
+
+fn find_key_interpolation_end(chars: &[char], start: usize) -> usize {
+    let mut depth = 1usize;
+    let mut i = start;
+    while i < chars.len() {
+        match chars[i] {
+            '\'' | '"' => {
+                let quote = chars[i];
+                i += 1;
+                while i < chars.len() {
+                    if chars[i] == '\\' && i + 1 < chars.len() {
+                        i += 2;
+                    } else if chars[i] == quote {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            '`' => {
+                i += 1;
+                while i < chars.len() {
+                    if chars[i] == '\\' && i + 1 < chars.len() {
+                        i += 2;
+                    } else if chars[i] == '`' {
+                        i += 1;
+                        break;
+                    } else if chars[i] == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
+                        i = find_key_interpolation_end(chars, i + 2);
+                        if i < chars.len() {
+                            i += 1;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            '{' => {
+                depth += 1;
+                i += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    chars.len()
+}
+
+fn modernize_key_expr(code: &str) -> String {
+    if !code.contains('`') {
+        return rewrite_refs(code, RefStyle::Template);
+    }
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::new();
+    let mut plain = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\'' || chars[i] == '"' {
+            let quote = chars[i];
+            plain.push(chars[i]);
+            i += 1;
+            while i < chars.len() {
+                let ch = chars[i];
+                plain.push(ch);
+                i += 1;
+                if ch == '\\' && i < chars.len() {
+                    plain.push(chars[i]);
+                    i += 1;
+                } else if ch == quote {
+                    break;
+                }
+            }
+        } else if chars[i] == '`' {
+            if !plain.is_empty() {
+                out.push_str(&rewrite_refs(&plain, RefStyle::Template));
+                plain.clear();
+            }
+            out.push('`');
+            i += 1;
+            while i < chars.len() {
+                let ch = chars[i];
+                if ch == '\\' && i + 1 < chars.len() {
+                    out.push(ch);
+                    out.push(chars[i + 1]);
+                    i += 2;
+                } else if ch == '`' {
+                    out.push('`');
+                    i += 1;
+                    break;
+                } else if ch == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
+                    let end = find_key_interpolation_end(&chars, i + 2);
+                    let inner: String = chars[i + 2..end.min(chars.len())].iter().collect();
+                    out.push_str("${");
+                    out.push_str(&modernize_key_expr(&inner));
+                    if end < chars.len() {
+                        out.push('}');
+                        i = end + 1;
+                    } else {
+                        i = chars.len();
+                    }
+                } else {
+                    out.push(ch);
+                    i += 1;
+                }
+            }
+        } else {
+            plain.push(chars[i]);
+            i += 1;
+        }
+    }
+    if !plain.is_empty() {
+        out.push_str(&rewrite_refs(&plain, RefStyle::Template));
+    }
+    out
+}
+
+fn attach_key_to_for_child(node: &mut Value, key: &str) -> bool {
+    let name = node_name(node);
+    if name == "Fragment" {
+        let mut non_text = 0usize;
+        let mut target = None;
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            for (i, child) in children.iter().enumerate() {
+                if !is_text_node(child) {
+                    non_text += 1;
+                    target = Some(i);
+                }
+            }
+        }
+        if non_text != 1 {
+            return false;
+        }
+        let Some(target) = target else {
+            return false;
+        };
+        let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) else {
+            return false;
+        };
+        return attach_key_to_for_child(&mut children[target], key);
+    }
+    if name == "Show" || name == "For" || name == "Slot" || is_text_node(node) {
+        return false;
+    }
+    let Some(obj) = node.as_object_mut() else {
+        return false;
+    };
+    let bindings = obj
+        .entry("bindings".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(bindings) = bindings.as_object_mut() else {
+        return false;
+    };
+    let mut binding = Map::new();
+    binding.insert("bindingType".to_string(), Value::String("expression".to_string()));
+    binding.insert("code".to_string(), Value::String(key.to_string()));
+    binding.insert("type".to_string(), Value::String("single".to_string()));
+    bindings.insert("key".to_string(), Value::Object(binding));
+    true
 }
 
 fn format_state_member(code: &str, base: usize) -> Vec<String> {
@@ -899,19 +1080,63 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
             .and_then(|s| s.get("indexName"))
             .and_then(Value::as_str)
             .unwrap_or("index");
-        let key = binding_code(node, "key").unwrap_or(index_name);
         let for_name = node
             .get("scope")
             .and_then(|s| s.get("forName"))
             .and_then(Value::as_str)
             .unwrap_or("_");
-        let full = format!(
-            "{pad}<template :key=\"{}\" v-for=\"({}, {}) in {}\">",
-            encode_quotes(key),
-            for_name,
-            index_name,
-            encode_quotes(each)
-        );
+        let explicit_key = node
+            .get("meta")
+            .and_then(|m| m.get("vueForKey"))
+            .and_then(|b| b.get("code"))
+            .and_then(Value::as_str)
+            .map(modernize_key_expr);
+        let mut keyed_children: Option<Vec<Value>> = None;
+        if let Some(key) = explicit_key.as_deref() {
+            let children = node_children(node);
+            let mut non_text = 0usize;
+            let mut target = None;
+            for (i, child) in children.iter().enumerate() {
+                if !is_text_node(child) {
+                    non_text += 1;
+                    target = Some(i);
+                }
+            }
+            if non_text == 1
+                && let Some(target) = target
+            {
+                let mut cloned = children.to_vec();
+                if attach_key_to_for_child(&mut cloned[target], key) {
+                    keyed_children = Some(cloned);
+                }
+            }
+        }
+        let template_key = if keyed_children.is_some() {
+            None
+        } else if let Some(key) = explicit_key {
+            Some(key)
+        } else {
+            Some(
+                binding_code(node, "key")
+                    .unwrap_or(index_name)
+                    .to_string(),
+            )
+        };
+        let full = match &template_key {
+            Some(key) => format!(
+                "{pad}<template :key=\"{}\" v-for=\"({}, {}) in {}\">",
+                encode_quotes(key),
+                for_name,
+                index_name,
+                encode_quotes(each)
+            ),
+            None => format!(
+                "{pad}<template v-for=\"({}, {}) in {}\">",
+                for_name,
+                index_name,
+                encode_quotes(each)
+            ),
+        };
         let mut lines = Vec::new();
         if full.chars().count() > 80 {
             let wrapped_each = if each.ends_with(')') && !each.ends_with("()") {
@@ -920,7 +1145,9 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
                 each.to_string()
             };
             lines.push(format!("{pad}<template"));
-            lines.push(format!("{}  :key=\"{}\"", pad, encode_quotes(key)));
+            if let Some(key) = &template_key {
+                lines.push(format!("{}  :key=\"{}\"", pad, encode_quotes(key)));
+            }
             lines.push(format!(
                 "{}  v-for=\"({}, {}) in {}\"",
                 pad,
@@ -932,7 +1159,11 @@ fn render_node(node: &Value, indent: usize) -> Vec<String> {
         } else {
             lines.push(full);
         }
-        lines.extend(render_children(node_children(node), indent + 1));
+        if let Some(children) = keyed_children {
+            lines.extend(render_children(&children, indent + 1));
+        } else {
+            lines.extend(render_children(node_children(node), indent + 1));
+        }
         lines.push(format!("{pad}</template>"));
         return lines;
     }
@@ -1851,5 +2082,74 @@ mod tests {
             let got = generate(&ir, &path, crate::codegen::Options::COMPAT);
             assert_eq!(normalize(&got), normalize(&golden), "vue golden mismatch: {name}\n--- got ---\n{got}\n--- want ---\n{golden}");
         }
+    }
+
+    const KEYED_LIST: &str = r#"import { For } from '@builder.io/mitosis';
+export default function KeyedList(props) {
+  return (
+    <ul>
+      <For each={props.items} key={(item) => item.id}>
+        {(item) => <li>{item.name}</li>}
+      </For>
+    </ul>
+  );
+}"#;
+
+    #[test]
+    fn modern_for_key_is_placed_on_rendered_child() {
+        let ir = crate::build(KEYED_LIST).expect("valid component");
+        let out = generate(
+            &ir,
+            "testdata/challenges/for-key.lite.tsx",
+            crate::codegen::Options::MODERN,
+        );
+        assert!(
+            out.contains("<li :key=\"item.id\">{{ item.name }}</li>"),
+            "key is not on the rendered child:\n{out}"
+        );
+        assert!(
+            !out.contains("<template :key="),
+            "key stayed on the template wrapper:\n{out}"
+        );
+        let compat = generate(
+            &ir,
+            "testdata/challenges/for-key.lite.tsx",
+            crate::codegen::Options::COMPAT,
+        );
+        assert!(
+            compat.contains("<template :key=\"index\" v-for=\"(item, index) in props.items\">"),
+            "compat key placement changed:\n{compat}"
+        );
+    }
+
+    const KEYED_FRAGMENT: &str = r#"import { For, Fragment } from '@builder.io/mitosis';
+export default function BasicForFragment(props) {
+  return (
+    <For each={props.items}>
+      {(option) => (
+        <Fragment key={`key-${option}`}>
+          <span>{option}</span>
+        </Fragment>
+      )}
+    </For>
+  );
+}"#;
+
+    #[test]
+    fn modern_fragment_key_is_portable_to_rendered_child() {
+        let ir = crate::build(KEYED_FRAGMENT).expect("valid component");
+        let out = generate(
+            &ir,
+            "testdata/challenges/fragment-key.lite.tsx",
+            crate::codegen::Options::MODERN,
+        );
+        assert!(
+            out.contains("<span :key=\"`key-${option}`\">"),
+            "fragment key is not portably placed on the rendered child:\n{out}"
+        );
+        assert!(
+            !out.contains("<template :key="),
+            "fragment key stayed on the template wrapper:\n{out}"
+        );
     }
 }
