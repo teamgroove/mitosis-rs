@@ -548,10 +548,10 @@ forms work, a form is dropped or emitted wrongly. **Missing** = not parsed; seve
 | `For` | supported | `build_for_children` (`builder/mod.rs:1104-1155`) reads item, index and collection names into scope; `key` on `<For>` is stored as a binding (`build_element`, `builder/mod.rs:936-1102`) and emitted **only in standard mode** as a key on React/Solid children, keyed `each` in Svelte, `:key` in Vue and `trackBy` in Angular (child key wins); `--compat` drops `key` in the IR and output like the original (`build_compat`), keeping existing goldens byte-identical; `for-key`, `loop-index-key-text`, `loop-nested-index`, `loop-filtered` challenges |
 | `Slot` | partial | `<Slot name>`, default slot and element fallback work (`slot-fallback`, `slot-named`); **plain-text fallback in React is emitted unquoted** (`{props.children \|\| Default child}`, invalid JS) |
 | `Fragment` | partial | `<Fragment>` and its `key` binding are in IR and handled by React/Svelte/Solid (Svelte uses the key for keyed each); **Angular emits a literal `<Fragment>` tag and Vue's key expression is malformed**, so keyed fragments are not portable |
-| `css` | partial | flat `css={{...}}` works across targets (`counter`, `repro`; gate); **media-query keys are not compiled**: React leaves the `'@media ...'` key in its `style` object and CSS targets emit mangled rules such as `media-max-width: 500px)': {` |
+| `css` | supported | flat `css={{...}}` and media-query keys (`@media ...`) compile through the shared parser and rule renderer (`parse_css_object`, `css_rule_lines`, `hoist_media_css`, `codegen/css.rs:168-619`); media blocks render in the CSS targets and hoist to a generated class plus style tag in React/Solid/Preact/RSC/Taro; React Native strips nested media blocks while keeping flat styles and Swift emits no CSS (pre-existing). Dynamic values stay inline JS style in React/Solid; other stylesheet targets still emit literal dynamic declarations (pre-existing) |
 | `class` / `className` | partial | `class` is preserved and `className` normalised to `class` (`build_element`, `builder/mod.rs:988-993`); **when both appear, the later overwrites the earlier instead of merging** |
 
-Counts: **11 supported**, **6 partial**, **3 missing** (20 features).
+Counts: **12 supported**, **5 partial**, **3 missing** (20 features).
 
 ### Other checked points
 
@@ -574,10 +574,11 @@ across 5 targets plus 60 generated semantic traps). That is the parity claim for
 covered corpus.
 
 Those six fixtures cover `useState`, basic `useStore`, `css` declarations, `<Show>`,
-`<For>`, props, attributes and `props.children`; they do **not** exercise media queries,
+`<For>`, props, attributes and `props.children`; they do **not** exercise
 `useRef`, `useStyle`, top-level `useDefaultProps`, or context files.
 `testdata/challenges/` adds context, slots, hooks, loops, defaults, metadata,
-`useTarget` (`use-target`) and control-flow fallbacks, including `hook-oninit`,
+`useTarget` (`use-target`), media queries (`media-query`, `media-query-dynamic`) and
+control-flow fallbacks, including `hook-oninit`,
 `meta-usemetadata`, `show-else` and `for-key`; original-matching challenges are compared
 live against the original by `scripts/challenges.py` (`hook-oninit` uses the shared
 `onMount` IR slot, and `for-key` emits keys only in standard mode while `--compat` drops
