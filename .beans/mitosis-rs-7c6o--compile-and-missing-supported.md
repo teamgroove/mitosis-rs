@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-7c6o
 title: compile `createContext` and `*.context.lite.ts` (missing -> supported)
-status: todo
+status: in-progress
 type: feature
 priority: normal
 created_at: 2026-12-27T00:38:00Z
-updated_at: 2026-12-27T00:38:07Z
+updated_at: 2026-12-27T01:03:42Z
 parent: mitosis-rs-ks9p
 ---
 
