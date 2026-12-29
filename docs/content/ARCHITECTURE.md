@@ -30,22 +30,26 @@ depends on `mitosis-rs-core`; no leaf crate depends on another leaf crate.
 Dependency diagram (arrows point from a crate to what it depends on):
 
 ```text
-                       +---------------------------+
-                       |        crates/core        |
-                       |     mitosis-rs-core       |
-                       +-------------+-------------+
-                                     ^
-          +--------------+-----------+-----------+--------------+
-          |              |                       |              |
-          |              |                       |              |
-+---------+----+ +-------+-------+ +-------------+-----+ +------+-----------+
-|  crates/cli  | |  crates/build | | crates/component  | | crates/validate  |
-| mitosis-rs   | | mitosis-rs-   | | mitosis-rs-       | | mitosis-rs-      |
-|              | | build         | | component (wasm)  | | validate         |
-+--------------+ +---------------+ +-------------------+ +------------------+
-          ^
-          |
-   also depends on core: crates/edge (mitosis-edge)
++---------------------+        +---------------------------------+
+|     crates/cli      | -----> |           crates/core           |
+|     mitosis-rs      |        |         mitosis-rs-core         |
++---------------------+        |                                 |
++---------------------+        |    Every other crate depends    |
+|    crates/build     | -----> |     on core; no leaf crate      |
+|  mitosis-rs-build   |        |    depends on another leaf.     |
++---------------------+        |                                 |
++---------------------+        |                                 |
+|  crates/component   | -----> |                                 |
+|  component (wasm)   |        |                                 |
++---------------------+        |                                 |
++---------------------+        |                                 |
+|   crates/validate   | -----> |                                 |
+| mitosis-rs-validate |        |                                 |
++---------------------+        |                                 |
++---------------------+        |                                 |
+|     crates/edge     | -----> |                                 |
+|    mitosis-edge     |        |                                 |
++---------------------+        +---------------------------------+
 ```
 
 ## The Rust pipeline
@@ -67,9 +71,12 @@ pass.
   (`build_compat`) keeps newer IR fields out so the IR matches the original compiler.
 - `crates/core/src/ir.rs` defines the IR contract: `Component`, `Node`, `Binding`,
   `StateProperty`, `Meta`, `Types`, `PropField`, `PropType`, `Scope`, `Context` and
-  `Hooks`. Structs use camelCase serde names and preserve unknown fields in flattened
-  `extra` maps. After the builder, the rest of the pipeline carries this state as
-  `serde_json::Value`, not as the typed structs.
+  `Hooks`. Structs use camelCase serde names; those that carry an `extra` map
+  (`Component`, `Node`, `Binding`, `StateProperty`, `Meta`, `Scope`, `Context`,
+  `Hooks`) preserve unknown fields in it with `#[serde(flatten)]`. `Types` and
+  `PropField` are fixed camelCase shapes without a flattened extra map, so unknown
+  fields on them are not preserved. After the builder, the rest of the pipeline carries
+  this state as `serde_json::Value`, not as the typed structs.
 - `crates/core/src/parse.rs` is **not** the component parser. It exports only
   `outline`, which turns a source file into a human-readable outline for the CLI's
   no-target debug mode.
@@ -132,10 +139,12 @@ Core returns strings; files, processes and HTTP live outside it.
 - **HTTP/MCP edge:** `crates/edge/src/api.rs` contains `route(method, path, body)` and
   the endpoint/MCP logic on top of core. `crates/edge/src/main.rs` is only the axum
   shell.
-- **Validity gate:** `crates/validate/src/lib.rs` exposes `validate_output` and the
-  format-specific checks (`validate_js`, `validate_html`, `validate_with_node`);
-  `crates/validate/src/main.rs` builds each input with core and runs the checks with a
-  report.
+- **Validity gate:** `crates/validate/src/lib.rs` exposes `validate_output`, the
+  format-specific checks (`validate_js`, `validate_html`, `validate_with_node`) and
+  re-exports `codegen::TARGETS` from core as its target list. `crates/validate/src/main.rs`
+  builds each input with core and runs the checks with a report; targets without an
+  available parser (`marko`, `alpine`, `liquid`, `swift`, `mitosis`, `template`)
+  are reported as skipped rather than errors.
 
 Data-flow diagram:
 
@@ -174,7 +183,7 @@ Data-flow diagram:
 
 | Task | Files |
 |---|---|
-| Add a target | `crates/core/src/codegen/mod.rs` (`TARGETS`, `generate` dispatch) and a new generator module under `crates/core/src/codegen/`; also update the duplicate lists/registration in `crates/cli/src/cli.rs`, `crates/component/src/lib.rs`, `crates/validate/src/lib.rs` and, for project builds, `crates/core/src/project.rs`. |
+| Add a target | `crates/core/src/codegen/mod.rs` (`TARGETS`, `generate` dispatch) and a new generator module under `crates/core/src/codegen/`; also update the duplicate lists/registration in `crates/cli/src/cli.rs`, `crates/component/src/lib.rs` and, for project builds, `crates/core/src/project.rs`; `crates/validate` reads the core `TARGETS` constant directly. |
 | Change a prop type | `crates/core/src/ir.rs` (`PropType`, `PropField`, `Types`), `crates/core/src/builder/mod.rs` (`prop_type`, `types_from_params`, `types_from_metadata`), `crates/core/src/codegen/types.rs` (`render_prop_type`, `props_interface`, `emit_declaration_for`), then the affected target generator. |
 | Touch the CLI | `crates/cli/src/cli.rs` (`parse_args`, `usage`, `run`) and `crates/cli/src/main.rs`. |
 | Touch packaging | `packaging/npm/mitosis-rs/package.json`, `packaging/npm/mitosis-rs/lib/run.js`, `packaging/homebrew/mitosis-rs.rb`; generator scripts `scripts/npm-packages.mjs` and `scripts/brew-formula.mjs`. |
