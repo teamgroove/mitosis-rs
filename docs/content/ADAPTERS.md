@@ -2,7 +2,7 @@
 title: "Adapters (WebAssembly Component)"
 description: "Drive the WebAssembly component from Rust, Python, C and six more hosts."
 group: Guide
-order: 2
+order: 3
 ---
 # Adapters (WebAssembly Component)
 
