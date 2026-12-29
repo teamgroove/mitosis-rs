@@ -22,10 +22,9 @@ pub const JS_TARGETS: &[&str] = &[
 // therefore not checked with oxc — without a Marko compiler there is no check for it.
 pub const NICHT_JS_GEPRUEFT: &[&str] = &["marko", "alpine", "liquid", "swift", "mitosis", "template"];
 
-pub const TARGETS: &[&str] = &[
-    "react", "solid", "svelte", "vue", "html", "angular", "qwik", "stencil", "lit",
-    "preact", "rsc", "webcomponent", "customElement", "marko", "taro", "reactNative",
-];
+/// All targets known to the validity gate, re-exported from codegen so the
+/// list cannot drift from the compiler.
+pub use mitosis_rs_core::codegen::TARGETS;
 
 /// Parses JavaScript/TypeScript/JSX with oxc and returns every error diagnostic text.
 pub fn validate_js(source: &str) -> Result<(), Vec<String>> {

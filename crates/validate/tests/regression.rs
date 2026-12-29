@@ -3,7 +3,7 @@
 //! Text comparisons could mark two identically wrong outputs as green.
 //! The validity gate must reject exactly such outputs.
 
-use mitosis_rs_validate::{validate_html, validate_js};
+use mitosis_rs_validate::{TARGETS, validate_html, validate_js, validate_output};
 
 #[test]
 fn historical_regression_plus_equals_is_rejected() {
@@ -22,6 +22,22 @@ fn historical_regression_plus_equals_is_rejected() {
 fn valid_jsx_with_plus_equals_is_accepted() {
     let gueltig = "export default function Counter() {\n  const s = { n: 0 };\n  s.n += 1;\n  return <div>{s.n}</div>;\n}\n";
     assert_eq!(validate_js(gueltig), Ok(()));
+}
+
+#[test]
+fn targets_match_core_codegen_list() {
+    assert_eq!(TARGETS, mitosis_rs_core::codegen::TARGETS);
+    assert_eq!(TARGETS.len(), 21);
+    for target in ["alpine", "liquid", "mitosis", "swift", "template"] {
+        assert!(TARGETS.contains(&target), "missing target {target}");
+    }
+}
+
+#[test]
+fn unknown_target_is_reported() {
+    let errors = validate_output("no-such-target", "", "x")
+        .expect_err("unknown targets must not be silently accepted");
+    assert_eq!(errors, vec!["no validity check for target no-such-target".to_string()]);
 }
 
 #[test]

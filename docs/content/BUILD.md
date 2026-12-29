@@ -8,18 +8,21 @@ order: 2
 
 ## Crate Structure
 
-The code lives in the workspace with three crates:
+The code lives in the workspace with six crates:
 
 ```text
 crates/
-  core/    lib  mitosis-rs-core   parse.rs, ir.rs, builder/, codegen/
-  cli/     bin  mitosis-rs        arguments, stdin/file, -t, --emit-ir
-  build/   bin  mitosis-rs-build  glob, config, project output; build.rs + transpile.rs
+  core/       lib    mitosis-rs-core       parse.rs, ir.rs, builder/, codegen/
+  cli/        bin    mitosis-rs            arguments, stdin/file, -t, --emit-ir
+  build/      bin    mitosis-rs-build      glob, config, project output; build.rs + transpile.rs
+  component/  cdylib mitosis-rs-component  wasm component facade over wit/compiler.wit
+  validate/   lib+bin mitosis-rs-validate  validity gate for emitted output
+  edge/       bin    mitosis-edge          HTTP/MCP service on Wasmer Edge (api.rs, mcp.rs)
 ```
 
 `crates/core` contains the byte-exact compiler chain without process and file
 logic; the public API is `build`, `codegen::generate`, the `ir` types, and
-`parse::outline`. Both binaries are thin and call the core.
+`parse::outline`. The binaries are thin and call the core.
 
 The project build lives in its own binary `mitosis-rs-build` (same options as
 described below with `mitosis-rs build`; `mitosis-rs-build [OPTIONS]`).
