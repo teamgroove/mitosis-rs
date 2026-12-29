@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-kws4
 title: 'Docs: architecture page with crate map and Rust pipeline'
-status: in-progress
+status: completed
 type: task
 priority: normal
 created_at: 2026-12-29T14:23:57Z
-updated_at: 2026-12-29T14:24:31Z
+updated_at: 2026-12-29T14:36:34Z
 ---
 
 ## Goal
@@ -29,3 +29,7 @@ or agent) reconstructs it from the tree.
   pipeline, and a hand-made PNG that does not match the code is worse than none.
 - Numbers (crate count, test count, lines) only if measured by a command in this session.
 - The docs build must still pass (`npm run build` in `docs/`).
+
+## Summary of Changes
+
+Closed in lane docs-architecture-kws4 (merged into main as 6402f77; verdict pass in reviews/kws4-docs-architecture-kws4.md; gate 7/7 green and docs build exit 0 14 pages). Added docs/content/ARCHITECTURE.md (Guide order 1) with verified crate map from Cargo.toml, Rust pipeline, ASCII structure+dataflow diagrams, Where do I change X table, non-goals; renumbered Guide orders BUILD 2, ADAPTERS 3, ADAPTER-TESTS 4, COMPAT 5; docs build artifacts ignored/clean; P3 follow-ups tracked 15zu/6xjf/ey5e/hy8e.
