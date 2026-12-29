@@ -2,7 +2,7 @@
 title: "Two modes of operation"
 description: "The switch between 'like the original' and 'with the fixes'."
 group: Guide
-order: 4
+order: 5
 ---
 # Two Modes of Operation
 

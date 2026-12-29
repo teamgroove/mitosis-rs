@@ -2,7 +2,7 @@
 title: "Build & Packaging"
 description: "Build the CLI, the wasm component and the packages from source."
 group: Guide
-order: 1
+order: 2
 ---
 # Build & Packaging
 

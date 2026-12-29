@@ -2,7 +2,7 @@
 title: "Adapter test matrix"
 description: "The nine cases every language integration has to prove, and why they are checked mechanically."
 group: Guide
-order: 3
+order: 4
 ---
 # Adapter test matrix
 
