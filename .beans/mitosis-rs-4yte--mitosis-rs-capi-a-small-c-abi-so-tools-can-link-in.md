@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-4yte
 title: 'mitosis-rs-capi: a small C ABI so tools can link instead of spawn'
-status: in-progress
+status: completed
 type: task
 priority: high
 created_at: 2026-12-31T19:45:07Z
-updated_at: 2026-12-31T19:47:19Z
+updated_at: 2026-12-31T20:12:00Z
 parent: mitosis-rs-w355
 ---
 
@@ -46,3 +46,7 @@ Rules that are not negotiable at a C boundary:
 - `include/mitosis_rs.h` is generated from the Rust declarations (cbindgen) and committed, so
   consumers see one header instead of reading Rust.
 - Release workflow ships the `.so`/`.dylib` and `.a` next to the binaries for linux and macOS.
+
+## Summary of Changes
+
+Closed in lane capi-4yte (merged into main as 6aa9e57; verdict pass in reviews/4yte-capi-4yte.md; gate 8/8 green incl new C ABI step, 280 tests, docs build 15 pages). Added crates/capi (mitosis-rs-capi cdylib+staticlib+rlib) with exact C surface, catch_unwind/null/UTF-8 guards, thread-local last_error, cbindgen generated committed include/mitosis_rs.h, Rust tests 13 pass, C harness scripts/check-capi.sh wired step 7/8 comparing 6/6 Lite + 3/3 IR bytes vs CLI and error/panic paths; release workflow builds/packages capi libs+header for Linux/macOS; ARCHITECTURE/BUILD/README updated to seven crates. Coordinator refreshed bundled Python wasm fingerprint after merge.
