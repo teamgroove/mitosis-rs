@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-w355
 title: 'mitosis for Blood: C ABI, Blood package, one emitter spike'
-status: in-progress
+status: completed
 type: epic
 priority: normal
 created_at: 2026-12-31T19:45:07Z
-updated_at: 2026-12-31T19:47:19Z
+updated_at: 2026-12-31T20:26:50Z
 ---
 
 mitosis should be usable from Blood, the language blooddesign is written in, and through it from
@@ -25,3 +25,7 @@ we argue against everywhere else.
 Toolchain on this host: blood 0.0.28 at ~/.local/share/blood, symlinked into ~/.local/bin, the
 official skill installed at ~/.config/opencode/skills/blood. Verified: `blood build`, `check`,
 `lint` all report ok on a smoke program.
+
+## Summary of Changes
+
+Epic complete in run r11/r12: children 4yte capi merged 6aa9e57 (C ABI crate cdylib+staticlib, cbindgen header, 13 tests + C harness step 7/8, release packaging, docs seven crates), xg2s mitosis-blood merged 5613d66 (Blood 0.0.28 package, blood check/lint clean, blood test 5/5 byte-identical to CLI), guab vue-emitter spike merged 226d00b (blood/vue-emitter, blood test 3/3, compare 6/6 standard and 6/6 compat byte-identical, maintainable-conditional report). Gate 8/8 green on main 5613d66, 281 tests, goldens unchanged; bundled Python wasm refreshed after capi merge.

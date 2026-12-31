@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-xg2s
 title: 'mitosis-blood: a Blood package over the C ABI'
-status: in-progress
+status: completed
 type: task
 priority: normal
 created_at: 2026-12-31T19:45:08Z
-updated_at: 2026-12-31T20:14:18Z
+updated_at: 2026-12-31T20:26:50Z
 parent: mitosis-rs-w355
 ---
 
@@ -40,3 +40,7 @@ pub fn mitosis.version() -> str
 - `blood check` and `blood lint` are clean; `blood test` passes.
 - The package documents which Blood version it was built against (0.0.28 today) and refuses
   nothing silently.
+
+## Summary of Changes
+
+Closed in lane blood-package-xg2s (merged into main as 5613d66; verdict pass in reviews/xg2s-blood-package-xg2s.md; gate 8/8 green, 281 tests). Added blood/mitosis Blood 0.0.28 package over mitosis-rs-capi: raw pointers confined to ffi.blood with single free paths incl last_error/static version rules, public compile/compile_ir/targets/version with Error carrying C ABI message, staticlib link via vendor/lib, test.sh builds capi+cli and runs blood check (ok), blood lint (0 findings), blood test 5/5 covering card.lite.tsx vue/svelte and IR byte-identical to CLI, bad target message + continued execution, 21 targets, version 0.0.6; README documents 0.0.28, linking, API, errors.
