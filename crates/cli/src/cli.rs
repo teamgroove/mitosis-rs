@@ -8,6 +8,7 @@
 //!   mitosis-rs <file>                 debug outline (M0)
 //!   cat x.lite.tsx | mitosis-rs        same, from stdin
 //!   mitosis-rs --emit-ir <file>       Mitosis IR as JSON
+//!   mitosis-rs --from-ir <ir.json> -t react   target code from Mitosis IR
 //!   mitosis-rs -t react <file>        target code to stdout
 //!   mitosis-rs -t react --out-dir out a.lite.tsx b.lite.tsx
 use std::io::Read;
@@ -585,6 +586,8 @@ fn usage() -> String {
          \x20 -t, --to <target>    target language: {}\n\
          \x20     --to=<target>    same\n\
          \x20     --emit-ir        print Mitosis IR as JSON\n\
+         \x20     --from-ir <file> read Mitosis IR JSON instead of .lite.tsx source\n\
+         \x20                      ('-' reads it from stdin)\n\
          \x20     --emit-types     write a <name>.d.ts prop-type sidecar next to the output\n\
          \x20                      (requires --out-dir and one of react, solid, vue, svelte,\n\
          \x20                      angular; standard mode only)\n\
@@ -612,6 +615,7 @@ fn compat_mode() -> bool {
 
 struct Options {
     emit_ir: bool,
+    from_ir: Option<String>,
     emit_types: bool,
     target: Option<String>,
     out_dir: Option<PathBuf>,
@@ -639,6 +643,17 @@ fn build_component(source: &str) -> Result<serde_json::Value, String> {
     }
 }
 
+/// Produce the IR tree for one input: either parse source text or deserialise IR.
+/// Both paths feed the exact same `codegen::generate` call.
+fn input_component(source: &Source, from_ir: bool) -> Result<serde_json::Value, String> {
+    if from_ir {
+        let component = mitosis_rs_core::from_ir(&source.text)?;
+        serde_json::to_value(&component).map_err(|e| format!("invalid IR: {e}"))
+    } else {
+        build_component(&source.text).map_err(|e| format!("builder: {e}"))
+    }
+}
+
 fn usage_error(msg: &str) -> ! {
     eprintln!("{msg}");
     // Unix convention: 2 = usage error, 1 = processing error.
@@ -649,6 +664,7 @@ fn usage_error(msg: &str) -> ! {
 fn parse_args(args: &[String]) -> Options {
     let mut opts = Options {
         emit_ir: false,
+        from_ir: None,
         emit_types: false,
         target: None,
         out_dir: None,
@@ -679,6 +695,13 @@ fn parse_args(args: &[String]) -> Options {
             "--version" | "-V" => opts.version = true,
             "--list" => opts.list = true,
             "--emit-ir" => opts.emit_ir = true,
+            "--from-ir" => {
+                i += 1;
+                match args.get(i) {
+                    Some(value) if !value.is_empty() => opts.from_ir = Some(value.clone()),
+                    _ => usage_error("missing value for --from-ir"),
+                }
+            }
             "--emit-types" => opts.emit_types = true,
             "-t" | "--to" => {
                 i += 1;
@@ -707,6 +730,13 @@ fn parse_args(args: &[String]) -> Options {
                     usage_error("missing value for --out-dir");
                 }
                 opts.out_dir = Some(PathBuf::from(value));
+            }
+            s if s.starts_with("--from-ir=") => {
+                let value = &s[10..];
+                if value.is_empty() {
+                    usage_error("missing value for --from-ir");
+                }
+                opts.from_ir = Some(value.to_string());
             }
             s if s.starts_with('-') => {
                 usage_error(&format!("unknown option: {s}"));
@@ -807,6 +837,15 @@ pub fn run() {
         return;
     }
 
+    if opts.from_ir.is_some() {
+        if opts.emit_ir {
+            usage_error("--emit-ir and --from-ir cannot be combined");
+        }
+        if !opts.inputs.is_empty() {
+            usage_error("--from-ir cannot be combined with input files");
+        }
+    }
+
     if opts.emit_types {
         // Types are a separate artifact: compatibility output is byte-identical and
         // carries no types, so the flag is refused there instead of being ignored.
@@ -857,12 +896,24 @@ pub fn run() {
         ));
     });
 
-    let sources = load_sources(&opts.inputs);
+    let from_ir = opts.from_ir.is_some();
+    if from_ir && target.is_none() {
+        usage_error("--from-ir requires -t <target>");
+    }
+
+    let sources = match &opts.from_ir {
+        Some(input) => load_sources(std::slice::from_ref(input)),
+        None => load_sources(&opts.inputs),
+    };
 
     if opts.emit_ir {
         for source in &sources {
             match build_component(&source.text) {
-                Ok(component) => {
+                Ok(mut component) => {
+                    // Compatibility mode keeps the original golden shape byte-identical.
+                    if !compat_mode() {
+                        mitosis_rs_core::stamp_version(&mut component);
+                    }
                     let rendered = match serde_json::to_string_pretty(&component) {
                         Ok(text) => text,
                         Err(e) => {
@@ -889,10 +940,10 @@ pub fn run() {
                     std::process::exit(1);
                 });
                 for source in &sources {
-                    let component = match build_component(&source.text) {
+                    let component = match input_component(source, from_ir) {
                         Ok(c) => c,
                         Err(e) => {
-                            eprintln!("builder: {e}");
+                            eprintln!("{e}");
                             std::process::exit(1);
                         }
                     };
@@ -934,10 +985,10 @@ pub fn run() {
                 }
             } else {
                 for source in &sources {
-                    let component = match build_component(&source.text) {
+                    let component = match input_component(source, from_ir) {
                         Ok(c) => c,
                         Err(e) => {
-                            eprintln!("builder: {e}");
+                            eprintln!("{e}");
                             std::process::exit(1);
                         }
                     };

@@ -36,10 +36,24 @@ impl exports::mitosis::compiler::compile::Guest for Component {
         mitosis_rs_core::project::compile_project(&files, &entry, &target)
     }
 
+    fn compile_ir(ir: String, path: String, target: String) -> Result<String, String> {
+        let component = mitosis_rs_core::from_ir(&ir)?;
+        let value = serde_json::to_value(&component)
+            .map_err(|e| format!("invalid IR: {e}"))?;
+        let code = mitosis_rs_core::codegen::generate(
+            &target,
+            &value,
+            &path,
+            mitosis_rs_core::codegen::Options::MODERN,
+        )?;
+        Ok(format!("{}\n", code.trim_end_matches('\n')))
+    }
+
     fn emit_ir(source: String) -> Result<String, String> {
         let component = mitosis_rs_core::build(&source)?;
-        let value: &Value = &component;
-        serde_json::to_string_pretty(value).map_err(|e| format!("IR not serializable: {e}"))
+        let mut value: Value = component;
+        mitosis_rs_core::stamp_version(&mut value);
+        serde_json::to_string_pretty(&value).map_err(|e| format!("IR not serializable: {e}"))
     }
 
     fn targets() -> Vec<String> {

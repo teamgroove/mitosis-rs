@@ -10,3 +10,4 @@ pub mod parse;
 pub mod project;
 
 pub use builder::{build, build_compat};
+pub use ir::{from_ir, stamp_version, IR_VERSION};
