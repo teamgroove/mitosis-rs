@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-xg2s
 title: 'mitosis-blood: a Blood package over the C ABI'
-status: todo
+status: in-progress
 type: task
 priority: normal
 created_at: 2026-12-31T19:45:08Z
-updated_at: 2026-12-31T19:45:08Z
+updated_at: 2026-12-31T20:14:18Z
 parent: mitosis-rs-w355
 ---
 
