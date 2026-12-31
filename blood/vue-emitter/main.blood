@@ -1,0 +1,63 @@
+namespace vue_emitter
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let modern = true
+        for a in args {
+            if a == "--compat" {
+                modern = false
+            } else if a == "--modern" {
+                modern = true
+            }
+        }
+        if args.len() == 1 && args[0] == "--help" {
+            std.sys.Stdio.write_out("usage: vue_emitter [--modern|--compat] < ir.json\n")?
+            return 0
+        }
+        let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+        let text = bytes.to_str()?
+        let ir = parse_json(text)?
+        let out = generate(ir, modern)
+        let final = "$out\n"
+        std.sys.Stdio.write_out(final)?
+    }
+    0
+}
+
+test "json helpers" {
+    let raw = parse_json("{\"a\":\"x\",\"b\":[1,true]}") ?? .Null
+    assert j_str(j_get(raw, "a")) == "x"
+    let arr = j_get(raw, "b")
+    assert j_len(arr) == 2
+    assert j_stringify(j_arr(arr)[0]) == "1"
+    let changed = j_set(move raw, "c", .Str { value: "z" })
+    assert j_str(j_get(changed, "c")) == "z"
+    let (removed, old) = j_remove(move changed, "a")
+    assert j_has(removed, "a") == false
+    assert old is .Some(v) && j_str(v) == "x"
+}
+
+test "css simple" {
+    let obj = parse_css_object("{ color: 'red', padding: '8px' }")
+    assert obj.decls.len() == 2
+    assert dash_case("flexDirection") == "flex-direction"
+    let text = std.text.join(css_rule_lines(".div", obj), "\n")
+    assert text == ".div {\n  color: red;\n  padding: 8px;\n}"
+}
+
+const PROBE_IR: str = "{\"name\":\"Probe\",\"children\":[{\"name\":\"div\",\"properties\":{\"class\":\"box\"},\"bindings\":{},\"children\":[{\"name\":\"button\",\"properties\":{},\"bindings\":{\"onClick\":{\"bindingType\":\"function\",\"arguments\":[\"event\"],\"code\":\"props.onClick && props.onClick(event)\",\"type\":\"single\"}},\"children\":[{\"name\":\"div\",\"properties\":{\"_text\":\"Go\"},\"bindings\":{},\"children\":[],\"meta\":{},\"scope\":{}}],\"meta\":{},\"scope\":{}}],\"meta\":{},\"scope\":{}}],\"state\":{},\"hooks\":{\"onMount\":[],\"onEvent\":[]},\"context\":{\"get\":{},\"set\":{}},\"imports\":[],\"refs\":{}}"
+
+test "emits modern and compat vue" {
+    let ir = parse_json(PROBE_IR) ?? .Null
+    let modern = generate(ir, true)
+    assert modern.contains("<div class=\"box\">")
+    assert modern.contains("@click=\"async (event) => onClick && onClick(event)\"")
+    assert modern.contains("props: [\"onClick\"]")
+    assert modern.contains("import { defineComponent } from \"vue\";")
+    let ir2 = parse_json(PROBE_IR) ?? .Null
+    let compat = generate(ir2, false)
+    assert compat.starts_with("Could not replace node.")
+    assert compat.contains("@click=\"async (event) => props.onClick && props.onClick(event)\"")
+    assert !compat.contains("import { defineComponent }")
+}

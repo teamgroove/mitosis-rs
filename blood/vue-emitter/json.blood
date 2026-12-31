@@ -1,0 +1,237 @@
+namespace vue_emitter
+
+pub struct JEntry { pub key: str, pub value: J }
+
+pub enum J {
+    Null,
+    Bool { value: bool },
+    Num { text: str },
+    Str { value: str },
+    Arr { items: Vec<J> },
+    Obj { entries: Vec<JEntry> }
+}
+
+priv fn conv(move v: std.json.Value) -> J {
+    match move v {
+        .Null => .Null,
+        .Bool(b) => .Bool { value: b },
+        .Number(n) => .Num { text: n.text },
+        .Str(s) => .Str { value: s },
+        .List(items) => {
+            let out: Vec<J> = []
+            while items.len() > 0 {
+                let item = items.pop()
+                out.push(conv(item))
+            }
+            out.reverse()
+            .Arr { items: out }
+        }
+        .Object { keys, values } => {
+            let out: Vec<JEntry> = []
+            while keys.len() > 0 {
+                let k = keys.pop()
+                let val = values.pop()
+                out.push(JEntry { key: k, value: conv(val) })
+            }
+            out.reverse()
+            .Obj { entries: out }
+        }
+    }
+}
+
+pub fn parse_json(text: str) -> J fails { std.json.Bad } {
+    conv(std.json.Value.parse(text)?)
+}
+
+pub fn j_get(v: view J, key: str) -> J {
+    match v {
+        .Obj(entries) => {
+            for e in entries {
+                if e.key == key { return e.value.clone() }
+            }
+        }
+        _ => {}
+    }
+    .Null
+}
+
+pub fn j_get_opt(v: view J, key: str) -> Option<J> {
+    match v {
+        .Obj(entries) => {
+            for e in entries {
+                if e.key == key { return .Some(e.value.clone()) }
+            }
+        }
+        _ => {}
+    }
+    .None
+}
+
+pub fn j_has(v: view J, key: str) -> bool {
+    match v {
+        .Obj(entries) => {
+            for e in entries {
+                if e.key == key { return true }
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
+pub fn j_is_obj(v: view J) -> bool { v is .Obj }
+pub fn j_is_arr(v: view J) -> bool { v is .Arr }
+pub fn j_is_null(v: view J) -> bool { v is .Null }
+
+pub fn j_str(v: view J) -> str {
+    match v {
+        .Str(s) => s.clone(),
+        _ => ""
+    }
+}
+
+pub fn j_str_opt(v: view J) -> Option<str> {
+    match v {
+        .Str(s) => .Some(s.clone()),
+        _ => .None
+    }
+}
+
+pub fn j_get_str(v: view J, key: str) -> str {
+    j_str(j_get(v, key))
+}
+
+pub fn j_bool(v: view J) -> bool {
+    match v {
+        .Bool(b) => b,
+        _ => false
+    }
+}
+
+pub fn j_bool_opt(v: view J) -> Option<bool> {
+    match v {
+        .Bool(b) => .Some(b),
+        _ => .None
+    }
+}
+
+pub fn j_get_bool(v: view J, key: str) -> bool {
+    j_bool(j_get(v, key))
+}
+
+pub fn j_arr(v: view J) -> Vec<J> {
+    match v {
+        .Arr(items) => items.clone(),
+        _ => []
+    }
+}
+
+pub fn j_len(v: view J) -> u64 {
+    match v {
+        .Arr(items) => items.len(),
+        .Obj(entries) => entries.len(),
+        _ => 0
+    }
+}
+
+pub fn j_entries(v: view J) -> Vec<JEntry> {
+    match v {
+        .Obj(entries) => entries.clone(),
+        _ => []
+    }
+}
+
+pub fn j_set(move v: J, key: str, move value: J) -> J {
+    match move v {
+        .Obj(entries) => {
+            for i in 0..entries.len() {
+                if entries[i].key == key {
+                    entries[i].value = value
+                    return .Obj(entries)
+                }
+            }
+            entries.push(JEntry { key: key.clone(), value: value })
+            .Obj(entries)
+        }
+        other => other
+    }
+}
+
+/// Removes the first entry named `key`; returns the object and the old value.
+pub fn j_remove(move v: J, key: str) -> (J, Option<J>) {
+    match move v {
+        .Obj(entries) => {
+            let kept: Vec<JEntry> = []
+            let removed: Option<J> = .None
+            for e in move entries {
+                if e.key == key && removed is .None {
+                    removed = .Some(e.value)
+                } else {
+                    kept.push(e)
+                }
+            }
+            (.Obj { entries: kept }, removed)
+        }
+        other => (other, .None)
+    }
+}
+
+pub fn j_push(move v: J, move item: J) -> J {
+    match move v {
+        .Arr(items) => {
+            items.push(item)
+            .Arr { items: items }
+        }
+        other => other
+    }
+}
+
+pub fn j_stringify(v: view J) -> str {
+    match v {
+        .Null => "null",
+        .Bool(b) => if b { "true" } else { "false" },
+        .Num(text) => text.clone(),
+        .Str(s) => json_quote(s),
+        .Arr(items) => {
+            let out = "["
+            for i in 0..items.len() {
+                if i > 0 { out.push(", ") }
+                out.push(j_stringify(items[i]))
+            }
+            out.push("]")
+            out
+        }
+        .Obj(entries) => {
+            let out = "{"
+            for i in 0..entries.len() {
+                if i > 0 { out.push(", ") }
+                out.push(json_quote(entries[i].key))
+                out.push(": ")
+                out.push(j_stringify(entries[i].value))
+            }
+            out.push("}")
+            out
+        }
+    }
+}
+
+pub fn json_quote(s: str) -> str {
+    let out = "\""
+    for c in s.chars() {
+        if c == '"' {
+            out.push("\\\"")
+        } else if c == '\\' {
+            out.push("\\\\")
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if c == '\t' {
+            out.push("\\t")
+        } else {
+            out.push_scalar(c)
+        }
+    }
+    out.push("\"")
+    out
+}
