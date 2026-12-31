@@ -203,6 +203,272 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// Machine-readable IR format version written by standard `--emit-ir` and checked by
+/// `from_ir`. Compatibility mode omits the field so golden files stay byte-identical.
+pub const IR_VERSION: u64 = 1;
+
+/// Stamp the IR format version onto a builder-produced component object.
+pub fn stamp_version(value: &mut Value) {
+    if let Some(map) = value.as_object_mut() {
+        map.insert("version".to_string(), Value::from(IR_VERSION));
+    }
+}
+
+fn json_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+fn child_path(parent: &str, key: &str) -> String {
+    if parent.is_empty() {
+        key.to_string()
+    } else {
+        format!("{parent}.{key}")
+    }
+}
+
+fn invalid(path: &str, expected: &str, value: &Value) -> String {
+    format!("{path}: expected {expected}, found {}", json_kind(value))
+}
+
+fn expect_object<'a>(value: &'a Value, path: &str) -> Result<&'a Map<String, Value>, String> {
+    value
+        .as_object()
+        .ok_or_else(|| invalid(path, "object", value))
+}
+
+fn expect_array<'a>(value: &'a Value, path: &str) -> Result<&'a Vec<Value>, String> {
+    value
+        .as_array()
+        .ok_or_else(|| invalid(path, "array", value))
+}
+
+fn expect_string(value: &Value, path: &str) -> Result<(), String> {
+    if value.is_string() {
+        Ok(())
+    } else {
+        Err(invalid(path, "string", value))
+    }
+}
+
+fn expect_bool(value: &Value, path: &str) -> Result<(), String> {
+    if value.is_boolean() {
+        Ok(())
+    } else {
+        Err(invalid(path, "boolean", value))
+    }
+}
+
+fn required<'a>(
+    obj: &'a Map<String, Value>,
+    key: &str,
+    parent: &str,
+) -> Result<&'a Value, String> {
+    obj.get(key)
+        .ok_or_else(|| format!("{}: missing field", child_path(parent, key)))
+}
+
+/// Describe the part of the tree that does not match the IR schema. Every message
+/// carries a JSON path such as `children[0].name` instead of only serde's line/column.
+fn validate_component(value: &Value) -> Result<(), String> {
+    let path = "";
+    let obj = expect_object(value, "IR")?;
+    expect_string(required(obj, "@type", path)?, "@type")?;
+    expect_string(required(obj, "name", path)?, "name")?;
+    expect_array(required(obj, "imports", path)?, "imports")?;
+    expect_object(required(obj, "exports", path)?, "exports")?;
+    expect_object(required(obj, "meta", path)?, "meta")?;
+    expect_object(required(obj, "refs", path)?, "refs")?;
+
+    let state = expect_object(required(obj, "state", path)?, "state")?;
+    for (name, property) in state {
+        validate_state_property(property, &format!("state.{name}"))?;
+    }
+
+    validate_context(required(obj, "context", path)?, "context")?;
+    validate_hooks(required(obj, "hooks", path)?, "hooks")?;
+    expect_array(required(obj, "inputs", path)?, "inputs")?;
+
+    let children = expect_array(required(obj, "children", path)?, "children")?;
+    for (index, child) in children.iter().enumerate() {
+        validate_node(child, &format!("children[{index}]"))?;
+    }
+    expect_array(required(obj, "subComponents", path)?, "subComponents")?;
+
+    if let Some(blocks) = obj.get("targetBlocks") {
+        expect_object(blocks, "targetBlocks")?;
+    }
+    if let Some(forward_ref) = obj.get("forwardRef") {
+        expect_bool(forward_ref, "forwardRef")?;
+    }
+    if let Some(types) = obj.get("types") {
+        validate_types(types, "types")?;
+    }
+    Ok(())
+}
+
+fn validate_node(value: &Value, path: &str) -> Result<(), String> {
+    let obj = expect_object(value, path)?;
+    expect_string(
+        required(obj, "@type", path)?,
+        &child_path(path, "@type"),
+    )?;
+    expect_string(required(obj, "name", path)?, &child_path(path, "name"))?;
+    expect_object(
+        required(obj, "properties", path)?,
+        &child_path(path, "properties"),
+    )?;
+
+    let bindings = expect_object(
+        required(obj, "bindings", path)?,
+        &child_path(path, "bindings"),
+    )?;
+    for (name, binding) in bindings {
+        validate_binding(binding, &format!("{}.bindings.{name}", path))?;
+    }
+
+    let children = expect_array(
+        required(obj, "children", path)?,
+        &child_path(path, "children"),
+    )?;
+    for (index, child) in children.iter().enumerate() {
+        validate_node(child, &format!("{path}.children[{index}]"))?;
+    }
+    expect_object(
+        required(obj, "meta", path)?,
+        &child_path(path, "meta"),
+    )?;
+    validate_scope(required(obj, "scope", path)?, &child_path(path, "scope"))?;
+    Ok(())
+}
+
+fn validate_binding(value: &Value, path: &str) -> Result<(), String> {
+    let obj = expect_object(value, path)?;
+    expect_string(
+        required(obj, "bindingType", path)?,
+        &child_path(path, "bindingType"),
+    )?;
+    expect_string(required(obj, "code", path)?, &child_path(path, "code"))?;
+    expect_string(
+        required(obj, "type", path)?,
+        &child_path(path, "type"),
+    )?;
+    match obj.get("arguments") {
+        None | Some(Value::Null) => {}
+        Some(arguments) => {
+            let items = expect_array(arguments, &child_path(path, "arguments"))?;
+            for (index, item) in items.iter().enumerate() {
+                expect_string(item, &format!("{path}.arguments[{index}]"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_state_property(value: &Value, path: &str) -> Result<(), String> {
+    let obj = expect_object(value, path)?;
+    expect_string(
+        required(obj, "code", path)?,
+        &child_path(path, "code"),
+    )?;
+    expect_string(
+        required(obj, "propertyType", path)?,
+        &child_path(path, "propertyType"),
+    )?;
+    expect_string(
+        required(obj, "type", path)?,
+        &child_path(path, "type"),
+    )?;
+    Ok(())
+}
+
+fn validate_scope(value: &Value, path: &str) -> Result<(), String> {
+    let obj = expect_object(value, path)?;
+    for key in ["forName", "indexName", "collectionName"] {
+        if let Some(item) = obj.get(key)
+            && !item.is_null()
+        {
+            expect_string(item, &child_path(path, key))?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_context(value: &Value, path: &str) -> Result<(), String> {
+    let obj = expect_object(value, path)?;
+    for key in ["get", "set"] {
+        if let Some(item) = obj.get(key) {
+            expect_object(item, &child_path(path, key))?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_hooks(value: &Value, path: &str) -> Result<(), String> {
+    let obj = expect_object(value, path)?;
+    for key in ["onEvent", "onMount", "onUpdate"] {
+        if let Some(item) = obj.get(key) {
+            expect_array(item, &child_path(path, key))?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_types(value: &Value, path: &str) -> Result<(), String> {
+    let obj = expect_object(value, path)?;
+    if let Some(props) = obj.get("props") {
+        let props = expect_object(props, &child_path(path, "props"))?;
+        for (name, field) in props {
+            let field_path = format!("{path}.props.{name}");
+            let field_obj = expect_object(field, &field_path)?;
+            let ty = required(field_obj, "type", &field_path)?;
+            serde_json::from_value::<PropType>(ty.clone())
+                .map_err(|e| format!("{field_path}.type: {e}"))?;
+            if let Some(optional) = field_obj.get("optional") {
+                expect_bool(optional, &format!("{field_path}.optional"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Parse Mitosis IR text into the typed [`Component`].
+///
+/// Accepts standard `--emit-ir` output (carrying `version`) and older IR without a
+/// `version` field. Any other version is refused with a message naming `version`;
+/// schema errors name the offending JSON path. Builder-produced IR is not normalised:
+/// the deserialised component is the exact input tree.
+pub fn from_ir(text: &str) -> Result<Component, String> {
+    let mut value: Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid IR JSON: {e}"))?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| invalid("IR", "object", &value))?;
+    if let Some(version) = obj.get("version") {
+        match version.as_u64() {
+            Some(found) if found == IR_VERSION => {}
+            _ => {
+                return Err(format!(
+                    "version: unsupported IR version {version} (this build supports version {IR_VERSION})"
+                ));
+            }
+        }
+    }
+    // `version` is envelope metadata, not part of the component tree: remove it
+    // before deserialising so downstream codegen sees the exact builder shape.
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("version");
+    }
+    validate_component(&value)?;
+    serde_json::from_value(value).map_err(|e| format!("invalid IR: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
