@@ -1,0 +1,19 @@
+Package {
+    name: "mitosis"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: [
+            "mitosis_rs_compile_lite",
+            "mitosis_rs_compile_ir",
+            "mitosis_rs_targets",
+            "mitosis_rs_last_error",
+            "mitosis_rs_free",
+            "mitosis_rs_version"
+        ]
+        common: Link {
+            libs: ["mitosis_rs_capi"]
+            lib_dirs: ["vendor/lib"]
+            ld_flags: ["-pthread"]
+        }
+    }
+}

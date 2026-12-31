@@ -1,0 +1,98 @@
+namespace mitosis
+
+/// Paths are relative to the package cwd (blood/mitosis) by default.
+/// test.sh can override them with MITOSIS_CLI and MITOSIS_FIXTURE when
+/// CARGO_TARGET_DIR points outside the repository checkout.
+priv fn cli_path() -> str needs { std.sys.Env } {
+    std.sys.Env.var("MITOSIS_CLI") ?? "../../target/debug/mitosis-rs"
+}
+
+priv fn fixture_path() -> str needs { std.sys.Env } {
+    std.sys.Env.var("MITOSIS_FIXTURE") ?? "../../testdata/typed/card.lite.tsx"
+}
+
+priv fn cli_compile(cli: str, fixture: str, target: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command(cli)
+    std.sys.arg(mut cmd, "-t")
+    std.sys.arg(mut cmd, target)
+    std.sys.arg(mut cmd, fixture)
+    let out = std.sys.Process.run(cmd)?
+    out.stdout
+}
+
+test "compiles card to vue and svelte byte-identically to CLI" {
+    provide { std.sys.Host, mitosis.ffi.Live } {
+        let cli = cli_path()
+        let fixture = fixture_path()
+        let source = std.sys.Fs.read_text(fixture)?
+        for target in ["vue", "svelte"] {
+            let compiled = mitosis.compile(source, target)?
+            let expected = cli_compile(cli, fixture, target)?
+            assert compiled.len() == expected.len()
+            assert compiled == expected
+            assert compiled.ends_with("\n")
+        }
+    }
+}
+
+test "compile_ir matches CLI for vue and svelte" {
+    provide { std.sys.Host, mitosis.ffi.Live } {
+        let cli = cli_path()
+        let fixture = fixture_path()
+        let ir_cmd = std.sys.command(cli)
+        std.sys.arg(mut ir_cmd, "--emit-ir")
+        std.sys.arg(mut ir_cmd, fixture)
+        let ir_out = std.sys.Process.run(ir_cmd)?
+        let ir = ir_out.stdout
+        assert ir.len() > 0
+        for target in ["vue", "svelte"] {
+            let compiled = mitosis.compile_ir(ir, target)?
+            let expected = cli_compile(cli, fixture, target)?
+            assert compiled.len() == expected.len()
+            assert compiled == expected
+        }
+    }
+}
+
+test "bad target returns an error naming the target without aborting" {
+    provide { std.sys.Host, mitosis.ffi.Live } {
+        let fixture = fixture_path()
+        let source = std.sys.Fs.read_text(fixture)?
+        let result = mitosis.compile(source, "not-a-target")
+        assert result.is_err()
+        if result is .Err(err) {
+            assert err.message.contains("not-a-target")
+        } else {
+            assert false
+        }
+        let ir_result = mitosis.compile_ir("{}", "not-a-target")
+        assert ir_result.is_err()
+        if ir_result is .Err(err) {
+            assert err.message.contains("not-a-target")
+        } else {
+            assert false
+        }
+        // The process is still healthy after the C ABI reported an error.
+        let ok = mitosis.compile(source, "vue")?
+        assert ok.len() > 0
+    }
+}
+
+test "targets returns the 21 core target names" {
+    provide { std.sys.Host, mitosis.ffi.Live } {
+        let names = mitosis.targets()?
+        assert names.len() == 21
+        for expected in ["react", "svelte", "vue", "html", "solid", "angular", "qwik", "stencil", "lit", "alpine", "customElement", "liquid", "marko", "mitosis", "preact", "reactNative", "rsc", "swift", "taro", "template", "webcomponent"] {
+            assert names.contains(expected)
+        }
+    }
+}
+
+test "version matches capi crate version" {
+    provide { std.sys.Host, mitosis.ffi.Live } {
+        let manifest = std.sys.Fs.read_text("../../crates/capi/Cargo.toml")?
+        let expected = if manifest.contains("version = \"0.0.6\"") { "0.0.6" } else { "" }
+        assert expected.len() > 0
+        assert mitosis.version() == expected
+    }
+}
