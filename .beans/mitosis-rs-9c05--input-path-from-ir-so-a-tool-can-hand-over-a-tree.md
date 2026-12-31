@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-9c05
 title: 'Input path: --from-ir, so a tool can hand over a tree instead of JSX text'
-status: in-progress
+status: completed
 type: task
 priority: normal
 created_at: 2026-12-31T19:37:08Z
-updated_at: 2026-12-31T19:40:15Z
+updated_at: 2026-12-31T19:57:31Z
 ---
 
 Input is one-way today. `--emit-ir` prints Mitosis IR as JSON, but nothing reads IR back in:
@@ -43,3 +43,7 @@ either the IR does not carry what the parser produced, or the codegen reads some
 
 Not a second IR: no translation layer, no normalisation pass. The contract is our own IR, the
 same one `--emit-ir` already prints.
+
+## Summary of Changes
+
+Closed in lane from-ir-9c05 (merged into main as efffc50; verdict pass in reviews/9c05-from-ir-9c05.md; gate 7/7 green, docs build 15 pages). Added --from-ir file/stdin deserialising typed ir::Component then reusing -t codegen path (out-dir --emit-types), JSON-path errors, numeric version 1 in standard --emit-ir with compat omission preserving goldens, regression test 65 fixtures x 21 targets = 1365 cases 0 mismatches; WIT compile-ir export + docs/content/CLI.md and ADAPTERS update; bundled Python wasm refreshed on main. P3 follow-ups ev4b/ew5o created.
