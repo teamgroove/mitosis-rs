@@ -144,18 +144,51 @@ fn from_ir_round_trips_every_fixture_for_all_21_targets() {
                 let (_, fixture, ir) = &inputs[fixture_index];
                 let source_output = run(&["-t", target, fixture]);
                 let ir_output = run_with_stdin(&["--from-ir", "-", "-t", target], ir);
-                if source_output.status.code() != ir_output.status.code()
-                    || source_output.stdout != ir_output.stdout
-                {
+                let source_code = source_output.status.code();
+                let ir_code = ir_output.status.code();
+                let mut mismatches = Vec::new();
+                if source_code != ir_code {
+                    mismatches.push(format!(
+                        "status source {source_code:?} != from-ir {ir_code:?}"
+                    ));
+                }
+                if source_output.stdout != ir_output.stdout {
+                    mismatches.push(format!(
+                        "stdout differs ({} vs {} bytes)",
+                        source_output.stdout.len(),
+                        ir_output.stdout.len()
+                    ));
+                }
+                if source_output.stderr != ir_output.stderr {
+                    mismatches.push(format!(
+                        "stderr differs ({:?} vs {:?})",
+                        String::from_utf8_lossy(&source_output.stderr).trim(),
+                        String::from_utf8_lossy(&ir_output.stderr).trim()
+                    ));
+                }
+                match source_code {
+                    Some(0) => {
+                        if !ir_output.status.success() {
+                            mismatches.push("source succeeded but --from-ir failed".to_string());
+                        }
+                    }
+                    Some(1) => {
+                        // Rejected source codegen is a processing error: both paths
+                        // must fail with a diagnostic (and equal stderr, checked above).
+                        if source_output.stderr.is_empty() || ir_output.stderr.is_empty() {
+                            mismatches.push("rejected source produced empty stderr".to_string());
+                        }
+                    }
+                    other => mismatches.push(format!(
+                        "unexpected source exit code {other:?} (expected 0 success or 1 processing error)"
+                    )),
+                }
+                if !mismatches.is_empty() {
                     failures.lock().expect("failures lock").push(format!(
-                        "{} -t {}: source status {:?} ({} bytes), from-ir status {:?} ({} bytes), stderr: {}",
+                        "{} -t {}: {}",
                         fixture,
                         target,
-                        source_output.status.code(),
-                        source_output.stdout.len(),
-                        ir_output.status.code(),
-                        ir_output.stdout.len(),
-                        String::from_utf8_lossy(&ir_output.stderr).trim()
+                        mismatches.join("; ")
                     ));
                 }
             });
@@ -343,9 +376,43 @@ fn malformed_ir_names_the_offending_field_or_location() {
 
 #[test]
 fn from_ir_flag_usage_errors() {
-    let output = run(&["--from-ir"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("missing value for --from-ir"));
+    for args in [
+        vec!["--from-ir"],
+        vec!["--from-ir=", "-t", "react"],
+        vec!["--from-ir", "--emit-ir", "-t", "react"],
+        vec!["--from-ir", "-t", "react"],
+        vec!["--from-ir", "--out-dir", "out", "-t", "react"],
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(2), "args {args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("missing value for --from-ir"),
+            "args {args:?}: {stderr}"
+        );
+        if args[0] == "--from-ir"
+            && let Some(flag) = args.get(1)
+            && flag.starts_with('-')
+            && *flag != "-"
+        {
+            assert!(stderr.contains(flag), "args {args:?}: {stderr}");
+        }
+    }
+
+    // Compatibility mode preserves the original exit code (1).
+    for args in [
+        vec!["--compat", "--from-ir"],
+        vec!["--compat", "--from-ir", "--emit-ir", "-t", "react"],
+        vec!["--compat", "--from-ir="],
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(1), "args {args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("missing value for --from-ir"),
+            "args {args:?}: {stderr}"
+        );
+    }
 
     let output = run(&["--from-ir", "x.json", "--emit-ir"]);
     assert_eq!(output.status.code(), Some(2));
@@ -354,4 +421,25 @@ fn from_ir_flag_usage_errors() {
     let output = run(&["--from-ir", "x.json"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("-t"));
+}
+
+#[test]
+fn from_ir_attached_form_allows_dash_prefixed_filename() {
+    let fixture = repo_root().join("testdata/components/button.lite.tsx");
+    let ir = run(&["--emit-ir", fixture.to_str().expect("utf8")]);
+    assert!(ir.status.success());
+    let dir = temp_dir("dash-ir");
+    fs::write(dir.join("-input.json"), &ir.stdout).expect("write dash-named IR");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["--from-ir=-input.json", "-t", "react"])
+        .output()
+        .expect("start binary");
+    assert!(
+        output.status.success(),
+        "--from-ir=-input.json: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.stdout.is_empty());
+    let _ = fs::remove_dir_all(&dir);
 }
