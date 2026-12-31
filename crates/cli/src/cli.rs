@@ -698,8 +698,18 @@ fn parse_args(args: &[String]) -> Options {
             "--from-ir" => {
                 i += 1;
                 match args.get(i) {
-                    Some(value) if !value.is_empty() => opts.from_ir = Some(value.clone()),
-                    _ => usage_error("missing value for --from-ir"),
+                    Some(value) if value.is_empty() => {
+                        usage_error("missing value for --from-ir")
+                    }
+                    // Do not consume another option as a path; dash-prefixed file
+                    // names remain expressible as `--from-ir=<file>`.
+                    Some(value) if value.starts_with('-') && value != "-" => {
+                        usage_error(&format!(
+                            "missing value for --from-ir (got option {value}); use --from-ir=<file> for a file name starting with '-'"
+                        ))
+                    }
+                    Some(value) => opts.from_ir = Some(value.clone()),
+                    None => usage_error("missing value for --from-ir"),
                 }
             }
             "--emit-types" => opts.emit_types = true,
