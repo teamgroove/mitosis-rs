@@ -1,0 +1,44 @@
+namespace mitosis
+
+/// Compile Lite (`*.lite.tsx` / `*.lite.jsx`) source to `target`.
+/// Returns the CLI-identical output bytes (exactly one trailing newline).
+pub fn compile(lite: str, target: str) -> Result<str, Error> needs { mitosis.ffi.Backend } {
+    mitosis.ffi.Backend.compile_lite(lite, target)
+}
+
+/// Compile Mitosis IR JSON to `target`.
+pub fn compile_ir(ir_json: str, target: str) -> Result<str, Error> needs { mitosis.ffi.Backend } {
+    mitosis.ffi.Backend.compile_ir(ir_json, target)
+}
+
+/// Return the 21 supported target names.
+pub fn targets() -> Result<Vec<str>, Error> needs { mitosis.ffi.Backend } {
+    let raw = mitosis.ffi.Backend.targets_json()?
+    let value = std.json.Value.parse(raw) catch {
+        std.json.Bad { .. } => return .Err(Error {
+            message: "mitosis targets failed: C ABI returned malformed JSON: $raw"
+        })
+    }
+    match value {
+        .List(items) => {
+            let out: Vec<str> = []
+            for i in 0..items.len() {
+                match items[i] {
+                    .Str { value } => out.push(value.clone()),
+                    _ => return .Err(Error {
+                        message: "mitosis targets failed: C ABI JSON array contains a non-string entry"
+                    })
+                }
+            }
+            .Ok(out)
+        }
+        _ => .Err(Error {
+            message: "mitosis targets failed: C ABI JSON value is not an array"
+        })
+    }
+}
+
+/// Return the C ABI version string (from the static `mitosis_rs_version` pointer).
+pub fn version() -> str needs { mitosis.ffi.Backend } {
+    mitosis.ffi.Backend.version()
+}

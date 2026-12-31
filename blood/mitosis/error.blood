@@ -1,0 +1,9 @@
+namespace mitosis
+
+/// A compilation or C-ABI failure. `message` carries the C ABI's last_error text
+/// (copied before the C-allocated string is freed), or a named fallback when the
+/// C ABI supplied no message.
+@derive(Show)
+pub struct Error {
+    pub message: str
+}

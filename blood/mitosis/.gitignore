@@ -1,0 +1,5 @@
+# Built C ABI library copied here by test.sh / build step
+vendor/lib/libmitosis_rs_capi.so
+vendor/lib/libmitosis_rs_capi.a
+# Blood build artifacts
+.build/

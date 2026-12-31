@@ -1,0 +1,132 @@
+namespace mitosis.ffi
+
+/// The one place that touches the mitosis-rs C ABI. Every pointer returned by the
+/// C library is copied to a Blood `str` and released exactly once with
+/// `mitosis_rs_free`; the static `mitosis_rs_version` pointer is never freed.
+extern service C {
+    fn mitosis_rs_compile_lite(source: std.ffi.CStr, target: std.ffi.CStr) -> Option<std.ffi.CStr> = "mitosis_rs_compile_lite"
+    fn mitosis_rs_compile_ir(ir_json: std.ffi.CStr, target: std.ffi.CStr) -> Option<std.ffi.CStr> = "mitosis_rs_compile_ir"
+    fn mitosis_rs_targets() -> Option<std.ffi.CStr> = "mitosis_rs_targets"
+    fn mitosis_rs_last_error() -> Option<std.ffi.CStr> = "mitosis_rs_last_error"
+    fn mitosis_rs_free(pointer: std.ffi.CStr) = "mitosis_rs_free"
+    fn mitosis_rs_version() -> Option<std.ffi.CStr> = "mitosis_rs_version"
+}
+
+pub service Backend default Live {
+    fn compile_lite(lite: str, target: str) -> Result<str, mitosis.Error>
+    fn compile_ir(ir_json: str, target: str) -> Result<str, mitosis.Error>
+    fn targets_json() -> Result<str, mitosis.Error>
+    fn version() -> str
+}
+
+pub layer Live: Backend needs { C } {
+    fn compile_lite(lite: str, target: str) -> Result<str, mitosis.Error> {
+        provide { std.mem.Arena } {
+            let source = std.ffi.CStr.from_str(lite) catch {
+                std.Malformed { .. } => return .Err(mitosis.Error {
+                    message: "mitosis compile failed: source contains an interior NUL byte"
+                })
+            }
+            let tgt = std.ffi.CStr.from_str(target) catch {
+                std.Malformed { .. } => return .Err(mitosis.Error {
+                    message: "mitosis compile failed: target contains an interior NUL byte"
+                })
+            }
+            compile_cstr(source, tgt)
+        }
+    }
+
+    fn compile_ir(ir_json: str, target: str) -> Result<str, mitosis.Error> {
+        provide { std.mem.Arena } {
+            let ir = std.ffi.CStr.from_str(ir_json) catch {
+                std.Malformed { .. } => return .Err(mitosis.Error {
+                    message: "mitosis compile_ir failed: ir_json contains an interior NUL byte"
+                })
+            }
+            let tgt = std.ffi.CStr.from_str(target) catch {
+                std.Malformed { .. } => return .Err(mitosis.Error {
+                    message: "mitosis compile_ir failed: target contains an interior NUL byte"
+                })
+            }
+            compile_ir_cstr(ir, tgt)
+        }
+    }
+
+    fn targets_json() -> Result<str, mitosis.Error> {
+        let result = C.mitosis_rs_targets()
+        if result is .Some(ptr) {
+            copy_and_free(ptr, "targets")
+        } else {
+            .Err(mitosis.Error { message: last_error("targets") })
+        }
+    }
+
+    fn version() -> str {
+        let result = C.mitosis_rs_version()
+        if result is .Some(ptr) {
+            ptr.to_str() catch {
+                std.Malformed { .. } => "unknown"
+            }
+        } else {
+            "unknown"
+        }
+    }
+}
+
+priv fn fallback(op: str) -> str {
+    "mitosis $op failed: C ABI returned no error message"
+}
+
+/// Copy the thread-local last_error, then free the C string. Never returns an
+/// empty message: a NULL last_error becomes a named fallback for `op`.
+priv fn last_error(op: str) -> str needs { C } {
+    let result = C.mitosis_rs_last_error()
+    if result is .Some(ptr) {
+        let text = ptr.to_str() catch {
+            std.Malformed { .. } => {
+                C.mitosis_rs_free(ptr)
+                return fallback(op)
+            }
+        }
+        C.mitosis_rs_free(ptr)
+        if text.is_empty() {
+            fallback(op)
+        } else {
+            text
+        }
+    } else {
+        fallback(op)
+    }
+}
+
+/// Copy a non-NULL result string and free it before returning.
+priv fn copy_and_free(ptr: std.ffi.CStr, op: str) -> Result<str, mitosis.Error> needs { C } {
+    let text = ptr.to_str() catch {
+        std.Malformed { .. } => {
+            C.mitosis_rs_free(ptr)
+            return .Err(mitosis.Error { message: "mitosis $op failed: C ABI returned invalid UTF-8" })
+        }
+    }
+    C.mitosis_rs_free(ptr)
+    .Ok(text)
+}
+
+priv fn compile_cstr(source: std.ffi.CStr, target: std.ffi.CStr) -> Result<str, mitosis.Error> needs { C } {
+    let result = C.mitosis_rs_compile_lite(source, target)
+    if result is .Some(ptr) {
+        copy_and_free(ptr, "compile")
+    } else {
+        .Err(mitosis.Error { message: last_error("compile") })
+    }
+}
+
+priv fn compile_ir_cstr(ir_json: std.ffi.CStr, target: std.ffi.CStr) -> Result<str, mitosis.Error> needs { C } {
+    let result = C.mitosis_rs_compile_ir(ir_json, target)
+    if result is .Some(ptr) {
+        copy_and_free(ptr, "compile_ir")
+    } else {
+        .Err(mitosis.Error { message: last_error("compile_ir") })
+    }
+}
+
+
