@@ -1,0 +1,21 @@
+[package]
+name = "mitosis-rs-capi"
+version = "0.0.6"
+edition = "2024"
+description = "C ABI for mitosis-rs — link the Mitosis component compiler into any C-capable tool"
+license = "MIT"
+repository = "https://github.com/teamgroove/mitosis-rs"
+authors = ["René Seimann"]
+
+[lib]
+name = "mitosis_rs_capi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+# Test-only C hook (mitosis_rs_test_panic) used by tests/capi.c to prove a panic
+# cannot unwind across the C boundary. It is not part of include/mitosis_rs.h.
+test-hooks = []
+
+[dependencies]
+mitosis-rs-core = { path = "../core", version = "0.0.6" }
+serde_json = "1.0.157"

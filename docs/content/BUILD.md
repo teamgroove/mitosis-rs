@@ -8,21 +8,31 @@ order: 2
 
 ## Crate Structure
 
-The code lives in the workspace with six crates:
+The code lives in the workspace with seven crates:
 
 ```text
 crates/
-  core/       lib    mitosis-rs-core       parse.rs, ir.rs, builder/, codegen/
-  cli/        bin    mitosis-rs            arguments, stdin/file, -t, --emit-ir
-  build/      bin    mitosis-rs-build      glob, config, project output; build.rs + transpile.rs
-  component/  cdylib mitosis-rs-component  wasm component facade over wit/compiler.wit
-  validate/   lib+bin mitosis-rs-validate  validity gate for emitted output
-  edge/       bin    mitosis-edge          HTTP/MCP service on Wasmer Edge (api.rs, mcp.rs)
+  core/       lib              mitosis-rs-core       parse.rs, ir.rs, builder/, codegen/
+  cli/        bin              mitosis-rs            arguments, stdin/file, -t, --emit-ir
+  build/      bin              mitosis-rs-build      glob, config, project output; build.rs + transpile.rs
+  component/  cdylib           mitosis-rs-component  wasm component facade over wit/compiler.wit
+  validate/   lib+bin          mitosis-rs-validate   validity gate for emitted output
+  edge/       bin              mitosis-edge          HTTP/MCP service on Wasmer Edge (api.rs, mcp.rs)
+  capi/       cdylib+staticlib mitosis-rs-capi      C ABI over core (compile Lite/IR, targets, version, last_error, free)
 ```
 
 `crates/core` contains the byte-exact compiler chain without process and file
 logic; the public API is `build`, `codegen::generate`, the `ir` types, and
 `parse::outline`. The binaries are thin and call the core.
+
+`crates/capi` exposes the compiler to C and other FFI hosts as `libmitosis_rs_capi.so` /
+`.dylib` / `.a`, with a committed header at `crates/capi/include/mitosis_rs.h` generated
+by cbindgen from the Rust declarations. Its compile functions take Lite source or IR JSON
+plus a target and return heap-allocated UTF-8 strings matching the CLI's stdout bytes,
+with NULL plus a thread-local `mitosis_rs_last_error()` on failure; `mitosis_rs_free()`
+releases them (`mitosis_rs_version()` is static and must not be freed). Panics are caught
+and never cross the boundary. `scripts/check-capi.sh` builds the crate and runs the C
+harness that compares C ABI output byte-for-byte with the CLI.
 
 The project build lives in its own binary `mitosis-rs-build` (same options as
 described below with `mitosis-rs build`; `mitosis-rs-build [OPTIONS]`).

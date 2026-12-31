@@ -197,19 +197,23 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      - name: Build CLI and project-build binary
+      - name: Build CLI, project-build binary and C ABI library
         shell: bash
         run: |
           set -euo pipefail
+          packages=(-p mitosis-rs-cli -p mitosis-rs-build)
+          if [ "${{ matrix.target }}" != "x86_64-pc-windows-msvc" ]; then
+            packages+=(-p mitosis-rs-capi)
+          fi
           if [ "${{ matrix.cross }}" = "zig" ]; then
             # Ohne diesen Wert nimmt zig seine eigene Mindestversion (aktuell macOS 13),
             # unabhaengig davon, was rustc annimmt.
             export MACOSX_DEPLOYMENT_TARGET=11.0
             cargo zigbuild --release --locked --target "${{ matrix.target }}" \
-              -p mitosis-rs-cli -p mitosis-rs-build
+              "${packages[@]}"
           else
             cargo build --release --locked --target "${{ matrix.target }}" \
-              -p mitosis-rs-cli -p mitosis-rs-build
+              "${packages[@]}"
           fi
 
       - name: Package release archive
@@ -230,6 +234,17 @@ jobs:
           cp "target/${target}/release/mitosis-rs-build${exe}" stage/
           cp LICENSE README.md stage/
 
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            cp crates/capi/include/mitosis_rs.h stage/
+            cp "target/${target}/release/libmitosis_rs_capi.a" stage/
+            for lib in "target/${target}/release/libmitosis_rs_capi.so" \
+                       "target/${target}/release/libmitosis_rs_capi.dylib"; do
+              if [ -f "$lib" ]; then
+                cp "$lib" stage/
+              fi
+            done
+          fi
+
           if [ "${{ matrix.archive }}" = "zip" ]; then
             (
               cd stage
@@ -238,8 +253,14 @@ jobs:
             )
             archive="release-artifacts/${name}.zip"
           else
-            tar -C stage -czf "release-artifacts/${name}.tar.gz" \
-              mitosis-rs mitosis-rs-build LICENSE README.md
+            files=(mitosis-rs mitosis-rs-build LICENSE README.md)
+            for extra in stage/mitosis_rs.h stage/libmitosis_rs_capi.a \
+                         stage/libmitosis_rs_capi.so stage/libmitosis_rs_capi.dylib; do
+              if [ -f "$extra" ]; then
+                files+=("$(basename "$extra")")
+              fi
+            done
+            tar -C stage -czf "release-artifacts/${name}.tar.gz" "${files[@]}"
             archive="release-artifacts/${name}.tar.gz"
           fi
 
@@ -265,6 +286,25 @@ jobs:
             exe=".exe"
           fi
           binary="target/${target}/release/mitosis-rs${exe}"
+
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            [ -s stage/mitosis_rs.h ] || {
+              echo "::error::smoke test: archive is missing mitosis_rs.h"
+              exit 1
+            }
+            [ -s stage/libmitosis_rs_capi.a ] || {
+              echo "::error::smoke test: archive is missing libmitosis_rs_capi.a"
+              exit 1
+            }
+            # musl builds are fully static (crt-static); rustc drops the cdylib crate
+            # type there, so the musl archive ships the static archive and header only.
+            if [ "${{ matrix.target }}" != "x86_64-unknown-linux-musl" ]; then
+              if [ ! -s stage/libmitosis_rs_capi.so ] && [ ! -s stage/libmitosis_rs_capi.dylib ]; then
+                echo "::error::smoke test: archive is missing libmitosis_rs_capi.so/.dylib"
+                exit 1
+              fi
+            fi
+          fi
 
           if [ "${{ matrix.cross }}" = "zig" ]; then
             # Mach-O laesst sich auf Linux nicht ausfuehren. Geprueft wird, dass es ein
