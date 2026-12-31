@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-guab
 title: 'Blood emitter spike: port the Vue emitter and compare bytes'
-status: in-progress
+status: completed
 type: task
 priority: low
 created_at: 2026-12-31T19:45:08Z
-updated_at: 2026-12-31T19:47:19Z
+updated_at: 2026-12-31T20:13:59Z
 parent: mitosis-rs-w355
 ---
 
@@ -29,3 +29,7 @@ Input is the IR JSON that `--emit-ir` prints; output is the Vue component.
 
 If Blood can carry one emitter, the `mitosis-blood` package can later grow a native path for tools
 written in Blood. If it cannot, we learn it for two weeks and keep the C ABI as the answer.
+
+## Summary of Changes
+
+Closed in lane vue-emitter-spike-guab (merged into main as 226d00b; verdict pass in reviews/guab-vue-emitter-spike-guab.md; gate green). Blood 0.0.28 package blood/vue-emitter ports codegen/vue.rs (emitter/css/json/main, 3476 Blood lines), blood check/lint clean 0 findings, blood test 3/3, compare.sh standard stdout 6/6 and compat 6/6 byte-identical to Rust CLI and 6/6 compat to checked-in goldens; REPORT.md documents unported typed props/context modules/pre-dispatch transforms and maintainable-conditional verdict. No Rust/docs/scripts changes.
