@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-9c05
 title: 'Input path: --from-ir, so a tool can hand over a tree instead of JSX text'
-status: todo
+status: in-progress
 type: task
 priority: normal
 created_at: 2026-12-31T19:37:08Z
-updated_at: 2026-12-31T19:37:08Z
+updated_at: 2026-12-31T19:40:15Z
 ---
 
 Input is one-way today. `--emit-ir` prints Mitosis IR as JSON, but nothing reads IR back in:
