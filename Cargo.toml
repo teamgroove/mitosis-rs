@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/cli", "crates/build", "crates/component", "crates/validate", "crates/edge"]
+members = ["crates/core", "crates/cli", "crates/build", "crates/component", "crates/validate", "crates/edge", "crates/capi"]
 
 # WASIX: oxc_sourcemap deklariert crate-type cdylib; cdylib-Linking verlangt beim
 # WASIX-Target shared memory/sctr1.o und scheitert. Vendor-Version 9.0.0 nur mit rlib

@@ -103,7 +103,9 @@ Every adapter proves the same eight cases against the same fixture — see
 [`docs/content/ADAPTER-TESTS.md`](docs/content/ADAPTER-TESTS.md); `scripts/adapters-test.sh` runs them all.
 
 In Rust use the workspace crate `mitosis-rs-core` directly — no adapter needed (it is not yet
-published on crates.io).
+published on crates.io). For native linking without a wasm host, `crates/capi` builds the
+`mitosis-rs-capi` shared and static library with a committed C header
+(`crates/capi/include/mitosis_rs.h`); release archives ship both next to the binaries.
 
 For languages without their own wasm host, the HTTP interface is intended (REST, OpenAPI,
 MCP) — specified in [`docs/content/API.md`](docs/content/API.md).
