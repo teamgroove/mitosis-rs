@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-guab
 title: 'Blood emitter spike: port the Vue emitter and compare bytes'
-status: todo
+status: in-progress
 type: task
 priority: low
 created_at: 2026-12-31T19:45:08Z
-updated_at: 2026-12-31T19:45:08Z
+updated_at: 2026-12-31T19:47:19Z
 parent: mitosis-rs-w355
 ---
 

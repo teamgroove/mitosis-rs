@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-4yte
 title: 'mitosis-rs-capi: a small C ABI so tools can link instead of spawn'
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-31T19:45:07Z
-updated_at: 2026-12-31T19:45:07Z
+updated_at: 2026-12-31T19:47:19Z
 parent: mitosis-rs-w355
 ---
 

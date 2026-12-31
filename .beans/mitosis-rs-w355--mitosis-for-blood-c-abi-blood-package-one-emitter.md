@@ -1,11 +1,11 @@
 ---
 # mitosis-rs-w355
 title: 'mitosis for Blood: C ABI, Blood package, one emitter spike'
-status: todo
+status: in-progress
 type: epic
 priority: normal
 created_at: 2026-12-31T19:45:07Z
-updated_at: 2026-12-31T19:45:07Z
+updated_at: 2026-12-31T19:47:19Z
 ---
 
 mitosis should be usable from Blood, the language blooddesign is written in, and through it from
