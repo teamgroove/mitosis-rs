@@ -1,0 +1,2577 @@
+namespace vue_emitter
+
+pub struct StyleEntry { pub name: str, pub obj: CssObject }
+
+pub struct CssState {
+    pub styles: Vec<StyleEntry>,
+    pub counts: Vec<(str, u64)>,
+    pub hashes: Vec<(str, CssObject)>
+}
+
+pub struct RefEntry { pub name: str, pub argument: str }
+
+// ---------- small helpers ----------
+
+priv fn chars_of(s: str) -> Vec<std.text.Char> {
+    let v: Vec<std.text.Char> = []
+    for c in s.chars() {
+        v.push(c)
+    }
+    v
+}
+
+priv fn chars_range_str(chars: [std.text.Char], start: u64, end: u64) -> str {
+    let out = ""
+    for i in start..end {
+        out.push_scalar(chars[i])
+    }
+    out
+}
+
+priv fn char_to_u32(c: std.text.Char) -> u32 { c }
+
+priv fn is_ws(c: std.text.Char) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+priv fn is_ascii_alpha(c: std.text.Char) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+priv fn is_ascii_digit(c: std.text.Char) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn is_ascii_alnum(c: std.text.Char) -> bool {
+    is_ascii_alpha(c) || is_ascii_digit(c)
+}
+
+priv fn is_js_ident_start(c: std.text.Char) -> bool {
+    is_ascii_alpha(c) || c == '_' || c == '$'
+}
+
+priv fn is_js_ident_char(c: std.text.Char) -> bool {
+    is_ascii_alnum(c) || c == '_' || c == '$'
+}
+
+priv fn previous_non_ws_is_dot(out: str) -> bool {
+    let last: std.text.Char = 0
+    for c in out.chars() {
+        if !is_ws(c) {
+            last = c
+        }
+    }
+    last == '.'
+}
+
+priv fn node_name(node: view J) -> str {
+    let n = j_get_str(node, "name")
+    if n.len() == 0 { "div" } else { n }
+}
+
+priv fn node_children(node: view J) -> Vec<J> {
+    let kids = j_get(node, "children")
+    if kids is .Arr {
+        j_arr(kids)
+    } else {
+        []
+    }
+}
+
+priv fn node_properties(node: view J) -> J {
+    j_get(node, "properties")
+}
+
+priv fn node_bindings(node: view J) -> J {
+    j_get(node, "bindings")
+}
+
+priv fn binding_code(node: view J, key: str) -> Option<str> {
+    let b = node_bindings(node)
+    if j_has(b, key) {
+        let entry = j_get(b, key)
+        let code = j_get(entry, "code")
+        if code is .Str(s) {
+            return .Some(s.clone())
+        }
+    }
+    .None
+}
+
+priv fn binding_code_str(node: view J, key: str) -> str {
+    if binding_code(node, key) is .Some(s) {
+        s
+    } else {
+        ""
+    }
+}
+
+pub fn normalize_quotes(code: str) -> str {
+    let chars = chars_of(code)
+    let out = ""
+    let i: u64 = 0
+    while i < chars.len() {
+        let c = chars[i]
+        if c == '\'' {
+            out.push("\"")
+            let buf = ""
+            i += 1
+            while i < chars.len() {
+                let n = chars[i]
+                i += 1
+                if n == '\\' {
+                    if i < chars.len() {
+                        let esc = chars[i]
+                        i += 1
+                        if esc == '\'' {
+                            buf.push("'")
+                        } else if esc == '"' {
+                            buf.push("\\\"")
+                        } else {
+                            buf.push("\\")
+                            buf.push_scalar(esc)
+                        }
+                    }
+                } else if n == '\'' {
+                    break
+                } else if n == '"' {
+                    buf.push("\\\"")
+                } else {
+                    buf.push_scalar(n)
+                }
+            }
+            out.push(buf)
+            out.push("\"")
+        } else {
+            out.push_scalar(c)
+            i += 1
+        }
+    }
+    out
+}
+
+priv fn style_index(styles: view Vec<StyleEntry>, name: str) -> Option<u64> {
+    for i in 0..styles.len() {
+        if styles[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn normalize_name(name: str) -> str {
+    let cleaned = ""
+    for c in name.chars() {
+        if is_ascii_alnum(c) || c == '-' || c == '_' {
+            cleaned.push_scalar(c)
+        }
+    }
+    if cleaned.len() == 0 || all_digits_or_dash(cleaned) {
+        let digits = ""
+        for c in cleaned.chars() {
+            if is_ascii_digit(c) {
+                digits.push_scalar(c)
+            }
+        }
+        if digits.len() == 0 {
+            return ""
+        }
+        return "css$digits"
+    }
+    let b = std.bytes.of_str(cleaned)
+    let start: u64 = 0
+    while start < b.len() && ((b[start] >= '0' && b[start] <= '9') || b[start] == '-') {
+        start += 1
+    }
+    cleaned[start..b.len()].clone()
+}
+
+priv fn all_digits_or_dash(s: str) -> bool {
+    for c in s.chars() {
+        if !(is_ascii_digit(c) || c == '-') {
+            return false
+        }
+    }
+    true
+}
+
+priv fn encode_quotes(s: str) -> str {
+    s.replace("\"", "&quot;")
+}
+
+pub fn is_event_key(key: str) -> bool {
+    let b = std.bytes.of_str(key)
+    b.len() >= 3 && b[0] == 'o' && b[1] == 'n' && b[2] >= 'A' && b[2] <= 'Z'
+}
+
+pub fn has_assignment(code: str) -> bool {
+    let b = std.bytes.of_str(code)
+    for i in 0..b.len() {
+        if b[i] == '=' {
+            let prev: u8 = if i > 0 { b[i - 1] } else { 0 }
+            let next: u8 = if i + 1 < b.len() { b[i + 1] } else { 0 }
+            if prev != '=' && prev != '!' && prev != '<' && prev != '>' && next != '=' && next != '>' {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn json_key(k: str) -> str {
+    json_quote(k)
+}
+
+priv fn is_slot_binding(code: str) -> bool {
+    code == "props.children" || code == "$$slots.default"
+}
+
+priv fn indent_str(indent: u64) -> str {
+    "  ".repeat(indent)
+}
+
+priv fn collapse_ws(s: str) -> str {
+    std.text.join(s.split_whitespace(), " ")
+}
+
+priv fn css_empty(obj: view CssObject) -> bool {
+    obj.decls.len() == 0 && obj.blocks.len() == 0
+}
+
+priv fn css_to_string(styles: Vec<StyleEntry>) -> str {
+    let lines: Vec<str> = []
+    for e in styles {
+        if css_empty(e.obj) {
+            continue
+        }
+        for l in css_rule_lines(".${e.name}", e.obj) {
+            lines.push(l.clone())
+        }
+    }
+    std.text.join(lines, "\n")
+}
+
+// ---------- CSS collection ----------
+
+priv fn css_namespace(component: view J) -> Option<str> {
+    if j_get(component, "cssNamespace") is .Str(s) {
+        let t = s.trim()
+        if t.len() > 0 {
+            return .Some(t.clone())
+        }
+    }
+    let meta = j_get(component, "meta")
+    if j_get(meta, "cssNamespace") is .Str(s) {
+        let t = s.trim()
+        if t.len() > 0 {
+            return .Some(t.clone())
+        }
+    }
+    if j_get(meta, "css-namespace") is .Str(s) {
+        let t = s.trim()
+        if t.len() > 0 {
+            return .Some(t.clone())
+        }
+    }
+    .None
+}
+
+priv fn count_for(counts: view Vec<(str, u64)>, base: str) -> u64 {
+    for e in counts {
+        if e.0 == base {
+            return e.1
+        }
+    }
+    0
+}
+
+priv fn set_count(mut counts: Vec<(str, u64)>, base: str, val: u64) {
+    for i in 0..counts.len() {
+        if counts[i].0 == base {
+            counts[i].1 = val
+            return
+        }
+    }
+    counts.push((base.clone(), val))
+}
+
+priv fn hash_has(hashes: view Vec<(str, CssObject)>, base: str) -> bool {
+    for e in hashes {
+        if e.0 == base {
+            return true
+        }
+    }
+    false
+}
+
+priv fn hash_eq(hashes: view Vec<(str, CssObject)>, base: str, obj: view CssObject) -> bool {
+    for e in hashes {
+        if e.0 == base {
+            return e.1 == obj.clone()
+        }
+    }
+    false
+}
+
+priv fn css_node_code(node: view J) -> Option<str> {
+    let b = node_bindings(node)
+    if j_has(b, "css") {
+        let css = j_get(b, "css")
+        let code = j_get(css, "code")
+        if code is .Str(s) {
+            return .Some(s.clone())
+        }
+    }
+    .None
+}
+
+priv fn collect_css_node(move node: J, mut st: CssState) -> J {
+    let raw_name = node_name(node)
+    if css_node_code(node) is .Some(code) {
+        let preliminary = parse_css_object(code)
+        let norm = normalize_name(raw_name)
+        let base0 = dash_case(if norm.len() == 0 { "div" } else { norm })
+        let base = if base0.len() == 0 { "div" } else { base0 }
+        let class_name = if hash_eq(st.hashes, base, preliminary) {
+            base.clone()
+        } else {
+            if !hash_has(st.hashes, base) {
+                st.hashes.push((base.clone(), preliminary.clone()))
+            }
+            let idx = count_for(st.counts, base) + 1
+            set_count(mut st.counts, base, idx)
+            if idx == 1 {
+                base.clone()
+            } else {
+                "$base-$idx"
+            }
+        }
+        let (parsed, dynamic) = parse_css_for_target(code, class_name)
+        let out = node
+        let bindings = node_bindings(out)
+        let bindings1 = j_remove(bindings, "css").0
+        out = j_set(out, "bindings", bindings1)
+        if !css_empty(parsed) {
+            out = merge_generated_class(out, class_name)
+        }
+        if dynamic.len() > 0 {
+            out = merge_dynamic_style(out, dynamic)
+        }
+        if !css_empty(parsed) {
+            if style_index(st.styles, class_name) is .Some(idx) {
+                st.styles[idx].obj = parsed.clone()
+            } else {
+                st.styles.push(StyleEntry { name: class_name, obj: parsed })
+            }
+        }
+        if j_get(out, "children") is .Arr {
+            let kids = node_children(out)
+            let new_kids: Vec<J> = []
+            for child in move kids {
+                new_kids.push(collect_css_node(child, mut st))
+            }
+            out = j_set(out, "children", .Arr { items: new_kids })
+        }
+        return out
+    }
+    let out = node
+    if j_get(out, "children") is .Arr {
+        let kids = node_children(out)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(collect_css_node(child, mut st))
+        }
+        out = j_set(out, "children", .Arr { items: new_kids })
+    }
+    out
+}
+
+priv fn unique_class_name(base: str, styles: view Vec<StyleEntry>, parsed: view CssObject) -> str {
+    for e in styles {
+        if e.name == base {
+            if e.obj == parsed.clone() {
+                return base.clone()
+            }
+            let index: u64 = 2
+            loop {
+                let candidate = "$base-$index"
+                let found_other = false
+                let found_same = false
+                for f in styles {
+                    if f.name == candidate {
+                        if f.obj == parsed.clone() {
+                            found_same = true
+                        } else {
+                            found_other = true
+                        }
+                    }
+                }
+                if found_same {
+                    return candidate
+                }
+                if !found_other {
+                    return candidate
+                }
+                index += 1
+            }
+        }
+    }
+    base.clone()
+}
+
+priv fn collect_css_node_modern(move node: J, mut st: CssState, ns: str, explicit_namespace: bool) -> J {
+    let raw_name = node_name(node)
+    if css_node_code(node) is .Some(code) {
+        let preliminary = parse_css_object(code)
+        let props = node_properties(node)
+        let custom: Option<str> = if j_get(props, "$$name") is .Str(s) {
+            Option.Some(s.clone())
+        } else {
+            Option.None
+        }
+        let base_name = match custom {
+            .Some(c) => c,
+            .None => raw_name.clone()
+        }
+        let norm = normalize_name(base_name)
+        let base0 = dash_case(if norm.len() == 0 { raw_name } else { norm })
+        let base = if base0.len() == 0 { "div" } else { base0 }
+        let class0 = if explicit_namespace || custom is .None {
+            "$base-$ns"
+        } else {
+            base.clone()
+        }
+        let class_name = unique_class_name(class0, st.styles, preliminary)
+        let (parsed, dynamic) = parse_css_for_target(code, class_name)
+        let out = node
+        let bindings = node_bindings(out)
+        let bindings1 = j_remove(bindings, "css").0
+        out = j_set(out, "bindings", bindings1)
+        if !css_empty(parsed) {
+            out = merge_generated_class(out, class_name)
+            if style_index(st.styles, class_name) is .Some(idx) {
+                st.styles[idx].obj = parsed.clone()
+            } else {
+                st.styles.push(StyleEntry { name: class_name, obj: parsed })
+            }
+        }
+        if dynamic.len() > 0 {
+            out = merge_dynamic_style(out, dynamic)
+        }
+        if j_get(out, "children") is .Arr {
+            let kids = node_children(out)
+            let new_kids: Vec<J> = []
+            for child in move kids {
+                new_kids.push(collect_css_node_modern(child, mut st, ns, explicit_namespace))
+            }
+            out = j_set(out, "children", .Arr { items: new_kids })
+        }
+        return out
+    }
+    let out = node
+    if j_get(out, "children") is .Arr {
+        let kids = node_children(out)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(collect_css_node_modern(child, mut st, ns, explicit_namespace))
+        }
+        out = j_set(out, "children", .Arr { items: new_kids })
+    }
+    out
+}
+
+priv fn generated_element_names(node: view J) -> Vec<str> {
+    let raw = node_name(node)
+    let norm = normalize_name(raw)
+    let base = dash_case(if norm.len() == 0 { "div" } else { norm })
+    let names: Vec<str> = [raw]
+    if norm.len() > 0 {
+        names.push(norm)
+    }
+    if base.len() > 0 {
+        names.push(base)
+    }
+    names
+}
+
+priv fn strip_unbacked_generated_classes(move node: J, styles: Vec<StyleEntry>) -> J {
+    let generated = generated_element_names(node)
+    let props = node_properties(node)
+    let out = node
+    if j_get(props, "class") is .Str(class) {
+        let kept: Vec<str> = []
+        for token in class.split_whitespace() {
+            let is_generated = false
+            for g in generated {
+                if g == token {
+                    is_generated = true
+                }
+            }
+            let backed = false
+            for s in styles {
+                if s.name == token {
+                    backed = true
+                }
+            }
+            if !is_generated || backed {
+                kept.push(token.clone())
+            }
+        }
+        if kept.len() == 0 {
+            let props1 = j_remove(props, "class").0
+            out = j_set(out, "properties", props1)
+        } else {
+            let props1 = j_set(props, "class", .Str { value: std.text.join(kept, " ") })
+            out = j_set(out, "properties", props1)
+        }
+    }
+    if j_get(out, "children") is .Arr {
+        let kids = node_children(out)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(strip_unbacked_generated_classes(child, styles))
+        }
+        out = j_set(out, "children", .Arr { items: new_kids })
+    }
+    out
+}
+
+// ---------- props / refs scanning ----------
+
+priv fn count_refs(code: str, mut props: Vec<str>, mut noise: u64) {
+    let chars = chars_of(code)
+    let i: u64 = 0
+    while i < chars.len() {
+        let c = chars[i]
+        let is_ident = is_ascii_alnum(c) || c == '_' || c == '$'
+        if !is_ident {
+            i += 1
+            continue
+        }
+        let start = i
+        while i < chars.len() && (is_ascii_alnum(chars[i]) || chars[i] == '_' || chars[i] == '$') {
+            i += 1
+        }
+        let word = chars_range_str(chars, start, i)
+        if word == "props" || word == "state" {
+            noise += 1
+            if word == "props" {
+                let j = i
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1
+                }
+                if j < chars.len() && chars[j] == '.' {
+                    j += 1
+                    while j < chars.len() && chars[j] == ' ' {
+                        j += 1
+                    }
+                    let ps = j
+                    while j < chars.len() && (is_ascii_alnum(chars[j]) || chars[j] == '_' || chars[j] == '$') {
+                        j += 1
+                    }
+                    if j > ps {
+                        let prop = chars_range_str(chars, ps, j)
+                        if !props.contains(prop.clone()) {
+                            props.push(prop)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn scan_refs(node: view J, mut props: Vec<str>, mut noise: u64) {
+    let b = node_bindings(node)
+    for e in j_entries(b) {
+        let code = j_get(e.value, "code")
+        if code is .Str(s) {
+            count_refs(s, mut props, mut noise)
+        }
+    }
+    for child in node_children(node) {
+        scan_refs(child, mut props, mut noise)
+    }
+}
+
+priv fn scan_context_set_refs(value: view J, mut props: Vec<str>, mut noise: u64) {
+    for e in j_entries(value) {
+        if e.key == "code" {
+            if e.value is .Str(s) {
+                count_refs(s, mut props, mut noise)
+            }
+        } else {
+            scan_context_set_refs(e.value, mut props, mut noise)
+        }
+    }
+    for item in j_arr(value) {
+        scan_context_set_refs(item, mut props, mut noise)
+    }
+}
+
+// ---------- hooks, refs, context ----------
+
+priv fn hook_array(component: view J, key: str) -> Vec<J> {
+    let hooks = j_get(component, "hooks")
+    let arr = j_get(hooks, key)
+    if arr is .Arr {
+        j_arr(arr)
+    } else {
+        []
+    }
+}
+
+priv fn hook_object(component: view J, key: str) -> Option<J> {
+    let hooks = j_get(component, "hooks")
+    if j_has(hooks, key) {
+        let v = j_get(hooks, key)
+        if v is .Obj && j_get_str(v, "code").len() > 0 {
+            return .Some(v)
+        }
+    }
+    .None
+}
+
+priv fn hook_code_lines(code: str) -> Vec<str> {
+    let trimmed = normalize_quotes(code).trim_end().clone()
+    if trimmed.len() > 0 && !trimmed.ends_with(";") && !trimmed.ends_with("}") {
+        trimmed.push(";")
+    }
+    trimmed.lines()
+}
+
+priv fn refs_of(component: view J) -> Vec<RefEntry> {
+    let refs: Vec<RefEntry> = []
+    let r = j_get(component, "refs")
+    for e in j_entries(r) {
+        let arg = j_get_str(e.value, "argument")
+        refs.push(RefEntry { name: e.key.clone(), argument: arg })
+    }
+    refs
+}
+
+priv fn rewrite_props_to_this(code: str) -> str {
+    let chars = chars_of(code)
+    let out = ""
+    let i: u64 = 0
+    while i < chars.len() {
+        let is_start = is_ascii_alpha(chars[i]) || chars[i] == '_' || chars[i] == '$'
+        let prev_ok = i == 0 || !(is_ascii_alnum(chars[i - 1]) || chars[i - 1] == '_' || chars[i - 1] == '$' || chars[i - 1] == '.')
+        let matched = false
+        if is_start && prev_ok && i + 5 <= chars.len() {
+            if chars[i] == 'p' && chars[i + 1] == 'r' && chars[i + 2] == 'o' && chars[i + 3] == 'p' && chars[i + 4] == 's' {
+                let after_ok = i + 5 >= chars.len() || !(is_ascii_alnum(chars[i + 5]) || chars[i + 5] == '_' || chars[i + 5] == '$')
+                if after_ok {
+                    let j = i + 5
+                    while j < chars.len() && chars[j] == ' ' {
+                        j += 1
+                    }
+                    if j < chars.len() && chars[j] == '.' {
+                        out.push("this.")
+                        i = j + 1
+                        matched = true
+                    }
+                }
+            }
+        }
+        if !matched {
+            out.push_scalar(chars[i])
+            i += 1
+        }
+    }
+    out
+}
+
+priv fn context_key(context: view J) -> Option<str> {
+    if j_get(context, "name") is .Str(name) {
+        if name.starts_with("'") || name.starts_with("\"") {
+            return .Some(normalize_quotes(name))
+        }
+        return .Some("$name.key")
+    }
+    .None
+}
+
+priv fn render_context_value(value: view J) -> Option<str> {
+    if !(value is .Obj) {
+        return .None
+    }
+    if j_get(value, "code") is .Str(s) {
+        return .Some(normalize_quotes(s))
+    }
+    if j_get(value, "ref") is .Str(s) {
+        return .Some(normalize_quotes(s))
+    }
+    let parts: Vec<str> = []
+    for e in j_entries(value) {
+        if render_context_value(e.value) is .Some(v) {
+            parts.push("${e.key}: $v")
+        } else {
+            return .None
+        }
+    }
+    if parts.len() == 0 {
+        .Some("{}")
+    } else {
+        let joined = std.text.join(parts, ", ")
+        .Some("{ $joined }")
+    }
+}
+
+// ---------- modern ref rewriting ----------
+
+priv fn find_key_interpolation_end(chars: [std.text.Char], start: u64) -> u64 {
+    let depth: u64 = 1
+    let i: u64 = start
+    let n = chars.len()
+    while i < n {
+        let c = chars[i]
+        if c == '\'' || c == '"' {
+            let quote = c
+            i += 1
+            while i < n {
+                if chars[i] == '\\' && i + 1 < n {
+                    i += 2
+                } else if chars[i] == quote {
+                    i += 1
+                    break
+                } else {
+                    i += 1
+                }
+            }
+        } else if c == '`' {
+            i += 1
+            while i < n {
+                if chars[i] == '\\' && i + 1 < n {
+                    i += 2
+                } else if chars[i] == '`' {
+                    i += 1
+                    break
+                } else if chars[i] == '$' && i + 1 < n && chars[i + 1] == '{' {
+                    i = find_key_interpolation_end(chars, i + 2)
+                    if i < n {
+                        i += 1
+                    }
+                } else {
+                    i += 1
+                }
+            }
+        } else if c == '{' {
+            depth += 1
+            i += 1
+        } else if c == '}' {
+            depth -= 1
+            if depth == 0 {
+                return i
+            }
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+    n
+}
+
+priv fn rewrite_refs_range(chars: [std.text.Char], start_i: u64, move out0: str, script: bool, stop_at_closing_brace: bool) -> (u64, str) {
+    let n = chars.len()
+    let i = start_i
+    let out = out0
+    let brace_depth: i64 = 0
+    while i < n {
+        let c = chars[i]
+        if stop_at_closing_brace {
+            if c == '{' {
+                brace_depth += 1
+            } else if c == '}' {
+                if brace_depth == 0 {
+                    i += 1
+                    return (i, out)
+                }
+                brace_depth -= 1
+            }
+        }
+        if c == '\'' || c == '"' {
+            let quote = c
+            out.push_scalar(c)
+            i += 1
+            while i < n {
+                let ch = chars[i]
+                out.push_scalar(ch)
+                i += 1
+                if ch == '\\' && i < n {
+                    out.push_scalar(chars[i])
+                    i += 1
+                } else if ch == quote {
+                    break
+                }
+            }
+            continue
+        }
+        if c == '`' {
+            out.push_scalar(c)
+            i += 1
+            while i < n {
+                let ch = chars[i]
+                if ch == '\\' && i + 1 < n {
+                    out.push_scalar(ch)
+                    out.push_scalar(chars[i + 1])
+                    i += 2
+                } else if ch == '`' {
+                    out.push_scalar(ch)
+                    i += 1
+                    break
+                } else if ch == '$' && i + 1 < n && chars[i + 1] == '{' {
+                    out.push_scalar('$')
+                    out.push_scalar('{')
+                    let (ni, no) = rewrite_refs_range(chars, i + 2, out, script, true)
+                    i = ni
+                    out = no
+                } else {
+                    out.push_scalar(ch)
+                    i += 1
+                }
+            }
+            continue
+        }
+        if c == '/' && i + 1 < n && chars[i + 1] == '/' {
+            while i < n {
+                let ch = chars[i]
+                out.push_scalar(ch)
+                i += 1
+                if ch == '\n' {
+                    break
+                }
+            }
+            continue
+        }
+        if c == '/' && i + 1 < n && chars[i + 1] == '*' {
+            out.push("/")
+            out.push("*")
+            i += 2
+            while i < n {
+                if i + 1 < n && chars[i] == '*' && chars[i + 1] == '/' {
+                    out.push("*")
+                    out.push("/")
+                    i += 2
+                    break
+                }
+                out.push_scalar(chars[i])
+                i += 1
+            }
+            continue
+        }
+        if is_js_ident_start(c) {
+            let start = i
+            while i < n && is_js_ident_char(chars[i]) {
+                i += 1
+            }
+            let word = chars_range_str(chars, start, i)
+            if (word == "state" || word == "props") && !previous_non_ws_is_dot(out) && i < n && chars[i] == '.' {
+                let j = i + 1
+                while j < n && is_ws(chars[j]) {
+                    j += 1
+                }
+                if j < n && is_js_ident_start(chars[j]) {
+                    let k = j
+                    while k < n && is_js_ident_char(chars[k]) {
+                        k += 1
+                    }
+                    let member = chars_range_str(chars, j, k)
+                    if !script && word == "props" && member == "children" {
+                        for q in start..k {
+                            out.push_scalar(chars[q])
+                        }
+                    } else if script {
+                        out.push("this.")
+                        out.push(member)
+                    } else {
+                        out.push(member)
+                    }
+                    i = k
+                    continue
+                }
+            }
+            for q in start..i {
+                out.push_scalar(chars[q])
+            }
+            continue
+        }
+        out.push_scalar(c)
+        i += 1
+    }
+    (i, out)
+}
+
+priv fn rewrite_refs(code: str, script: bool) -> str {
+    let chars = chars_of(code)
+    let (_, out) = rewrite_refs_range(chars, 0, "", script, false)
+    out
+}
+
+priv fn modernize_key_expr(code: str) -> str {
+    if !code.contains("`") {
+        return rewrite_refs(code, false)
+    }
+    let chars = chars_of(code)
+    let out = ""
+    let plain = ""
+    let i: u64 = 0
+    while i < chars.len() {
+        if chars[i] == '\'' || chars[i] == '"' {
+            let quote = chars[i]
+            plain.push_scalar(chars[i])
+            i += 1
+            while i < chars.len() {
+                let ch = chars[i]
+                plain.push_scalar(ch)
+                i += 1
+                if ch == '\\' && i < chars.len() {
+                    plain.push_scalar(chars[i])
+                    i += 1
+                } else if ch == quote {
+                    break
+                }
+            }
+        } else if chars[i] == '`' {
+            if plain.len() > 0 {
+                out.push(rewrite_refs(plain, false))
+                plain = ""
+            }
+            out.push_scalar('`')
+            i += 1
+            while i < chars.len() {
+                let ch = chars[i]
+                if ch == '\\' && i + 1 < chars.len() {
+                    out.push_scalar(ch)
+                    out.push_scalar(chars[i + 1])
+                    i += 2
+                } else if ch == '`' {
+                    out.push_scalar('`')
+                    i += 1
+                    break
+                } else if ch == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
+                    let end = find_key_interpolation_end(chars, i + 2)
+                    let inner = chars_range_str(chars, i + 2, end)
+                    out.push_scalar('$')
+                    out.push_scalar('{')
+                    out.push(modernize_key_expr(inner))
+                    if end < chars.len() {
+                        out.push_scalar('}')
+                        i = end + 1
+                    } else {
+                        i = chars.len()
+                    }
+                } else {
+                    out.push_scalar(ch)
+                    i += 1
+                }
+            }
+        } else {
+            plain.push_scalar(chars[i])
+            i += 1
+        }
+    }
+    if plain.len() > 0 {
+        out.push(rewrite_refs(plain, false))
+    }
+    out
+}
+
+// ---------- JS rewrite of component JSON ----------
+
+priv fn rewrite_ref_members(code: str, replacements: Vec<(str, str)>) -> str {
+    if replacements.len() == 0 {
+        return code.clone()
+    }
+    let chars = chars_of(code)
+    let out = ""
+    let i: u64 = 0
+    let prev_non_ws: u32 = 0
+    while i < chars.len() {
+        let c = chars[i]
+        if c == '\'' || c == '"' || c == '`' {
+            let quote = c
+            out.push_scalar(c)
+            i += 1
+            while i < chars.len() {
+                let ch = chars[i]
+                out.push_scalar(ch)
+                i += 1
+                if ch == '\\' && i < chars.len() {
+                    out.push_scalar(chars[i])
+                    i += 1
+                    continue
+                }
+                if ch == quote {
+                    break
+                }
+            }
+            prev_non_ws = char_to_u32(quote)
+            continue
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            while i < chars.len() {
+                let ch = chars[i]
+                out.push_scalar(ch)
+                i += 1
+                if ch == '\n' {
+                    break
+                }
+            }
+            prev_non_ws = '\n'
+            continue
+        }
+        if is_ascii_alpha(c) || c == '_' || c == '$' {
+            let start = i
+            i += 1
+            while i < chars.len() && is_js_ident_char(chars[i]) {
+                i += 1
+            }
+            let word = chars_range_str(chars, start, i)
+            let replacement: Option<str> = .None
+            if prev_non_ws != '.' {
+                for r in replacements {
+                    if r.0 == word {
+                        replacement = .Some(r.1.clone())
+                        break
+                    }
+                }
+            }
+            if replacement is .Some(rep) {
+                let j = i
+                while j < chars.len() && is_ws(chars[j]) {
+                    j += 1
+                }
+                let k = j
+                if k < chars.len() && chars[k] == '?' {
+                    k += 1
+                    while k < chars.len() && is_ws(chars[k]) {
+                        k += 1
+                    }
+                }
+                if k < chars.len() && chars[k] == '.' {
+                    let m = k + 1
+                    while m < chars.len() && is_ws(chars[m]) {
+                        m += 1
+                    }
+                    let member_start = m
+                    while m < chars.len() && (is_ascii_alnum(chars[m]) || chars[m] == '_' || chars[m] == '$') {
+                        m += 1
+                    }
+                    let member = chars_range_str(chars, member_start, m)
+                    if member == "current" {
+                        out.push(rep)
+                        i = m
+                        prev_non_ws = ')'
+                        continue
+                    }
+                }
+            }
+            out.push(word)
+            prev_non_ws = char_to_u32(chars[i - 1])
+            continue
+        }
+        out.push_scalar(c)
+        if !is_ws(c) {
+            prev_non_ws = char_to_u32(c)
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn walk_code_rewrite(move v: J, repl: Vec<(str, str)>) -> J {
+    match move v {
+        .Obj(entries) => {
+            let out: Vec<JEntry> = []
+            for e in move entries {
+                if (e.key == "code" || e.key == "deps") && e.value is .Str(s) {
+                    let r = rewrite_ref_members(s, repl)
+                    out.push(JEntry { key: e.key, value: .Str { value: r } })
+                } else if e.key == "depsArray" && e.value is .Arr {
+                    let its = j_arr(e.value)
+                    let items: Vec<J> = []
+                    for it in move its {
+                        if it is .Str(s) {
+                            items.push(.Str { value: rewrite_ref_members(s, repl) })
+                        } else {
+                            items.push(it)
+                        }
+                    }
+                    out.push(JEntry { key: e.key, value: .Arr { items: items } })
+                } else {
+                    let rv = walk_code_rewrite(e.value, repl)
+                    out.push(JEntry { key: e.key, value: rv })
+                }
+            }
+            .Obj { entries: out }
+        }
+        .Arr(items) => {
+            let out: Vec<J> = []
+            for it in move items {
+                out.push(walk_code_rewrite(it, repl))
+            }
+            .Arr { items: out }
+        }
+        other => other
+    }
+}
+
+priv fn rewrite_bindings_refs(move v: J, repl: Vec<(str, str)>) -> J {
+    match move v {
+        .Obj(entries) => {
+            let out: Vec<JEntry> = []
+            for e in move entries {
+                if e.key == "bindings" && e.value is .Obj {
+                    let bentries = j_entries(e.value)
+                    let new_b: Vec<JEntry> = []
+                    for be in move bentries {
+                        if be.value is .Obj {
+                            if j_get(be.value, "code") is .Str(code) {
+                                let new_code = code.clone()
+                                if be.key != "ref" {
+                                    new_code = rewrite_ref_members(code, repl)
+                                }
+                                let nv = j_set(be.value.clone(), "code", .Str { value: new_code })
+                                new_b.push(JEntry { key: be.key, value: nv })
+                                continue
+                            }
+                        }
+                        new_b.push(be)
+                    }
+                    out.push(JEntry { key: e.key, value: .Obj { entries: new_b } })
+                } else {
+                    out.push(JEntry { key: e.key, value: rewrite_bindings_refs(e.value, repl) })
+                }
+            }
+            .Obj { entries: out }
+        }
+        .Arr(items) => {
+            let out: Vec<J> = []
+            for it in move items {
+                out.push(rewrite_bindings_refs(it, repl))
+            }
+            .Arr { items: out }
+        }
+        other => other
+    }
+}
+
+priv fn modernize_template_node(move node: J) -> J {
+    let out = node
+    let bindings = node_bindings(out)
+    if bindings is .Obj {
+        let new_b: Vec<JEntry> = []
+        let bentries = j_entries(bindings)
+        for e in move bentries {
+            let key = e.key.clone()
+            let val = e.value
+            if val is .Obj {
+                if j_get(val, "code") is .Str(code) {
+                    let nv = j_set(val, "code", .Str { value: rewrite_refs(code, false) })
+                    new_b.push(JEntry { key: key, value: nv })
+                    continue
+                }
+            }
+            new_b.push(JEntry { key: key, value: val })
+        }
+        out = j_set(out, "bindings", .Obj { entries: new_b })
+    }
+    if j_get(out, "children") is .Arr {
+        let kids = node_children(out)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(modernize_template_node(child))
+        }
+        out = j_set(out, "children", .Arr { items: new_kids })
+    }
+    let meta = j_get(out, "meta")
+    if j_has(meta, "else") {
+        let ev = j_get(meta, "else")
+        let new_ev: J = if ev is .Arr {
+            let its = items_of(ev)
+            let items: Vec<J> = []
+            for item in move its {
+                items.push(modernize_template_node(item))
+            }
+            .Arr { items: items }
+        } else if ev is .Obj {
+            modernize_template_node(ev)
+        } else {
+            ev
+        }
+        let meta1 = j_set(meta, "else", new_ev)
+        out = j_set(out, "meta", meta1)
+    }
+    out
+}
+
+priv fn items_of(move v: J) -> Vec<J> {
+    match move v {
+        .Arr(items) => items,
+        _ => []
+    }
+}
+
+priv fn modernize_script_value(move v: J) -> J {
+    match move v {
+        .Obj(entries) => {
+            let out: Vec<JEntry> = []
+            for e in move entries {
+                if e.key == "code" && e.value is .Str(s) {
+                    out.push(JEntry { key: e.key, value: .Str { value: rewrite_refs(s, true) } })
+                } else {
+                    let rv = modernize_script_value(e.value)
+                    out.push(JEntry { key: e.key, value: rv })
+                }
+            }
+            .Obj { entries: out }
+        }
+        .Arr(items) => {
+            let out: Vec<J> = []
+            for it in move items {
+                out.push(modernize_script_value(it))
+            }
+            .Arr { items: out }
+        }
+        other => other
+    }
+}
+
+priv fn modernize_component(move comp: J) -> J {
+    let out = comp
+    if j_get(out, "children") is .Arr {
+        let kids = node_children(out)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(modernize_template_node(child))
+        }
+        out = j_set(out, "children", .Arr { items: new_kids })
+    }
+    if j_has(out, "state") {
+        let st0 = j_get(out, "state")
+        let st1 = modernize_script_value(st0)
+        out = j_set(out, "state", st1)
+    }
+    if j_has(out, "hooks") {
+        let h0 = j_get(out, "hooks")
+        let h1 = modernize_script_value(h0)
+        out = j_set(out, "hooks", h1)
+    }
+    let ctx = j_get(out, "context")
+    if j_has(ctx, "set") {
+        let set0 = j_get(ctx, "set")
+        let set = modernize_script_value(set0)
+        let ctx1 = j_set(ctx, "set", set)
+        out = j_set(out, "context", ctx1)
+    }
+    out
+}
+
+priv fn has_define_component_import(component: view J) -> bool {
+    for import in j_arr(j_get(component, "imports")) {
+        if j_get_str(import, "path") == "vue" {
+            let map = j_get(import, "imports")
+            if j_get_str(map, "defineComponent") == "defineComponent" {
+                return true
+            }
+        }
+    }
+    false
+}
+
+// ---------- imports ----------
+
+priv fn rewrite_import_path(path: str, modern: bool) -> str {
+    if !modern || !(path.starts_with("./") || path.starts_with("../")) {
+        return path.clone()
+    }
+    if path.contains(".context.lite") {
+        for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
+            if path.ends_with(suffix) {
+                let stem = path[0..path.len() - suffix.len()]
+                return "$stem.js"
+            }
+        }
+    }
+    for suffix in [".lite.tsx", ".lite.jsx", ".lite.ts", ".lite"] {
+        if path.ends_with(suffix) {
+            let stem = path[0..path.len() - suffix.len()]
+            return "$stem.vue"
+        }
+    }
+    let file_name = path.clone()
+    if last_slash(path) is .Some(pos) {
+        file_name = path[pos + 1..path.len()].clone()
+    }
+    if !file_name.contains(".") {
+        return "$path.vue"
+    }
+    path.clone()
+}
+
+priv fn last_slash(s: str) -> Option<u64> {
+    let b = std.bytes.of_str(s)
+    let res: Option<u64> = .None
+    for i in 0..b.len() {
+        if b[i] == '/' {
+            res = .Some(i)
+        }
+    }
+    res
+}
+
+priv fn render_extra_import(import: view J, modern: bool) -> Option<str> {
+    if !modern {
+        return .None
+    }
+    let kind = j_get_str(import, "kind")
+    if kind.len() == 0 {
+        return .None
+    }
+    let raw_path = j_get_str(import, "path")
+    let path = rewrite_import_path(raw_path, true)
+    if kind == "sideEffect" {
+        return .Some("import \"$path\";")
+    }
+    if kind == "exportAll" {
+        let ns = j_get_str(import, "exported")
+        if ns.len() > 0 {
+            return .Some("export * as $ns from \"$path\";")
+        }
+        return .Some("export * from \"$path\";")
+    }
+    if kind == "export" {
+        let specs: Vec<str> = []
+        for spec in j_arr(j_get(import, "reexports")) {
+            let local = j_get_str(spec, "local")
+            let exported = j_get_str(spec, "exported")
+            if exported.len() == 0 {
+                exported = local.clone()
+            }
+            if local == exported {
+                specs.push(local)
+            } else {
+                specs.push("$local as $exported")
+            }
+        }
+        if specs.len() == 0 {
+            return .None
+        }
+        let specs_join = std.text.join(specs, ", ")
+        return .Some("export { $specs_join } from \"$path\";")
+    }
+    .None
+}
+
+priv fn render_user_imports(component: view J, modern: bool) -> Vec<str> {
+    let lines: Vec<str> = []
+    for import in j_arr(j_get(component, "imports")) {
+        if render_extra_import(import, modern) is .Some(line) {
+            lines.push(line)
+            continue
+        }
+        let raw_path = j_get_str(import, "path")
+        let path = rewrite_import_path(raw_path, modern)
+        let map = j_get(import, "imports")
+        if !(map is .Obj) {
+            continue
+        }
+        let defaults: Vec<str> = []
+        let named: Vec<str> = []
+        let ns_name: Option<str> = .None
+        for e in j_entries(map) {
+            if e.value is .Str(imported) {
+                if imported == "default" {
+                    defaults.push(e.key.clone())
+                } else if imported == "*" {
+                    ns_name = .Some(e.key.clone())
+                } else if e.key == imported {
+                    named.push(e.key.clone())
+                } else {
+                    named.push("$imported as ${e.key}")
+                }
+            }
+        }
+        if ns_name is .Some(ns) {
+            lines.push("import * as $ns from \"$path\";")
+        } else if defaults.len() > 0 {
+            let default = defaults[0].clone()
+            if named.len() == 0 {
+                lines.push("import $default from \"$path\";")
+            } else {
+                let named_join = std.text.join(named, ", ")
+                lines.push("import $default, { $named_join } from \"$path\";")
+            }
+        } else if named.len() > 0 {
+            let named_join = std.text.join(named, ", ")
+            lines.push("import { $named_join } from \"$path\";")
+        }
+    }
+    lines
+}
+
+// ---------- template traversal helpers ----------
+
+fn is_text_node(node: view J) -> bool {
+    if node_children(node).len() > 0 {
+        return false
+    }
+    let props = node_properties(node)
+    let t = j_get_str(props, "_text")
+    if t.len() > 0 {
+        return true
+    }
+    binding_code(node, "_text") is .Some(c) && c.len() > 0
+}
+
+fn is_block_tag(name: str) -> bool {
+    match name {
+        "address" | "article" | "aside" | "blockquote" | "body" | "dd" | "details" | "dialog"
+        | "div" | "dl" | "dt" | "fieldset" | "figcaption" | "figure" | "footer" | "form"
+        | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup" | "hr" | "html"
+        | "li" | "main" | "nav" | "ol" | "p" | "pre" | "section" | "summary" | "table"
+        | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" | "ul" => true,
+        _ => false
+    }
+}
+
+fn is_self_closing_tag(name: str) -> bool {
+    match name {
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta"
+        | "param" | "source" | "track" | "wbr" => true,
+        _ => false
+    }
+}
+
+fn node_is_block_like(node: view J) -> bool {
+    let name = node_name(node)
+    if name == "Show" || name == "For" {
+        return true
+    }
+    if is_text_node(node) {
+        return false
+    }
+    is_block_tag(name)
+}
+
+fn node_leading_ws(node: view J) -> bool {
+    if node_name(node) == "Show" {
+        return true
+    }
+    let props = node_properties(node)
+    if j_get(props, "_text") is .Str(t) {
+        if t.len() > 0 {
+            for c in t.chars() {
+                return is_ws(c)
+            }
+        }
+    }
+    false
+}
+
+fn node_trailing_ws(node: view J) -> bool {
+    if node_name(node) == "Show" {
+        return true
+    }
+    let props = node_properties(node)
+    if j_get(props, "_text") is .Str(t) {
+        let chars = chars_of(t)
+        if chars.len() > 0 {
+            return is_ws(chars[chars.len() - 1])
+        }
+    }
+    false
+}
+
+fn node_attrs(node: view J) -> (Vec<str>, str) {
+    let attrs: Vec<str> = []
+    let props = node_properties(node)
+    for e in j_entries(props) {
+        if e.key == "_text" || e.key == "className" {
+            continue
+        }
+        if e.value is .Str(s) {
+            attrs.push("${e.key}=\"${encode_quotes(s)}\"")
+        } else {
+            attrs.push("${e.key}=\"${encode_quotes(j_stringify(e.value))}\"")
+        }
+    }
+    let normal: Vec<(str, J)> = []
+    let events: Vec<(str, J)> = []
+    let b = node_bindings(node)
+    let bentries = j_entries(b)
+    for e in move bentries {
+        if e.key == "_text" || e.key == "css" || e.key == "when" || e.key == "each" || e.key == "is" {
+            continue
+        }
+        if j_get_str(e.value, "type") == "spread" {
+            continue
+        }
+        if is_event_key(e.key) {
+            events.push((e.key, e.value))
+        } else {
+            normal.push((e.key, e.value))
+        }
+    }
+    for pair in normal {
+        let key = pair.0
+        let code = j_get_str(pair.1, "code")
+        if key == "innerHTML" {
+            let html_code = code.replace("\"", "\\'")
+            attrs.push("v-html=\"${encode_quotes(html_code)}\"")
+        } else if key == "ref" {
+            attrs.push("ref=\"${encode_quotes(code)}\"")
+        } else {
+            attrs.push(":$key=\"${encode_quotes(code)}\"")
+        }
+    }
+    for pair in events {
+        let key = pair.0
+        let val = pair.1
+        let code = j_get_str(val, "code")
+        let event = std.text.lower(key[2..key.len()])
+        let args: Vec<str> = []
+        for a in j_arr(j_get(val, "arguments")) {
+            if a is .Str(s) {
+                args.push(s.clone())
+            }
+        }
+        if args.len() == 0 {
+            args.push("event")
+        }
+        let async_kw = "async "
+        let code_expr = if has_assignment(code) && !code.trim_start().starts_with("{") {
+            "($code)"
+        } else {
+            code
+        }
+        let args_join = std.text.join(args, ", ")
+        attrs.push("@${event}=\"${async_kw}($args_join) => ${encode_quotes(code_expr)}\"")
+    }
+    let attr_str = ""
+    if attrs.len() > 0 {
+        let attrs_join = std.text.join(attrs, " ")
+        attr_str = " $attrs_join"
+    }
+    (attrs, attr_str)
+}
+
+fn child_has_dynamic_text(node: view J) -> bool {
+    if binding_code(node, "_text") is .Some(c) && c.len() > 0 {
+        return true
+    }
+    for child in node_children(node) {
+        if child_has_dynamic_text(child) {
+            return true
+        }
+    }
+    false
+}
+
+fn has_slot_descendant(node: view J) -> bool {
+    if node_name(node) == "Slot" {
+        return true
+    }
+    for child in node_children(node) {
+        if has_slot_descendant(child) {
+            return true
+        }
+    }
+    false
+}
+
+fn slot_name_value(node: view J) -> Option<str> {
+    if binding_code(node, "name") is .Some(s) {
+        return .Some(s)
+    }
+    let props = node_properties(node)
+    if j_get(props, "name") is .Str(s) {
+        return .Some(s.clone())
+    }
+    .None
+}
+
+fn render_slot_inline(node: view J) -> Option<str> {
+    let name = slot_name_value(node)
+    let inner = slot_inner_html(node, true)
+    match name {
+        .Some(slot) if slot != "default" => .Some("<slot name=\"$slot\">$inner</slot>"),
+        _ => {
+            if inner.len() == 0 {
+                .Some("<slot />")
+            } else {
+                .Some("<slot>$inner</slot>")
+            }
+        }
+    }
+}
+
+fn slot_inner_html(node: view J, inline: bool) -> str {
+    let inner = ""
+    for child in node_children(node) {
+        if inline {
+            if inline_fragment(child) is .Some(frag) {
+                inner.push(frag)
+            } else {
+                inner.push(std.text.join(render_node(child, 0), ""))
+            }
+        } else {
+            inner.push(std.text.join(render_node_vec(child, 0), ""))
+        }
+    }
+    inner
+}
+
+fn inline_fragment(node: view J) -> Option<str> {
+    let name = node_name(node)
+    if name == "Fragment" {
+        let out = ""
+        for child in node_children(node) {
+            if inline_fragment(child) is .Some(frag) {
+                out.push(frag)
+            } else {
+                return .None
+            }
+        }
+        return .Some(out)
+    }
+    if name == "Show" || name == "For" {
+        return .None
+    }
+    if name == "Slot" {
+        return render_slot_inline(node)
+    }
+    let props = node_properties(node)
+    if j_get(props, "_text") is .Str(text) {
+        if text.len() > 0 {
+            let core = collapse_ws(text.trim())
+            if core.len() == 0 {
+                return .Some("")
+            }
+            let out = ""
+            let chars = chars_of(text)
+            if chars.len() > 0 && is_ws(chars[0]) {
+                out.push(" ")
+            }
+            out.push(core)
+            if chars.len() > 0 && is_ws(chars[chars.len() - 1]) {
+                out.push(" ")
+            }
+            return .Some(out)
+        }
+    }
+    if binding_code(node, "_text") is .Some(code) && code.len() > 0 {
+        if is_slot_binding(code) {
+            return .Some("<slot />")
+        }
+        let out = "{{ "
+        out.push(normalize_quotes(code))
+        out.push(" }}")
+        return .Some(out)
+    }
+    let (_, attr_str) = node_attrs(node)
+    if is_self_closing_tag(name) {
+        return .Some("<$name$attr_str />")
+    }
+    let children = node_children(node)
+    if children.len() == 0 {
+        return .Some("<$name$attr_str></$name>")
+    }
+    if children.len() == 1 && node_name(children[0]) == "div" && !is_text_node(children[0]) {
+        return .None
+    }
+    if children.len() > 1 {
+        let any_block = false
+        for child in children {
+            if node_is_block_like(child) {
+                any_block = true
+            }
+        }
+        if any_block {
+            return .None
+        }
+    }
+    for child in children {
+        if !is_text_node(child) && child_has_dynamic_text(child) {
+            return .None
+        }
+    }
+    for child in children {
+        if node_name(child) != "Slot" && node_children(child).len() > 0 && has_slot_descendant(child) {
+            return .None
+        }
+    }
+    let inner = ""
+    for child in children {
+        if inline_fragment(child) is .Some(frag) {
+            inner.push(frag)
+        } else {
+            return .None
+        }
+    }
+    if is_block_tag(name) {
+        let it = inner.trim().clone()
+        return .Some("<$name$attr_str>$it</$name>")
+    }
+    .Some("<$name$attr_str>$inner</$name>")
+}
+
+fn render_slot(node: view J, pad: str) -> Vec<str> {
+    let name = slot_name_value(node)
+    let inner = slot_inner_html(node, false)
+    let name_str = match name {
+        .Some(s) => s,
+        .None => ""
+    }
+    if name_str == "" || name_str == "default" {
+        if inner.len() == 0 {
+            ["$pad<slot />"]
+        } else {
+            ["$pad<slot>$inner</slot>"]
+        }
+    } else {
+        ["$pad<slot name=\"$name_str\">$inner</slot>"]
+    }
+}
+
+fn render_show_branch(directive: str, children: Vec<J>, indent: u64) -> Vec<str> {
+    let pad = indent_str(indent)
+    if children.len() == 1 && is_text_node(children[0]) {
+        let content = ""
+        if inline_fragment(children[0]) is .Some(v) {
+            content = v.trim().clone()
+        }
+        return ["$pad<template $directive> $content </template>"]
+    }
+    let lines: Vec<str> = ["$pad<template $directive>"]
+    for l in render_children(children, indent + 1) {
+        lines.push(l.clone())
+    }
+    lines.push("$pad</template>")
+    lines
+}
+
+fn render_children(children: Vec<J>, indent: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    for idx in 0..children.len() {
+        for l in render_node_vec(children[idx], indent) {
+            lines.push(l.clone())
+        }
+        if node_name(children[idx]) == "Show" {
+            let later_real = false
+            for j in idx + 1..children.len() {
+                if !is_text_node(children[j]) {
+                    later_real = true
+                }
+            }
+            if later_real {
+                lines.push("")
+            }
+        }
+    }
+    lines
+}
+
+fn render_node_vec(node: view J, indent: u64) -> Vec<str> {
+    render_node(node, indent)
+}
+
+fn attach_key_to_for_child(move node: J, key: str) -> (J, bool) {
+    let name = node_name(node)
+    if name == "Fragment" {
+        let kids = node_children(node)
+        let non_text: u64 = 0
+        let target: Option<u64> = .None
+        for i in 0..kids.len() {
+            if !is_text_node(kids[i]) {
+                non_text += 1
+                target = .Some(i)
+            }
+        }
+        if non_text != 1 {
+            return (node, false)
+        }
+        if target is .Some(ti) {
+            let (updated, ok) = attach_key_to_for_child(kids[ti].clone(), key)
+            if ok {
+                let new_kids = kids.clone()
+                new_kids[ti] = updated
+                return (j_set(node, "children", .Arr { items: new_kids }), true)
+            }
+        }
+        return (node, false)
+    }
+    if name == "Show" || name == "For" || name == "Slot" || is_text_node(node) {
+        return (node, false)
+    }
+    let b = node_bindings(node)
+    if !(b is .Obj) {
+        b = .Obj { entries: [] }
+    }
+    let binding: J = .Obj { entries: [
+        JEntry { key: "bindingType", value: .Str { value: "expression" } },
+        JEntry { key: "code", value: .Str { value: key.clone() } },
+        JEntry { key: "type", value: .Str { value: "single" } }
+    ] }
+    let b1 = j_set(b, "key", binding)
+    (j_set(node, "bindings", b1), true)
+}
+
+fn process_for_keys(move node: J, modern: bool) -> J {
+    let out = node
+    if node_name(out) == "For" {
+        let key_binding: Option<J> = .None
+        let kids = node_children(out)
+        if kids.len() > 0 {
+            let first = kids[0].clone()
+            let b = node_bindings(first)
+            let (b1, removed) = j_remove(b, "key")
+            if removed is .Some(k) {
+                key_binding = .Some(k)
+            }
+            let first1 = j_set(first, "bindings", b1)
+            let new_kids = kids.clone()
+            new_kids[0] = first1
+            out = j_set(out, "children", .Arr { items: new_kids })
+        }
+        if modern {
+            let b = node_bindings(out)
+            let (b1, for_key) = j_remove(b, "key")
+            out = j_set(out, "bindings", b1)
+            let chosen: Option<J> = if key_binding is .Some(k) {
+                .Some(k)
+            } else {
+                for_key
+            }
+            if chosen is .Some(key) {
+                let meta = j_get(out, "meta")
+                if !(meta is .Obj) {
+                    meta = .Obj { entries: [] }
+                }
+                meta = j_set(meta, "vueForKey", key)
+                out = j_set(out, "meta", meta)
+            }
+        } else {
+            let b = node_bindings(out)
+            let (b1, _) = j_remove(b, "key")
+            let b2 = if key_binding is .Some(k) {
+                j_set(b1, "key", k)
+            } else {
+                b1
+            }
+            out = j_set(out, "bindings", b2)
+        }
+    }
+    if j_get(out, "children") is .Arr {
+        let kids = node_children(out)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(process_for_keys(child, modern))
+        }
+        out = j_set(out, "children", .Arr { items: new_kids })
+    }
+    out
+}
+
+fn format_state_member(code: str, base: u64) -> Vec<str> {
+    let normalized = normalize_quotes(code).trim().clone()
+    let lines: Vec<str> = []
+    let depth: i64 = 0
+    for raw in normalized.lines() {
+        let t = raw.trim()
+        if t.len() == 0 {
+            continue
+        }
+        if t.starts_with("}") {
+            if depth > 0 {
+                depth -= 1
+            }
+        }
+        let dpad = if depth > 0 { "  ".repeat(depth.to_u64()) } else { "" }
+        let line = "${" ".repeat(base)}$dpad$t"
+        if t.ends_with("{") {
+            depth += 1
+        }
+        lines.push(line)
+    }
+    if lines.len() > 0 {
+        let last = lines.len() - 1
+        if !lines[last].ends_with(",") {
+            let l = lines[last].clone()
+            l.push(",")
+            lines[last] = l
+        }
+    }
+    lines
+}
+
+fn render_node(node: view J, indent: u64) -> Vec<str> {
+    let pad = indent_str(indent)
+    let name = node_name(node)
+    if name == "Fragment" {
+        return render_children(node_children(node), indent)
+    }
+    if name == "Slot" {
+        return render_slot(node, pad)
+    }
+    if name == "For" {
+        let each = binding_code_str(node, "each")
+        let scope = j_get(node, "scope")
+        let index_name = j_get_str(scope, "indexName")
+        if index_name.len() == 0 {
+            index_name = "index"
+        }
+        let for_name = j_get_str(scope, "forName")
+        if for_name.len() == 0 {
+            for_name = "_"
+        }
+        let meta = j_get(node, "meta")
+        let key_binding = j_get(meta, "vueForKey")
+        let explicit_key: Option<str> = if j_get(key_binding, "code") is .Str(kc) {
+            Option.Some(modernize_key_expr(kc))
+        } else {
+            Option.None
+        }
+        let keyed_children: Option<Vec<J>> = .None
+        if explicit_key is .Some(key) {
+            let children = node_children(node)
+            let non_text: u64 = 0
+            let target: Option<u64> = .None
+            for i in 0..children.len() {
+                if !is_text_node(children[i]) {
+                    non_text += 1
+                    target = .Some(i)
+                }
+            }
+            if non_text == 1 && target is .Some(ti) {
+                let cloned = children.clone()
+                let (updated, ok) = attach_key_to_for_child(cloned[ti].clone(), key)
+                if ok {
+                    cloned[ti] = updated
+                    keyed_children = .Some(cloned)
+                }
+            }
+        }
+        let has_keyed = keyed_children is .Some(_)
+        let template_key: Option<str> = if has_keyed {
+            .None
+        } else if explicit_key is .Some(key) {
+            .Some(key)
+        } else if binding_code(node, "key") is .Some(k) {
+            .Some(modernize_key_expr(k))
+        } else {
+            .Some(index_name.clone())
+        }
+        let full = if template_key is .Some(key) {
+            "$pad<template :key=\"${encode_quotes(key)}\" v-for=\"($for_name, $index_name) in ${encode_quotes(each)}\">"
+        } else {
+            "$pad<template v-for=\"($for_name, $index_name) in ${encode_quotes(each)}\">"
+        }
+        let lines: Vec<str> = []
+        if std.text.char_count(full) > 80 {
+            let wrapped_each = if each.ends_with(")") && !each.ends_with("()") {
+                let stem = each[0..each.len() - 1]
+                "$stem\n)"
+            } else {
+                each.clone()
+            }
+            lines.push("$pad<template")
+            if template_key is .Some(key) {
+                lines.push("$pad  :key=\"${encode_quotes(key)}\"")
+            }
+            lines.push("$pad  v-for=\"($for_name, $index_name) in ${encode_quotes(wrapped_each)}\"")
+            lines.push("$pad>")
+        } else {
+            lines.push(full)
+        }
+        if keyed_children is .Some(kids) {
+            for l in render_children(kids, indent + 1) {
+                lines.push(l.clone())
+            }
+        } else {
+            for l in render_children(node_children(node), indent + 1) {
+                lines.push(l.clone())
+            }
+        }
+        lines.push("$pad</template>")
+        return lines
+    }
+    if name == "Show" {
+        let when = binding_code_str(node, "when")
+        let lines = render_show_branch("v-if=\"${encode_quotes(when)}\"", node_children(node), indent)
+        let meta = j_get(node, "meta")
+        let else_val = j_get(meta, "else")
+        let else_nodes: Vec<J> = if else_val is .Arr {
+            j_arr(else_val)
+        } else if else_val is .Obj {
+            let one: Vec<J> = []
+            one.push(else_val)
+            one
+        } else {
+            []
+        }
+        if else_nodes.len() > 0 {
+            lines.push("")
+            for l in render_show_branch("v-else", else_nodes, indent) {
+                lines.push(l.clone())
+            }
+        }
+        return lines
+    }
+    let props = node_properties(node)
+    if j_get(props, "_text") is .Str(text) && text.len() > 0 {
+        let core = collapse_ws(text.trim())
+        if core.len() == 0 {
+            return []
+        }
+        return ["$pad$core"]
+    }
+    if binding_code(node, "_text") is .Some(code) && code.len() > 0 {
+        if is_slot_binding(code) {
+            return ["$pad<slot />"]
+        }
+        let out = pad
+        out.push("{{ ")
+        out.push(normalize_quotes(code))
+        out.push(" }}")
+        return [out]
+    }
+    let (attrs, attr_str) = node_attrs(node)
+    if is_self_closing_tag(name) {
+        let one_line = "$pad<$name$attr_str />"
+        if attrs.len() > 0 && std.text.char_count(one_line) > 80 {
+            let lines: Vec<str> = ["$pad<$name"]
+            for a in attrs {
+                lines.push("$pad  $a")
+            }
+            lines.push("$pad/>")
+            return lines
+        }
+        return [one_line]
+    }
+    let children = node_children(node)
+    if children.len() == 0 {
+        return ["$pad<$name$attr_str></$name>"]
+    }
+    if inline_fragment(node) is .Some(fragment) && std.text.char_count(pad) + std.text.char_count(fragment) <= 80 {
+        return ["$pad$fragment"]
+    }
+    let all_text = true
+    for child in children {
+        if !is_text_node(child) {
+            all_text = false
+        }
+    }
+    if all_text {
+        let lines: Vec<str> = ["$pad<$name$attr_str>"]
+        for child in children {
+            for l in render_node(child, indent + 1) {
+                lines.push(l.clone())
+            }
+        }
+        lines.push("$pad</$name>")
+        return lines
+    }
+    let child_pad = indent_str(indent + 1)
+    let parent_inline = !is_block_tag(name)
+    let tight_open = parent_inline && !node_leading_ws(children[0])
+    let tight_close = parent_inline && !node_trailing_ws(children[children.len() - 1])
+    let blocks: Vec<Vec<str>> = []
+    for child in children {
+        blocks.push(render_node(child, indent + 1))
+    }
+    let lines: Vec<str> = []
+    if tight_open {
+        lines.push("$pad<$name$attr_str")
+        if blocks.len() > 0 && blocks[0].len() > 0 {
+            let line = blocks[0][0].clone()
+            let stripped = if line.starts_with(child_pad) {
+                line[child_pad.len()..line.len()].clone()
+            } else {
+                line
+            }
+            blocks[0][0] = "$child_pad>$stripped"
+        }
+    } else {
+        lines.push("$pad<$name$attr_str>")
+    }
+    let combined: Vec<str> = []
+    for idx in 0..blocks.len() {
+        let block = blocks[idx].clone()
+        if idx == 0 {
+            for l in block {
+                combined.push(l.clone())
+            }
+            continue
+        }
+        let prev_child = children[idx - 1]
+        let next_child = children[idx]
+        if node_name(prev_child) == "Show" {
+            combined.push("")
+        }
+        let tight = !node_is_block_like(prev_child) && !node_is_block_like(next_child) && !node_trailing_ws(prev_child) && !node_leading_ws(next_child)
+        if !tight || combined.len() == 0 {
+            for l in block {
+                combined.push(l.clone())
+            }
+            continue
+        }
+        let next_first = if block[0].starts_with(child_pad) {
+            block[0][child_pad.len()..block[0].len()].clone()
+        } else {
+            block[0].clone()
+        }
+        let prev_last = combined[combined.len() - 1].clone()
+        combined.truncate(combined.len() - 1)
+        let prev_trim = prev_last.trim_end()
+        if prev_trim.ends_with("/>") {
+            combined.push("$prev_last$next_first")
+            for k in 1..block.len() {
+                combined.push(block[k].clone())
+            }
+        } else if prev_last.ends_with(">") {
+            let without_gt = prev_last[0..prev_last.len() - 1].clone()
+            combined.push(without_gt)
+            combined.push("$child_pad>$next_first")
+            for k in 1..block.len() {
+                combined.push(block[k].clone())
+            }
+        } else {
+            combined.push("$prev_last$next_first")
+            for k in 1..block.len() {
+                combined.push(block[k].clone())
+            }
+        }
+    }
+    if tight_close && combined.len() > 0 {
+        let last = combined.len() - 1
+        let cur = combined[last].clone()
+        combined[last] = "$cur</$name"
+        combined.push("$pad>")
+    } else {
+        combined.push("$pad</$name>")
+    }
+    for c in combined {
+        lines.push(c.clone())
+    }
+    lines
+}
+
+fn kebab_component(name: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    for c in name.chars() {
+        if c >= 'A' && c <= 'Z' {
+            if i > 0 {
+                out.push("-")
+            }
+            out.push_scalar(c + 32)
+        } else {
+            out.push_scalar(c)
+        }
+        i += 1
+    }
+    out
+}
+
+// ---------- generate ----------
+
+pub fn generate(component: view J, modern: bool) -> str {
+    let comp = component.to_owned()
+    let refs = refs_of(component)
+    let forward_ref = j_get_bool(component, "forwardRef")
+    if refs.len() > 0 || forward_ref {
+        let script_repl: Vec<(str, str)> = []
+        let template_repl: Vec<(str, str)> = []
+        for r in refs {
+            script_repl.push((r.name.clone(), "this.${r.name}"))
+            template_repl.push((r.name.clone(), r.name.clone()))
+        }
+        if forward_ref {
+            script_repl.push(("ref", "this.$$refs.ref"))
+            template_repl.push(("ref", "$$refs.ref"))
+        }
+        if j_has(comp, "state") {
+            let s0 = j_get(comp, "state")
+            let s1 = walk_code_rewrite(s0, script_repl)
+            comp = j_set(comp, "state", s1)
+        }
+        if j_has(comp, "hooks") {
+            let h0 = j_get(comp, "hooks")
+            let h1 = walk_code_rewrite(h0, script_repl)
+            comp = j_set(comp, "hooks", h1)
+        }
+        if j_get(comp, "children") is .Arr {
+            let kids = node_children(comp)
+            let new_kids: Vec<J> = []
+            for child in move kids {
+                new_kids.push(rewrite_bindings_refs(child, template_repl))
+            }
+            comp = j_set(comp, "children", .Arr { items: new_kids })
+        }
+    }
+    let explicit_ns = css_namespace(component)
+    let has_explicit_ns = explicit_ns is .Some(_)
+    let comp_name = j_get_str(component, "name")
+    let component_ns: Option<str> = if comp_name.len() > 0 {
+        let k = kebab_component(comp_name)
+        if k.len() > 0 { Option.Some(k) } else { Option.None }
+    } else {
+        Option.None
+    }
+    let modern_ns = match explicit_ns {
+        .Some(v) => v,
+        .None => match component_ns {
+            .Some(v) => v,
+            .None => "css"
+        }
+    }
+    let st = CssState { styles: [], counts: [], hashes: [] }
+    if j_get(comp, "children") is .Arr {
+        let kids = node_children(comp)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            if modern {
+                new_kids.push(collect_css_node_modern(child, mut st, modern_ns, has_explicit_ns))
+            } else {
+                new_kids.push(collect_css_node(child, mut st))
+            }
+        }
+        comp = j_set(comp, "children", .Arr { items: new_kids })
+    }
+    if modern && j_get(comp, "children") is .Arr {
+        let kids = node_children(comp)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(strip_unbacked_generated_classes(child, st.styles))
+        }
+        comp = j_set(comp, "children", .Arr { items: new_kids })
+    }
+    let css = merge_component_style(css_to_string(st.styles), comp)
+    if j_get(comp, "children") is .Arr {
+        let kids = node_children(comp)
+        let new_kids: Vec<J> = []
+        for child in move kids {
+            new_kids.push(process_for_keys(child, modern))
+        }
+        comp = j_set(comp, "children", .Arr { items: new_kids })
+    }
+    let props: Vec<str> = []
+    let noise: u64 = 0
+    for child in node_children(comp) {
+        scan_refs(child, mut props, mut noise)
+    }
+    let ctx = j_get(comp, "context")
+    for entry in j_entries(j_get(ctx, "set")) {
+        if j_has(entry.value, "value") {
+            scan_context_set_refs(j_get(entry.value, "value"), mut props, mut noise)
+        }
+    }
+    for hook in hook_array(comp, "onMount") {
+        let code = j_get_str(hook, "code")
+        if code.len() > 0 {
+            count_refs(code, mut props, mut noise)
+        }
+    }
+    for hook in hook_array(comp, "onUpdate") {
+        let code = j_get_str(hook, "code")
+        if code.len() > 0 {
+            count_refs(code, mut props, mut noise)
+        }
+    }
+    if hook_object(comp, "onUnMount") is .Some(hook) {
+        let code = j_get_str(hook, "code")
+        if code.len() > 0 {
+            count_refs(code, mut props, mut noise)
+        }
+    }
+    for e in j_entries(j_get(comp, "state")) {
+        if j_get(e.value, "code") is .Str(code) {
+            count_refs(code, mut props, mut noise)
+        }
+    }
+    if modern {
+        comp = modernize_component(comp)
+    }
+    let on_mount = hook_array(comp, "onMount")
+    let on_update = hook_array(comp, "onUpdate")
+    let on_unmount = hook_object(comp, "onUnMount")
+    let template_lines = render_children(node_children(comp), 1)
+    let lines: Vec<str> = []
+    if !modern {
+        for _ in 0..noise {
+            lines.push("Could not replace node.")
+        }
+    }
+    lines.push("<template>")
+    for l in template_lines {
+        lines.push(l.clone())
+    }
+    lines.push("</template>")
+    lines.push("")
+    lines.push("<script>")
+    let user_imports = render_user_imports(comp, modern)
+    let has_any_import = false
+    if modern && !has_define_component_import(comp) {
+        lines.push("import { defineComponent } from \"vue\";")
+        has_any_import = true
+    }
+    if refs.len() > 0 {
+        lines.push("import { ref } from \"vue\";")
+        has_any_import = true
+    }
+    for line in user_imports {
+        lines.push(line.clone())
+        has_any_import = true
+    }
+    if has_any_import {
+        lines.push("")
+    }
+    lines.push("export default defineComponent({")
+    let name = j_get_str(comp, "name")
+    let sections: Vec<Vec<str>> = []
+    let element_props: Vec<str> = []
+    for p in props.clone() {
+        if !p.starts_with("slot") {
+            element_props.push(p.clone())
+        }
+    }
+    if element_props.len() > 0 {
+        let filtered: Vec<str> = []
+        for p in element_props {
+            if p != "children" && p != "class" {
+                filtered.push(p.clone())
+            }
+        }
+        if j_has(comp, "defaultProps") {
+            let defaults = j_get(comp, "defaultProps")
+            let entries: Vec<(str, str)> = []
+            for prop in move filtered {
+                let value = "undefined"
+                let dv = j_get(defaults, prop)
+                if j_get(dv, "code") is .Str(code) {
+                    value = normalize_quotes(code)
+                }
+                entries.push((prop, value))
+            }
+            let parts: Vec<str> = []
+            for pair in entries.clone() {
+                parts.push("${pair.0}: { default: ${pair.1} }")
+            }
+            let parts_join = std.text.join(parts, ", ")
+            let single = "  props: { $parts_join },"
+            if std.text.char_count(single) <= 80 {
+                sections.push([single])
+            } else {
+                let section: Vec<str> = ["  props: {"]
+                for pair in entries {
+                    section.push("    ${pair.0}: { default: ${pair.1} },")
+                }
+                section.push("  },")
+                sections.push(section)
+            }
+        } else {
+            let items: Vec<str> = []
+            for p in filtered {
+                items.push(json_key(p))
+            }
+            let items_join = std.text.join(items, ", ")
+            sections.push(["  props: [$items_join],"])
+        }
+    }
+    let context_set = j_get(ctx, "set")
+    let context_get = j_get(ctx, "get")
+    let has_set = j_entries(context_set).len() > 0
+    let has_get = j_entries(context_get).len() > 0
+    if has_set || has_get {
+        let section: Vec<str> = []
+        if has_set {
+            section.push("  provide() {")
+            section.push("    const _this = this;")
+            section.push("    return {")
+            for entry in j_entries(context_set) {
+                if j_has(entry.value, "value") {
+                    if render_context_value(j_get(entry.value, "value")) is .Some(rendered0) {
+                        let rendered = if !modern && j_get_bool(entry.value, "fromProvider") {
+                            rewrite_props_to_this(rendered0)
+                        } else {
+                            rendered0
+                        }
+                        if context_key(entry.value) is .Some(key) {
+                            section.push("      [$key]: $rendered,")
+                        }
+                    }
+                }
+            }
+            section.push("    };")
+            section.push("  },")
+        }
+        if has_get {
+            section.push("  inject: {")
+            for e in j_entries(context_get) {
+                if context_key(e.value) is .Some(key) {
+                    section.push("    ${e.key}: $key,")
+                }
+            }
+            section.push("  },")
+        }
+        sections.push(section)
+    }
+    if refs.len() > 0 {
+        let section: Vec<str> = ["  setup() {"]
+        for r in refs {
+            let argument = r.argument.trim().clone()
+            if argument.len() == 0 {
+                argument = "null"
+            }
+            section.push("    const ${r.name} = ref(${normalize_quotes(argument)});")
+        }
+        let names: Vec<str> = []
+        for r in refs {
+            names.push(r.name.clone())
+        }
+        let names_join = std.text.join(names, ", ")
+        section.push("    return { $names_join };")
+        section.push("  },")
+        sections.push(section)
+    }
+    let state_entries = j_entries(j_get(comp, "state"))
+    if state_entries.len() > 0 {
+        let data_parts: Vec<str> = []
+        let computed_members: Vec<Vec<str>> = []
+        let method_members: Vec<Vec<str>> = []
+        for e in state_entries {
+            let kind = j_get_str(e.value, "type")
+            let code = if j_get(e.value, "code") is .Str(c) { c.clone() } else { "0" }
+            if kind == "getter" {
+                let normalized = normalize_quotes(code)
+                let trimmed = normalized.trim()
+                let stripped = trimmed.clone()
+                if trimmed.starts_with("get ") {
+                    stripped = trimmed[4..trimmed.len()].clone()
+                }
+                computed_members.push(format_state_member(stripped, 4))
+            } else if kind == "setter" || kind == "method" || kind == "function" {
+                let normalized = normalize_quotes(code)
+                let trimmed = normalized.trim()
+                let stripped = trimmed.clone()
+                if trimmed.starts_with("set ") {
+                    stripped = trimmed[4..trimmed.len()].clone()
+                } else if trimmed.starts_with("function ") {
+                    stripped = trimmed[9..trimmed.len()].clone()
+                }
+                method_members.push(format_state_member(stripped, 4))
+            } else {
+                data_parts.push("${e.key}: ${normalize_quotes(code)}")
+            }
+        }
+        if data_parts.len() > 0 {
+            let data_join = std.text.join(data_parts, ", ")
+            sections.push([
+                "  data() {",
+                "    return { $data_join };",
+                "  },"
+            ])
+        }
+        if computed_members.len() > 0 {
+            let section: Vec<str> = ["  computed: {"]
+            for member in computed_members {
+                for l in member { section.push(l.clone()) }
+            }
+            section.push("  },")
+            sections.push(section)
+        }
+        if method_members.len() > 0 {
+            let section: Vec<str> = ["  methods: {"]
+            for member in method_members {
+                for l in member { section.push(l.clone()) }
+            }
+            section.push("  },")
+            sections.push(section)
+        }
+    }
+    for hook in on_mount {
+        let code = j_get_str(hook, "code")
+        let section: Vec<str> = ["  mounted() {"]
+        for l in hook_code_lines(code) {
+            section.push("    $l")
+        }
+        section.push("  },")
+        sections.push(section)
+    }
+    let updated_section: Option<u64> = .None
+    for idx in 0..on_update.len() {
+        let hook = on_update[idx].clone()
+        let code = j_get_str(hook, "code")
+        let deps = j_get(hook, "depsArray")
+        let has_deps = deps is .Arr && j_len(deps) > 0
+        if !has_deps {
+            if updated_section is .Some(pos) {
+                let p = usize_of(pos)
+                let closing = sections[p][sections[p].len() - 1].clone()
+                sections[p].truncate(sections[p].len() - 1)
+                for l in hook_code_lines(code) {
+                    sections[p].push("    $l")
+                }
+                sections[p].push(closing)
+            } else {
+                let section: Vec<str> = ["  updated() {"]
+                for l in hook_code_lines(code) {
+                    section.push("    $l")
+                }
+                section.push("  },")
+                updated_section = .Some(sections.len())
+                sections.push(section)
+            }
+            continue
+        }
+        let section: Vec<str> = [
+            "  watch: {",
+            "    onUpdateHook$idx: {",
+            "      handler() {"
+        ]
+        for l in hook_code_lines(code) {
+            section.push("        $l")
+        }
+        section.push("      },")
+        section.push("      immediate: true,")
+        section.push("    },")
+        section.push("  },")
+        sections.push(section)
+    }
+    if on_unmount is .Some(hook) {
+        let code = j_get_str(hook, "code")
+        let section: Vec<str> = ["  unmounted() {"]
+        for l in hook_code_lines(code) {
+            section.push("    $l")
+        }
+        section.push("  },")
+        sections.push(section)
+    }
+    lines.push("  name: ${json_key(kebab_component(name))},")
+    if sections.len() > 0 {
+        lines.push("")
+        for i in 0..sections.len() {
+            if i > 0 {
+                lines.push("")
+            }
+            for l in sections[i].clone() {
+                lines.push(l.clone())
+            }
+        }
+    }
+    lines.push("});")
+    lines.push("</script>")
+    if css.trim().len() > 0 {
+        lines.push("")
+        lines.push("<style scoped>")
+        for l in css.lines() {
+            lines.push(l.clone())
+        }
+        lines.push("</style>")
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn usize_of(n: u64) -> u64 { n }

@@ -1,0 +1,5 @@
+Package {
+    name: "vue_emitter"
+    version: "0.1.0"
+    entry: "vue_emitter.main"
+}
