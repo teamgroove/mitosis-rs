@@ -650,6 +650,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mitosis-rs-capi"
+version = "0.0.6"
+dependencies = [
+ "mitosis-rs-core",
+ "serde_json",
+]
+
+[[package]]
 name = "mitosis-rs-cli"
 version = "0.0.6"
 dependencies = [
